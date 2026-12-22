@@ -45,7 +45,7 @@ export const GET = handle(async (req: Request) => {
   });
   const campaign = await getCampaign(kind);
   const verification = campaign.allowNonValid ? { not: 'INVALID' as const } : ('VALID' as const);
-  const pendingWhere = { assignedToId: user.id, kind, status: 'PENDING' as const, verification };
+  const pendingWhere = { assignedToId: user.id, kind, status: 'PENDING' as const, stage: 'NEW' as const, verification };
   const queuedWhere = { assignedToId: user.id, kind, status: 'QUEUED' as const };
   const [rows, drafts, queued, reviewed] = await Promise.all([
     prisma.contact.findMany({
@@ -64,7 +64,7 @@ export const GET = handle(async (req: Request) => {
     counts: { drafts, queued, reviewed, reviewFirst: REVIEW_FIRST },
     nextCursor: rows.length > PAGE_SIZE ? page[page.length - 1].id : null,
     drafts: page.map((c) => {
-      const variant = variantFor(campaign, c.id);
+      const variant = variantFor(campaign, c.id, c.variant);
       return {
         id: c.id,
         to: c.email,
@@ -94,7 +94,7 @@ export const POST = handle(async (req: Request) => {
   }
   // Approve-all must respect the same verification rule as the list the organizer saw.
   const campaign = decision === 'approve' && all ? await getCampaign(kind) : null;
-  const verification = campaign ? { verification: campaign.allowNonValid ? { not: 'INVALID' as const } : ('VALID' as const) } : {};
+  const verification = campaign ? { stage: 'NEW' as const, verification: campaign.allowNonValid ? { not: 'INVALID' as const } : ('VALID' as const) } : {};
   const res = await prisma.contact.updateMany({
     where: { ...(all ? { kind, ...verification } : { id: { in: ids } }), assignedToId: user.id, status: { in: rule.from } },
     data: { status: rule.to },

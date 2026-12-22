@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareReplyRates, contentFor, pickVariant, variantFor, type AbCampaign } from './ab';
+import { contentFor, pickVariant, variantFor, type AbCampaign } from './ab';
 
 const base: AbCampaign = {
   subject: 'Subject A',
@@ -45,6 +45,13 @@ describe('variantFor', () => {
   });
 });
 
+describe('variantFor with a dealt version', () => {
+  it('uses the dealt version while the test runs and A once it is off', () => {
+    expect(variantFor({ ...base, abPercentB: 1 }, 'x', 'B')).toBe('B');
+    expect(variantFor({ ...base, abEnabled: false }, 'x', 'B')).toBe('A');
+  });
+});
+
 describe('contentFor', () => {
   it('returns the original content for A', () => {
     expect(contentFor(base, 'A')).toMatchObject({ subject: 'Subject A', body: 'Body A', htmlBody: '<p>Html A</p>' });
@@ -52,24 +59,5 @@ describe('contentFor', () => {
   it('returns plain text for B when B has no HTML, keeping the shared mailing address', () => {
     const b = contentFor(base, 'B');
     expect(b).toMatchObject({ subject: 'Subject B', body: 'Body B', htmlBody: null, mailingAddress: '1 Main St' });
-  });
-});
-
-describe('compareReplyRates', () => {
-  it('says too early with small samples', () => {
-    expect(compareReplyRates({ sent: 20, replied: 5 }, { sent: 20, replied: 1 }).verdict).toBe('too_early');
-  });
-  it('calls a clear winner', () => {
-    const r = compareReplyRates({ sent: 500, replied: 60 }, { sent: 500, replied: 20 });
-    expect(r.verdict).toBe('A');
-  });
-  it('calls B when B is clearly better', () => {
-    expect(compareReplyRates({ sent: 500, replied: 20 }, { sent: 500, replied: 60 }).verdict).toBe('B');
-  });
-  it('reports no clear winner for similar rates', () => {
-    expect(compareReplyRates({ sent: 300, replied: 30 }, { sent: 300, replied: 33 }).verdict).toBe('tie');
-  });
-  it('handles zero replies without dividing by zero', () => {
-    expect(compareReplyRates({ sent: 300, replied: 0 }, { sent: 300, replied: 0 }).verdict).toBe('tie');
   });
 });

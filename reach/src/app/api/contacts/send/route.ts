@@ -1,0 +1,93 @@
+import { after } from 'next/server';
+import { z } from 'zod';
+import { abActive, contentFor, variantFor } from '@/lib/ab';
+import { requireUser } from '@/lib/auth';
+import { planBatch, splitVariants } from '@/lib/batch';
+import { composeEmail } from '@/lib/compose';
+import { prisma } from '@/lib/db';
+import { hardBlock, waitReason } from '@/lib/delivery';
+import { getCampaign, runSendTick } from '@/lib/engine';
+import { HttpError, handle, ok, parseBody } from '@/lib/http';
+import { senderOf } from '@/lib/sender';
+import { senderState } from '@/lib/senders';
+import { getGlobalPause } from '@/lib/settings';
+
+// The first run starts right after the response, and a run can take almost five minutes.
+export const maxDuration = 300;
+
+const schema = z.object({
+  kind: z.enum(['FACULTY', 'SPONSOR']).default('FACULTY'),
+  ids: z.array(z.string().min(1)).min(1).max(500),
+  includeContacted: z.boolean().default(false),
+  name: z.string().trim().max(80).default(''),
+  /** Work out who gets it, from whom, and what it looks like, without queueing anything. */
+  dryRun: z.boolean().default(true),
+});
+
+/** Send the template to exactly these contacts, each from its own POC's Gmail. */
+export const POST = handle(async (req: Request) => {
+  const user = await requireUser();
+  const { kind, ids, includeContacted, name, dryRun } = await parseBody(req, schema);
+  const [contacts, campaign, global] = await Promise.all([
+    prisma.contact.findMany({ where: { id: { in: ids }, kind, ...(user.role === 'ADMIN' ? {} : { assignedToId: user.id }) }, include: { assignedTo: true } }),
+    getCampaign(kind),
+    getGlobalPause(),
+  ]);
+  const senders = new Map(contacts.flatMap((c) => (c.assignedTo ? [[c.assignedTo.id, c.assignedTo] as const] : [])));
+  const states = new Map([...senders].map(([id, u]) => [id, senderState(u, kind)]));
+  const blockedSenders = new Set([...states].filter(([, s]) => hardBlock(s)).map(([id]) => id));
+  const plan = planBatch(contacts, { includeContacted, allowNonValid: campaign.allowNonValid, blockedSenders });
+  const sending = new Set(plan.send);
+  const chosen = contacts.filter((c) => sending.has(c.id));
+
+  if (dryRun) {
+    const system = { globalPaused: global.paused ? global.reason : null, campaignActive: campaign.active };
+    const example = (v: 'A' | 'B') => {
+      const c = chosen[v === 'A' ? 0 : Math.min(1, chosen.length - 1)];
+      return { variant: v, to: c.email, from: c.assignedTo!.email, ...composeEmail(contentFor(campaign, v), c, senderOf(c.assignedTo!)) };
+    };
+    return ok({
+      total: chosen.length,
+      skipped: plan.skipped,
+      senders: [...senders.values()].map((u) => ({
+        id: u.id,
+        name: u.name || u.email,
+        email: u.email,
+        count: chosen.filter((c) => c.assignedToId === u.id).length,
+        note: waitReason(states.get(u.id)!, system),
+      })),
+      ab: abActive(campaign) ? { percentB: campaign.abPercentB } : null,
+      previews: chosen.length ? (abActive(campaign) ? [example('A'), example('B')] : [example('A')]) : [],
+    });
+  }
+
+  if (!chosen.length) throw new HttpError(409, 'Nobody in this selection can be emailed', 'E_NOTHING_TO_SEND');
+  const versions = abActive(campaign) ? splitVariants(chosen, campaign.abPercentB) : null;
+  const idsFor = (v: 'A' | 'B') => chosen.filter((c) => (versions ? versions.get(c.id) : variantFor(campaign, c.id)) === v).map((c) => c.id);
+
+  const result = await prisma.$transaction(async (tx) => {
+    const batch = await tx.batch.create({
+      data: { kind, createdById: user.id, name: name || `${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: user.timezone })} · ${chosen.length} contacts` },
+    });
+    let queued = 0;
+    for (const v of ['A', 'B'] as const) {
+      const res = await tx.contact.updateMany({
+        // Status is checked again here, so two people sending the same selection cannot queue it twice.
+        where: { id: { in: idsFor(v) }, status: 'PENDING' },
+        data: { status: 'QUEUED', batchId: batch.id, variant: versions ? v : null, errorNote: null },
+      });
+      queued += res.count;
+    }
+    if (!queued) throw new HttpError(409, 'Someone else just queued these contacts', 'E_NOTHING_TO_SEND');
+    return { batchId: batch.id, queued };
+  });
+
+  after(async () => {
+    try {
+      await runSendTick();
+    } catch (err) {
+      process.stderr.write(`send after batch failed: ${err instanceof Error ? err.stack : String(err)}\n`);
+    }
+  });
+  return ok(result);
+});

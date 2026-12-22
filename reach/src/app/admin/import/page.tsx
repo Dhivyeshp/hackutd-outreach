@@ -1,259 +1,234 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useEffect, useMemo, useState } from 'react';
 import { useKind } from '@/components/KindContext';
-import { Button, Card, Notice, inputCls } from '@/components/ui';
+import { PageTitle } from '@/components/Shell';
+import { Button, Notice, Section, areaCls, inputCls, linkCls, plural, tdCls, thCls } from '@/components/ui';
 import { api } from '@/lib/client-api';
-import { guessMapping, parseCsv, type ContactField } from '@/lib/csv-import';
-import { KIND_LABEL, KINDS, type Kind } from '@/lib/kind';
+import { matchPoc } from '@/lib/contact-cell';
+import { guessMapping, importRows, parseCsv, type ContactField, type Mapping } from '@/lib/csv-import';
+import { KIND_LABEL, type Kind } from '@/lib/kind';
+import { STAGE_LABEL } from '@/lib/stage';
 
-interface FieldDef {
-  key: ContactField;
-  label: string;
-  required?: boolean;
-}
-
-const VERIFICATION: FieldDef = { key: 'verification', label: 'Verification (NeverBounce / ZeroBounce)' };
-
+type FieldDef = [ContactField, string];
+const TRACKING: FieldDef[] = [['poc', 'POC (assigned to)'], ['stage', 'Status'], ['notes', 'Notes'], ['lastFollowUp', 'Last follow-up'], ['nextFollowUp', 'Next follow-up'], ['verification', 'Email verification result']];
 const FIELDS: Record<Kind, FieldDef[]> = {
-  FACULTY: [
-    { key: 'email', label: 'Email', required: true },
-    { key: 'name', label: 'Name' },
-    { key: 'title', label: 'Title' },
-    { key: 'department', label: 'Department' },
-    { key: 'uni', label: 'University' },
-    VERIFICATION,
-  ],
-  SPONSOR: [
-    { key: 'email', label: 'Email', required: true },
-    { key: 'company', label: 'Company' },
-    { key: 'name', label: 'Contact person (optional)' },
-    { key: 'title', label: 'Their title (optional)' },
-    { key: 'website', label: 'Website' },
-    { key: 'industry', label: 'Industry' },
-    { key: 'location', label: 'Location' },
-    VERIFICATION,
-  ],
-};
-
-const HINT: Record<Kind, string> = {
-  FACULTY: 'Scraped professor lists. Without a verification column, contacts stay "unknown" and are only sent if you allow it on the Template tab.',
-  SPONSOR: 'Company lists with a generic address (like partnerships@). Without a verification column, sponsor contacts are treated as valid. Emails greet "Hi <company> team".',
+  FACULTY: [['email', 'Email (required)'], ['name', 'Name'], ['title', 'Title'], ['department', 'Department'], ['uni', 'University'], ...TRACKING],
+  SPONSOR: [['email', 'Email (required)'], ['company', 'Company'], ['name', 'Contact person'], ['title', 'Their title'], ['website', 'Website'], ['industry', 'Industry'], ['location', 'Location'], ...TRACKING],
 };
 
 interface Person {
   id: string;
   name: string;
   email: string;
-  role: string;
   disabled: boolean;
+  gmailConnected: boolean;
 }
-
-interface Summary {
-  total: number;
-  imported: number;
-  duplicates: number;
-  invalidSyntax: number;
-  invalidVerified: number;
-  undeliverable: number;
+interface Result {
+  summary: { imported: number; updated: number; duplicates: number; undeliverable: number };
 }
-
 interface Scan {
-  dryRun: boolean;
   checked: number;
-  domains: number;
-  unknownDomains: number;
   undeliverable: number;
-  wasQueued: number;
+  unknownDomains: number;
   examples: string[];
 }
 
 export default function ImportPage() {
-  const { kind, setKind } = useKind();
-  const [csv, setCsv] = useState('');
-  const [headers, setHeaders] = useState<string[]>([]);
-  const [rowCount, setRowCount] = useState(0);
-  const [mapping, setMapping] = useState<Partial<Record<ContactField, string>>>({});
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [assignMsg, setAssignMsg] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { kind } = useKind();
+  const [text, setText] = useState('');
+  const [mapping, setMapping] = useState<Mapping>({});
+  const [owners, setOwners] = useState<Record<string, string | null>>({});
+  const [updateExisting, setUpdate] = useState(true);
   const [people, setPeople] = useState<Person[]>([]);
-  // Empty set means "everyone"; otherwise only the ticked people get contacts.
+  const [result, setResult] = useState<Result | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [maxEach, setMaxEach] = useState('');
   const [scan, setScan] = useState<Scan | null>(null);
+  const [assignMsg, setAssignMsg] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     api<Person[]>('/api/admin/organizers')
       .then((list) => setPeople(list.filter((p) => !p.disabled)))
-      .catch((e) => setError((e as Error).message));
+      .catch((e: Error) => setError(e.message));
   }, []);
 
-  function togglePerson(id: string) {
-    const next = new Set(picked);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setPicked(next);
-  }
-
-  // Switching between Faculty and Sponsors re-guesses the column match for the file already chosen.
+  const parsed = useMemo(() => (text.trim() ? parseCsv(text) : null), [text]);
   useEffect(() => {
-    if (headers.length) setMapping(guessMapping(headers, kind) as Partial<Record<ContactField, string>>);
-    setSummary(null);
-    setAssignMsg('');
-    setScan(null);
-  }, [kind, headers]);
+    setMapping(parsed ? guessMapping(parsed.headers, kind) : {});
+    setResult(null);
+  }, [parsed, kind]);
 
-  async function onFile(file: File | undefined) {
-    if (!file) return;
-    setError('');
-    const text = await file.text();
-    const parsed = parseCsv(text);
-    setCsv(text);
-    setRowCount(parsed.rows.length);
-    setHeaders(parsed.headers);
-  }
+  // The same parser the server uses, so what you see here is what gets imported.
+  const preview = useMemo(() => {
+    if (!parsed || !mapping.email || !parsed.headers.includes(mapping.email)) return null;
+    return importRows(parsed.rows, mapping, new Set(), kind);
+  }, [parsed, mapping, kind]);
+  const pocs = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const c of preview?.contacts ?? []) if (c.poc) n.set(c.poc, (n.get(c.poc) ?? 0) + 1);
+    return [...n].sort((a, b) => b[1] - a[1]);
+  }, [preview]);
+  useEffect(() => {
+    setOwners(Object.fromEntries(pocs.map(([poc]) => [poc, matchPoc(poc, people)?.id ?? null])));
+  }, [pocs, people]);
 
-  async function runImport() {
+  async function run(work: () => Promise<void>) {
     setBusy(true);
     setError('');
     try {
-      const res = await api<{ summary: Summary }>('/api/admin/contacts/import', { body: { csv, mapping, kind } });
-      setSummary(res.summary);
+      await work();
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
-
-  async function runScan(dryRun: boolean) {
-    setBusy(true);
-    setError('');
-    try {
-      setScan(await api<Scan>('/api/admin/contacts/check', { body: { kind, dryRun } }));
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function autoAssign() {
-    setBusy(true);
-    setError('');
-    try {
-      const r = await api<{ assigned: number; leftUnassigned: number; perOrganizerMax: number }>('/api/admin/assign', {
+  const doImport = () => run(async () => setResult(await api<Result>('/api/admin/contacts/import', { body: { csv: text, mapping, kind, owners, updateExisting } })));
+  const doScan = (dryRun: boolean) => run(async () => setScan(await api<Scan>('/api/admin/contacts/check', { body: { kind, dryRun } })));
+  const doAssign = () =>
+    run(async () => {
+      const r = await api<{ assigned: number; leftUnassigned: number }>('/api/admin/assign', {
         body: { kind, ...(picked.size ? { userIds: [...picked] } : {}), ...(Number(maxEach) > 0 ? { max: Number(maxEach) } : {}) },
       });
-      setAssignMsg(`Assigned ${r.assigned} ${KIND_LABEL[kind].toLowerCase()} contacts (max ${r.perOrganizerMax} per organizer). ${r.leftUnassigned} left unassigned.`);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
+      setAssignMsg(`Assigned ${plural(r.assigned, 'contact')}. ${r.leftUnassigned} left without a POC.`);
+    });
+
+  const ready = preview?.contacts.filter((c) => c.stage === 'NEW').length ?? 0;
+  const missing = pocs.filter(([poc]) => !owners[poc]);
+  const word = KIND_LABEL[kind].toLowerCase();
 
   return (
-    <div className="space-y-5">
-      {error && <Notice tone="red">{error}</Notice>}
+    <div className="max-w-5xl space-y-9">
+      <div>
+        <PageTitle>Import {word}</PageTitle>
+        <ol className="mb-3 list-inside list-decimal text-sm">
+          <li>In your Google Sheet, click a cell and press Ctrl+A (Cmd+A on Mac), then copy.</li>
+          <li>Click the box below and paste. Include the header row.</li>
+        </ol>
+        <textarea className={`${areaCls} h-32 whitespace-pre font-mono text-xs`} aria-label="Pasted sheet" placeholder="Paste here" value={text} onChange={(e) => setText(e.target.value)} />
+        <label className="mt-2 block text-sm text-muted">
+          Or choose a CSV file:{' '}
+          <input type="file" accept=".csv,.tsv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setText(await f.text()); }} />
+        </label>
+        {error && <div className="mt-3"><Notice tone="red">{error}</Notice></div>}
+      </div>
 
-      <Card className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <h2 className="font-semibold">1. Import CSV</h2>
-          <label className="text-sm">
-            <span className="mb-1 block text-xs text-zinc-500">What are you importing?</span>
-            <select className={`${inputCls} w-48`} value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
-              {KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {KIND_LABEL[k]}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <p className="text-xs text-zinc-500">{HINT[kind]}</p>
-        <input type="file" accept=".csv,text/csv" onChange={(e) => onFile(e.target.files?.[0])} className="text-sm" />
-        {headers.length > 0 && (
-          <>
-            <p className="text-sm text-zinc-400">{rowCount.toLocaleString()} rows. Match your columns:</p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {FIELDS[kind].map((f) => (
-                <label key={f.key} className="text-sm">
-                  <span className="mb-1 block font-medium">
-                    {f.label}
-                    {f.required && ' *'}
-                  </span>
-                  <select className={inputCls} value={mapping[f.key] ?? ''} onChange={(e) => setMapping({ ...mapping, [f.key]: e.target.value || undefined })}>
-                    <option value="">(none)</option>
-                    {headers.map((h) => (
-                      <option key={h}>{h}</option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
-            <Button disabled={busy || !mapping.email} onClick={runImport}>
-              {busy ? 'Importing…' : `Import ${KIND_LABEL[kind].toLowerCase()}`}
-            </Button>
-          </>
-        )}
-        {summary && (
-          <Notice tone="green">
-            Imported {summary.imported.toLocaleString()} of {summary.total.toLocaleString()} rows. {summary.duplicates} duplicates skipped, {summary.invalidSyntax} missing or bad emails,{' '}
-            {summary.invalidVerified} marked invalid by your verification column, {summary.undeliverable} skipped because their domain cannot receive email.
-          </Notice>
-        )}
-      </Card>
+      {parsed && (
+        <Section title="Columns" aside="Matched from your headers. Fix any that look wrong.">
+          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {FIELDS[kind].map(([key, label]) => (
+              <label key={key} className="text-sm">
+                <span className="mb-1 block text-muted">{label}</span>
+                <select className={inputCls} value={mapping[key] ?? ''} onChange={(e) => setMapping({ ...mapping, [key]: e.target.value || undefined })}>
+                  <option value="">Not in this sheet</option>
+                  {parsed.headers.map((h) => <option key={h}>{h}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+        </Section>
+      )}
 
-      <Card className="space-y-3">
-        <h2 className="font-semibold">Check for undeliverable addresses</h2>
-        <p className="text-sm text-zinc-400">
-          Looks up every {KIND_LABEL[kind].toLowerCase()} contact that has not been sent yet and finds email domains that cannot receive mail at all. Those are the ones that bounce with "address not found". It cannot catch a mailbox that does not exist on a working domain.
-          New imports are checked automatically.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" disabled={busy} onClick={() => runScan(true)}>
-            {busy ? 'Checking…' : 'Scan'}
-          </Button>
-          {scan?.dryRun && scan.undeliverable > 0 && (
-            <Button disabled={busy} onClick={() => runScan(false)}>
-              Remove {scan.undeliverable} undeliverable
-            </Button>
+      {pocs.length > 0 && (
+        <Section title="Who sends to whom" aside="Each contact is emailed from their POC's own Gmail.">
+          <table className="text-sm">
+            <thead><tr>{['In your sheet', 'Contacts', 'SPARK account'].map((h) => <th key={h} className={thCls}>{h}</th>)}</tr></thead>
+            <tbody className="divide-y divide-line">
+              {pocs.map(([poc, n]) => {
+                const p = people.find((x) => x.id === owners[poc]);
+                return (
+                  <tr key={poc}>
+                    <td className={`${tdCls} !align-middle`}>{poc}</td>
+                    <td className={`${tdCls} !align-middle tabular-nums`}>{n}</td>
+                    <td className={tdCls}>
+                      <span className="flex items-center gap-3">
+                        <select className={`${inputCls} !w-64`} aria-label={`Account for ${poc}`} value={owners[poc] ?? ''} onChange={(e) => setOwners({ ...owners, [poc]: e.target.value || null })}>
+                          <option value="">Not on SPARK yet</option>
+                          {people.map((x) => <option key={x.id} value={x.id}>{x.name || x.email}</option>)}
+                        </select>
+                        {p && !p.gmailConnected && <span className="text-flame">Needs to connect Gmail</span>}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {missing.length > 0 && (
+            <p className="mt-3 text-sm text-muted">
+              Contacts for {missing.map(([p]) => p).join(', ')} are saved under that name but can&apos;t be emailed yet. <Link href="/admin/organizers" className={linkCls}>Invite them</Link>, then paste the sheet again.
+            </p>
           )}
-        </div>
-        {scan && (
-          <Notice tone={scan.undeliverable ? 'amber' : 'green'}>
-            Checked {scan.checked.toLocaleString()} contacts across {scan.domains.toLocaleString()} domains. {scan.undeliverable}{' '}
-            {scan.dryRun ? 'would be removed' : 'removed and will never be sent'} ({scan.wasQueued} were already approved).
-            {scan.unknownDomains > 0 && ` ${scan.unknownDomains} domains could not be looked up and were left alone.`}
-            {scan.examples.length > 0 && ` Examples: ${scan.examples.join(', ')}.`}
-          </Notice>
-        )}
-      </Card>
+        </Section>
+      )}
 
-      <Card className="space-y-3">
-        <h2 className="font-semibold">2. Auto-assign {KIND_LABEL[kind].toLowerCase()}</h2>
-        <p className="text-sm text-zinc-400">Splits unassigned contacts of this type round-robin. Tick specific people to give only them the contacts, or leave all unticked to include everyone.</p>
-        <div className="flex flex-wrap gap-2">
+      {preview && (
+        <Section title={`${plural(preview.contacts.length, 'contact')} found`} aside={`${ready} not contacted yet, ${preview.contacts.length - ready} already in progress and safe from cold emails`}>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="border-b border-line"><tr>{[kind === 'SPONSOR' ? 'Company' : 'University', 'Contact', 'Email', 'POC', 'Status'].map((h) => <th key={h} className={thCls}>{h}</th>)}</tr></thead>
+              <tbody className="divide-y divide-line">
+                {preview.contacts.slice(0, 8).map((c) => (
+                  <tr key={c.email}>
+                    <td className={tdCls}>{kind === 'SPONSOR' ? c.company : c.uni}</td><td className={tdCls}>{c.name}</td><td className={tdCls}>{c.email}</td><td className={tdCls}>{c.poc}</td><td className={tdCls}>{STAGE_LABEL[c.stage]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {preview.contacts.length > 8 && <p className="mt-2 text-sm text-muted">and {preview.contacts.length - 8} more</p>}
+          {preview.rejected.length > 0 && (
+            <details className="mt-3 text-sm">
+              <summary className="cursor-pointer font-medium">{plural(preview.rejected.length, 'row')} left out, no email address</summary>
+              <ul className="mt-2 space-y-1 text-muted">{preview.rejected.slice(0, 50).map((r) => <li key={r.row}>Row {r.row}: {r.value || 'blank'}</li>)}</ul>
+            </details>
+          )}
+          <div className="mt-5 flex flex-wrap items-center gap-4">
+            <Button disabled={busy} onClick={doImport}>{busy ? 'Importing…' : `Import ${plural(preview.contacts.length, 'contact')}`}</Button>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={updateExisting} onChange={(e) => setUpdate(e.target.checked)} /> Update POC, status and notes on contacts already in SPARK
+            </label>
+          </div>
+          {result && (
+            <div className="mt-4">
+              <Notice tone="green">
+                {plural(result.summary.imported, 'new contact')} added, {result.summary.updated} updated.
+                {result.summary.undeliverable > 0 && ` ${result.summary.undeliverable} marked as bad addresses because the domain can't receive email.`} <Link href="/contacts" className="font-medium underline underline-offset-2">Go to contacts</Link>
+              </Notice>
+            </div>
+          )}
+        </Section>
+      )}
+
+      <Section title={`Share out ${word} with no POC`}>
+        <p className="mb-3 text-sm text-muted">Deals them out in turn. Contacts whose sheet already names a POC are left for that person.</p>
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
           {people.map((p) => (
-            <label key={p.id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-sm">
-              <input type="checkbox" checked={picked.has(p.id)} onChange={() => togglePerson(p.id)} />
+            <label key={p.id} className="flex items-center gap-2">
+              <input type="checkbox" checked={picked.has(p.id)} onChange={() => { const next = new Set(picked); if (!next.delete(p.id)) next.add(p.id); setPicked(next); }} />
               {p.name || p.email}
-              {p.role === 'ADMIN' && <span className="text-xs text-zinc-500">admin</span>}
             </label>
           ))}
         </div>
-        <label className="block text-sm">
-          <span className="mb-1 block text-xs text-zinc-500">Max per person (blank = the limit on the Template tab)</span>
-          <input className={`${inputCls} w-40`} inputMode="numeric" value={maxEach} onChange={(e) => setMaxEach(e.target.value.replace(/\D/g, ''))} />
-        </label>
-        <Button disabled={busy} onClick={autoAssign}>
-          {picked.size ? `Assign to ${picked.size} selected` : `Auto-assign ${KIND_LABEL[kind].toLowerCase()} to everyone`}
-        </Button>
-        {assignMsg && <Notice tone="green">{assignMsg}</Notice>}
-      </Card>
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+          <Button variant="secondary" disabled={busy} onClick={doAssign}>{picked.size ? `Share between ${picked.size} selected` : 'Share between everyone'}</Button>
+          <label className="flex items-center gap-2">up to <input className={`${inputCls} !w-20`} inputMode="numeric" placeholder="any" value={maxEach} onChange={(e) => setMaxEach(e.target.value.replace(/\D/g, ''))} /> each</label>
+        </div>
+        {assignMsg && <p className="mt-3 text-sm" role="status">{assignMsg}</p>}
+      </Section>
+
+      <Section title="Check for dead domains">
+        <p className="mb-3 max-w-3xl text-sm text-muted">Finds addresses whose domain can&apos;t receive email at all. It can&apos;t spot a wrong mailbox at a real company. New imports are checked automatically.</p>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <Button variant="secondary" disabled={busy} onClick={() => doScan(true)}>Check unsent {word}</Button>
+          {scan && (scan.undeliverable ? <Button variant="danger" disabled={busy} onClick={() => doScan(false)}>Never email these {scan.undeliverable}</Button> : null)}
+          {scan && <span role="status">{plural(scan.checked, 'contact')} checked, {scan.undeliverable} on dead domains{scan.examples.length ? `: ${scan.examples.join(', ')}` : ''}.{scan.unknownDomains > 0 && ` ${plural(scan.unknownDomains, 'domain')} couldn't be looked up.`}</span>}
+        </div>
+      </Section>
     </div>
   );
 }

@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Badge, Button, Card, Notice, inputCls } from '@/components/ui';
+import { PageTitle } from '@/components/Shell';
+import { Button, Notice, Status, inputCls, tdCls, thCls } from '@/components/ui';
 import { api } from '@/lib/client-api';
 
 interface Org {
@@ -59,51 +60,52 @@ export default function OrganizersPage() {
 
   return (
     <div className="space-y-5">
+      <PageTitle>Team</PageTitle>
       {error && <Notice tone="red">{error}</Notice>}
-      <Card>
-        <form onSubmit={invite} className="flex flex-wrap gap-3">
-          <input className={`${inputCls} max-w-sm`} type="email" required placeholder="name@acmutd.co" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <Button type="submit">Invite organizer</Button>
-        </form>
-        <p className="mt-2 text-xs text-zinc-500">They can sign in once invited. Only @acmutd.co accounts are accepted.</p>
-      </Card>
+      <form onSubmit={invite} className="flex flex-wrap items-center gap-2">
+        <input className={`${inputCls} max-w-xs`} type="email" required placeholder="name@acmutd.co" aria-label="Email to invite" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Button type="submit">Invite</Button>
+        <span className="text-sm text-muted">They sign in, press Connect Gmail once, and their contacts can be emailed from their inbox.</span>
+      </form>
 
-      <Card className="overflow-x-auto p-0">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-white/10 text-xs uppercase tracking-wide text-zinc-500">
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="border-b border-line">
             <tr>
-              {['User', 'Role', 'Title in emails', 'Gmail', 'Daily cap', 'Ramp', 'Sending', 'Access'].map((h) => (
-                <th key={h} className="px-4 py-3">
+              {['Person', 'Role', 'Title in emails', 'Gmail', 'Daily limit', 'Slow first day', 'Sending', ''].map((h) => (
+                <th key={h} className={thCls}>
                   {h}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-white/10">
+          <tbody className="divide-y divide-line">
             {orgs.map((o) => (
               <tr key={o.id}>
-                <td className="px-4 py-3 font-medium">
-                  {o.name || '(not signed in yet)'}
-                  <div className="text-xs font-normal text-zinc-500">{o.email}</div>
+                <td className={`${tdCls} font-medium`}>
+                  {o.name || 'Not signed in yet'}
+                  <div className="text-xs font-normal text-muted">{o.email}</div>
                 </td>
-                <td className="px-4 py-3">
-                  <select className={inputCls} value={o.role} onChange={(e) => patch(o.id, { role: e.target.value as Org['role'] })}>
+                <td className={`${tdCls} !align-middle`}>
+                  <select className={`${inputCls} !w-28`} aria-label={`Role for ${o.email}`} value={o.role} onChange={(e) => patch(o.id, { role: e.target.value as Org['role'] })}>
                     <option value="ORGANIZER">Organizer</option>
                     <option value="ADMIN">Admin</option>
                   </select>
                 </td>
-                <td className="px-4 py-3">
+                <td className={`${tdCls} !align-middle`}>
                   <input
-                    className={`${inputCls} w-44`}
+                    className={`${inputCls} !w-40`}
                     defaultValue={o.senderTitle}
+                    aria-label={`Title for ${o.email}`}
                     maxLength={80}
                     onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== o.senderTitle && patch(o.id, { senderTitle: e.target.value.trim() })}
                   />
                 </td>
-                <td className="px-4 py-3">{o.gmailConnected ? <Badge tone="green">Connected</Badge> : <Badge>Not connected</Badge>}</td>
-                <td className="px-4 py-3">
+                <td className={`${tdCls} !align-middle`}>{o.gmailConnected ? <Status tone="green">Connected</Status> : <Status tone="red">Not connected</Status>}</td>
+                <td className={`${tdCls} !align-middle`}>
                   <input
-                    className={`${inputCls} w-24`}
+                    className={`${inputCls} !w-20`}
+                    aria-label={`Daily limit for ${o.email}`}
                     type="number"
                     min={0}
                     max={1500}
@@ -111,15 +113,15 @@ export default function OrganizersPage() {
                     onBlur={(e) => Number(e.target.value) !== o.dailyCap && patch(o.id, { dailyCap: Number(e.target.value) })}
                   />
                 </td>
-                <td className="px-4 py-3">
-                  <input type="checkbox" checked={o.rampEnabled} onChange={(e) => patch(o.id, { rampEnabled: e.target.checked })} />
+                <td className={`${tdCls} !align-middle`}>
+                  <input type="checkbox" aria-label={`Slow first day for ${o.email}`} title="At most 300 emails in their first 24 hours" checked={o.rampEnabled} onChange={(e) => patch(o.id, { rampEnabled: e.target.checked })} />
                 </td>
-                <td className="px-4 py-3">
+                <td className={`${tdCls} !align-middle`}>
                   {o.paused ? (
                     <div className="flex items-center gap-2">
-                      <Badge tone="amber">{o.pausedReason ?? 'Paused'}</Badge>
+                      <Status tone="amber">{o.pausedReason ?? 'Paused'}</Status>
                       <Button variant="secondary" onClick={() => patch(o.id, { paused: false })}>
-                        Unpause
+                        Resume
                       </Button>
                     </div>
                   ) : (
@@ -128,7 +130,7 @@ export default function OrganizersPage() {
                     </Button>
                   )}
                 </td>
-                <td className="px-4 py-3">
+                <td className={`${tdCls} !align-middle`}>
                   <Button
                     variant={o.disabled ? 'secondary' : 'danger'}
                     onClick={() => (o.disabled || window.confirm(`Disable ${o.email}? This revokes their stored Gmail access.`)) && patch(o.id, { disabled: !o.disabled })}
@@ -140,7 +142,7 @@ export default function OrganizersPage() {
             ))}
           </tbody>
         </table>
-      </Card>
+      </div>
     </div>
   );
 }

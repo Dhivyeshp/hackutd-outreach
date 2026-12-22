@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { requireAdmin } from '@/lib/auth';
-import { importRows, parseCsv, type ImportedContact } from '@/lib/csv-import';
+import { importRows, parseCsv, type ImportedContact, type Mapping } from '@/lib/csv-import';
+import type { Kind } from '@/lib/kind';
 import { prisma } from '@/lib/db';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
 import { checkDomains, domainOf } from '@/lib/mx';
@@ -22,16 +23,54 @@ const schema = z.object({
     industry: column,
     location: column,
     verification: column,
+    poc: column,
+    stage: column,
+    notes: column,
+    lastFollowUp: column,
+    nextFollowUp: column,
   }),
+  /** Sheet owner name -> user id, as confirmed on screen. Null or missing leaves those contacts waiting for that person. */
+  owners: z.record(z.string().max(200), z.string().nullable()).default({}),
+  /** Refresh owner, stage and notes on contacts that are already in SPARK. */
+  updateExisting: z.boolean().default(false),
 });
 
 const CHUNK = 1000;
 const toEnum = (v: ImportedContact['verification']) => v.toUpperCase() as 'VALID' | 'RISKY' | 'INVALID' | 'UNKNOWN';
 
+/**
+ * Bring contacts SPARK already has in line with the sheet. Only mapped columns with a value are written, so a blank
+ * cell never wipes something typed in SPARK, and owner only changes before sending (replies are matched per sender).
+ */
+async function refreshExisting(known: ImportedContact[], kind: Kind, mapping: Mapping, ownerOf: (poc: string) => string | null): Promise<number> {
+  const rows = await prisma.contact.findMany({
+    where: { email: { in: known.map((k) => k.email) }, kind },
+    select: { id: true, email: true, status: true, stage: true },
+  });
+  const byEmail = new Map(rows.map((r) => [r.email, r]));
+  const writes = known.flatMap((k) => {
+    const cur = byEmail.get(k.email);
+    if (!cur) return [];
+    const owner = ownerOf(k.poc);
+    const data = {
+      ...(k.poc ? { pocName: k.poc } : {}),
+      ...(owner && cur.status === 'PENDING' ? { assignedToId: owner } : {}),
+      // "Not contacted" or an older "Reached out" in the sheet must not undo what SPARK knows happened since.
+      ...(mapping.stage && k.stage !== 'NEW' && !(k.stage === 'REACHED_OUT' && cur.stage !== 'NEW') ? { stage: k.stage } : {}),
+      ...(k.notes ? { notes: k.notes } : {}),
+      ...(k.lastFollowUp ? { lastFollowUp: k.lastFollowUp } : {}),
+      ...(k.nextFollowUp ? { nextFollowUp: k.nextFollowUp } : {}),
+    };
+    return Object.keys(data).length ? [prisma.contact.update({ where: { id: cur.id }, data })] : [];
+  });
+  for (let i = 0; i < writes.length; i += 200) await prisma.$transaction(writes.slice(i, i + 200));
+  return writes.length;
+}
+
 export const POST = handle(async (req: Request) => {
   await requireAdmin();
   if (Number(req.headers.get('content-length') ?? 0) > 5_000_000) throw new HttpError(413, 'CSV too large (max about 4 MB)');
-  const { csv, mapping, kind } = await parseBody(req, schema);
+  const { csv, mapping, kind, owners, updateExisting } = await parseBody(req, schema);
   const { headers, rows } = parseCsv(csv);
   if (!headers.includes(mapping.email)) throw new HttpError(400, `Column "${mapping.email}" not found`);
 
@@ -49,6 +88,12 @@ export const POST = handle(async (req: Request) => {
     }
   }
 
+  const active = new Set((await prisma.user.findMany({ where: { disabled: false }, select: { id: true } })).map((u) => u.id));
+  const ownerOf = (poc: string): string | null => {
+    const id = Object.hasOwn(owners, poc) ? owners[poc] : null;
+    return id && active.has(id) ? id : null;
+  };
+
   let created = 0;
   for (let i = 0; i < result.contacts.length; i += CHUNK) {
     const res = await prisma.contact.createMany({
@@ -64,11 +109,18 @@ export const POST = handle(async (req: Request) => {
         industry: c.industry,
         location: c.location,
         verification: toEnum(c.verification),
-        status: c.status === 'invalid' ? 'INVALID' : 'PENDING',
+        status: c.status === 'invalid' ? ('INVALID' as const) : ('PENDING' as const),
+        assignedToId: ownerOf(c.poc),
+        pocName: c.poc,
+        stage: c.stage,
+        notes: c.notes,
+        lastFollowUp: c.lastFollowUp,
+        nextFollowUp: c.nextFollowUp,
       })),
       skipDuplicates: true,
     });
     created += res.count;
   }
-  return ok({ summary: { ...result.summary, imported: created - undeliverable, undeliverable }, rejected: result.rejected.slice(0, 25) });
+  const updated = updateExisting ? await refreshExisting(result.known, kind, mapping, ownerOf) : 0;
+  return ok({ summary: { ...result.summary, imported: created - undeliverable, undeliverable, updated }, rejected: result.rejected.slice(0, 25) });
 });

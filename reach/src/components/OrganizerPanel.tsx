@@ -1,26 +1,31 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/client-api';
-import Link from 'next/link';
+import { KIND_ADJ, type Kind } from '@/lib/kind';
+import { STAGE_LABEL, type Stage } from '@/lib/stage';
 import { EmailPreview } from './EmailPreview';
-import { KIND_LABEL, type Kind } from '@/lib/kind';
 import { useKind } from './KindContext';
+import { PageTitle } from './Shell';
 import { ConnectGmailButton } from './SignInButton';
-import { Badge, Button, Card, Notice, Progress, Stat } from './ui';
+import { Button, Figures, Notice, Section, Status, ago, linkCls, plural } from './ui';
 
 interface Data {
   user: { name: string; email: string; role: string; gmailConnected: boolean; paused: boolean; pausedReason: string | null; pausedKinds: Kind[] };
-  stats: { assigned: number; pending: number; queued: number; sent: number; replied: number; bounced: number; optedOut: number; sentLast24h: number };
+  stats: { assigned: number; pending: number; queued: number; sent: number; replied: number; bounced: number; optedOut: number; errors: number; sentLast24h: number };
   limits: { cap: number; remaining: number };
   globalPaused: string | null;
   preview: { to: string; subject: string; text: string; html: string; isHtmlTemplate: boolean } | null;
+  ready: number;
+  toSort: { id: string; email: string; name: string; company: string; uni: string; repliedAt: string | null; gmailThreadId: string | null }[];
 }
+const OUTCOMES: Stage[] = ['INTERESTED', 'CONFIRMED', 'REJECTED'];
 
 export function OrganizerPanel() {
   const { kind } = useKind();
   const [data, setData] = useState<Data | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -30,114 +35,131 @@ export function OrganizerPanel() {
       setMsg({ tone: 'red', text: (e as Error).message });
     }
   }, [kind]);
-
   useEffect(() => {
     void load();
     const t = setInterval(load, 15_000);
     return () => clearInterval(t);
   }, [load]);
 
-  async function act(action: 'test' | 'start' | 'pause' | 'resume') {
-    setBusy(action);
+  async function run(work: () => Promise<string>) {
+    setBusy(true);
     setMsg(null);
     try {
-      const res = await api<{ queued?: number; sentTo?: string }>('/api/organizer/actions', { body: { action, kind } });
-      const text =
-        action === 'test' ? `Test sent to ${res.sentTo}. Check your inbox.` : action === 'start' ? `Sending started. ${res.queued} contacts queued.` : action === 'pause' ? `${KIND_LABEL[kind]} paused. ${KIND_LABEL[kind] === 'Faculty' ? 'Sponsors' : 'Faculty'} keep sending.` : `${KIND_LABEL[kind]} resumed.`;
-      setMsg({ tone: 'green', text });
+      setMsg({ tone: 'green', text: await work() });
       await load();
     } catch (e) {
       setMsg({ tone: 'red', text: (e as Error).message });
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
+  const list = KIND_ADJ[kind].toLowerCase();
+  const act = (action: 'test' | 'pause' | 'resume') =>
+    run(async () => {
+      const r = await api<{ sentTo?: string }>('/api/organizer/actions', { body: { action, kind } });
+      return action === 'test' ? `Test sent to ${r.sentTo}. If it isn't in your inbox within a minute, check spam.` : action === 'pause' ? `Your ${list} emails are paused.` : `Your ${list} emails are running again.`;
+    });
+  const sort = (id: string, who: string, stage: Stage) =>
+    run(async () => {
+      await api('/api/contacts', { method: 'PATCH', body: { ids: [id], stage } });
+      return `${who} marked ${STAGE_LABEL[stage].toLowerCase()}.`;
+    });
 
-  if (!data) return <p className="text-zinc-500">Loading…</p>;
-  const { user, stats, limits, preview } = data;
-
-  if (!user.gmailConnected) {
-    return (
-      <Card className="space-y-3">
-        <h2 className="text-lg font-semibold">Connect your Gmail</h2>
-        <p className="text-sm text-zinc-400">SPARK sends from your own @acmutd.co inbox. One consent screen, nothing else to set up.</p>
-        <ConnectGmailButton />
-      </Card>
-    );
-  }
-
+  if (!data) return msg ? <Notice tone="red">{msg.text}</Notice> : <p className="text-muted">Loading…</p>;
+  const { user, stats, limits, preview, toSort } = data;
   const kindPaused = user.pausedKinds.includes(kind);
-  const status = user.paused ? <Badge tone="amber">Paused{user.pausedReason ? `: ${user.pausedReason}` : ''}</Badge> : kindPaused ? <Badge tone="amber">{KIND_LABEL[kind]} paused</Badge> : stats.queued ? <Badge tone="green" live>Sending</Badge> : <Badge>Idle</Badge>;
+  const ownPause = user.paused && user.pausedReason === 'manual';
+  const state = user.paused ? `Paused${user.pausedReason ? `: ${user.pausedReason}` : ''}` : kindPaused ? 'Paused by you' : stats.queued ? `Sending, ${stats.queued} to go` : 'Nothing queued';
 
   return (
-    <div className="space-y-5">
-      {data.globalPaused && <Notice tone="red">All sending is paused by an admin: {data.globalPaused}</Notice>}
-      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+    <div className="space-y-8">
+      <div>
+        <PageTitle
+          actions={
+            user.gmailConnected && (
+              <>
+                {kindPaused || ownPause ? (
+                  <Button variant="secondary" disabled={busy} onClick={() => act('resume')}>Resume my {list} emails</Button>
+                ) : (
+                  <Button variant="secondary" disabled={busy || user.paused} onClick={() => act('pause')}>Pause my {list} emails</Button>
+                )}
+                <Link href="/contacts" className="inline-flex h-9 items-center rounded bg-brand px-3.5 text-sm font-medium text-white hover:bg-brand-dark">Choose who to email</Link>
+              </>
+            )
+          }
+        >
+          Your {list} outreach
+        </PageTitle>
+        <div className="space-y-3">
+          {data.globalPaused !== null && <Notice tone="red">All sending is paused{data.globalPaused ? `: ${data.globalPaused}` : ''}. An admin can resume it on the Results page.</Notice>}
+          {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+          {!user.gmailConnected && (
+            <Notice>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span>Connect Gmail so your contacts hear from you, at {user.email}. Nothing can be sent from your inbox until then.</span>
+                <ConnectGmailButton />
+              </div>
+            </Notice>
+          )}
+        </div>
+      </div>
 
-      <Card>
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold">Your outreach</h2>
-          {status}
-        </div>
-        <div className="mb-4">
-          <Progress value={limits.cap - limits.remaining} max={limits.cap} label={`Today: ${limits.cap - limits.remaining} of ${limits.cap} sent`} />
-        </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Stat label="Sent" value={stats.sent} hint={`${stats.sentLast24h} in last 24h`} />
-          <Stat label="Replied" value={stats.replied} />
-          <Stat label="Bounced" value={stats.bounced} />
-          <Stat label="Left today" value={limits.remaining} hint={`of ${limits.cap}`} />
-        </div>
-        <dl className="mt-5 flex flex-wrap gap-x-8 gap-y-2 border-t border-white/[0.06] pt-4 text-sm">
-          {[
-            ['Assigned', stats.assigned],
-            ['Pending', stats.pending],
-            ['Queued', stats.queued],
-            ['Opted out', stats.optedOut],
-          ].map(([label, n]) => (
-            <div key={label} className="flex items-baseline gap-2">
-              <dt className="text-zinc-500">{label}</dt>
-              <dd className="font-medium tabular-nums text-zinc-200">{n}</dd>
-            </div>
-          ))}
-        </dl>
-      </Card>
+      <div>
+        <Figures
+          items={[
+            { label: 'Ready to email', value: data.ready },
+            { label: 'Sent', value: stats.sent, hint: `${stats.sentLast24h} in the last 24 hours` },
+            { label: 'Replied', value: stats.replied, hint: stats.sent - stats.bounced > 0 ? `${((stats.replied / (stats.sent - stats.bounced)) * 100).toFixed(1)}% of delivered` : undefined },
+            { label: 'Bounced', value: stats.bounced },
+            { label: 'Failed', value: stats.errors },
+            { label: 'Can still send today', value: limits.remaining },
+          ]}
+        />
+        <p className="mt-4 flex flex-wrap items-center gap-x-4 text-sm">
+          <Status tone={user.paused || kindPaused ? 'amber' : stats.queued ? 'green' : 'slate'}>{state}</Status>
+          <Link className={linkCls} href="/activity">See every email and whether it arrived</Link>
+        </p>
+      </div>
 
-      <Card className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold">Next email</h2>
-          <Link href="/review" className="text-sm font-medium text-rose-300 hover:underline">Review all drafts</Link>
-        </div>
+      {toSort.length > 0 && (
+        <Section title={`${plural(toSort.length, 'reply', 'replies')} to sort`} aside="Say how each one went. The A/B results use it.">
+          <ul className="divide-y divide-line text-sm">
+            {toSort.map((c) => {
+              const who = c.company || c.name || c.email;
+              return (
+                <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2">
+                  <span className="font-medium">{who}</span>
+                  <span className="text-muted">{c.email}{c.repliedAt && `, replied ${ago(c.repliedAt)}`}</span>
+                  {c.gmailThreadId && <a className={linkCls} target="_blank" rel="noreferrer" href={`https://mail.google.com/mail/u/?authuser=${encodeURIComponent(user.email)}#all/${c.gmailThreadId}`}>Read it</a>}
+                  <span className="ml-auto flex gap-2">
+                    {OUTCOMES.map((s) => <Button key={s} variant="secondary" disabled={busy} onClick={() => sort(c.id, who, s)}>{STAGE_LABEL[s]}</Button>)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      )}
+
+      <Section title="Next email" aside={<Link href="/review" className={linkCls}>Review drafts one by one</Link>}>
         {preview ? (
-          <div className="space-y-3">
+          <div className="max-w-3xl space-y-3">
             <div className="text-sm">
-              <div className="text-zinc-500">To: {preview.to}</div>
-              <div className="mt-0.5 font-semibold">{preview.subject}</div>
+              <div className="text-muted">To {preview.to}</div>
+              <div className="font-semibold">{preview.subject}</div>
             </div>
             <EmailPreview html={preview.html} text={preview.text} isHtmlTemplate={preview.isHtmlTemplate} height={460} />
           </div>
         ) : (
-          <p className="text-sm text-zinc-500">No contacts waiting. Ask an admin to assign you more.</p>
+          <p className="text-sm text-muted">Nobody left to email. An admin can assign you more contacts.</p>
         )}
-        <div className="flex flex-wrap gap-3 pt-1">
-          <Button variant="secondary" disabled={busy !== null} onClick={() => act('test')}>
-            {busy === 'test' ? 'Sending…' : 'Send test to me'}
-          </Button>
-          <Button disabled={busy !== null || !stats.pending && !user.paused} onClick={() => act('start')}>
-            {busy === 'start' ? 'Starting…' : user.paused ? 'Resume sending' : 'Start sending'}
-          </Button>
-          {kindPaused ? (
-            <Button variant="secondary" disabled={busy !== null} onClick={() => act('resume')}>
-              Resume {KIND_LABEL[kind].toLowerCase()}
-            </Button>
-          ) : (
-            <Button variant="danger" disabled={busy !== null || user.paused} onClick={() => act('pause')}>
-              Pause {KIND_LABEL[kind].toLowerCase()}
-            </Button>
-          )}
-        </div>
-        <p className="text-xs text-zinc-500">Emails go out 8am–7pm Central, up to 200 an hour, with a short random gap between each.</p>
-      </Card>
+        {user.gmailConnected && (
+          <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-muted">
+            <Button variant="secondary" disabled={busy} onClick={() => act('test')}>Send a test to myself</Button>
+            Emails go out between 8am and 7pm.
+          </div>
+        )}
+      </Section>
     </div>
   );
 }

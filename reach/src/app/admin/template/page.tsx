@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Badge, Button, Card, Notice, inputCls } from '@/components/ui';
+import { PageTitle } from '@/components/Shell';
+import { Button, Notice, Section, Tabs, areaCls, inputCls } from '@/components/ui';
+import { KIND_ADJ } from '@/lib/kind';
 import { api } from '@/lib/client-api';
 import { EmailPreview } from '@/components/EmailPreview';
 import { useKind } from '@/components/KindContext';
@@ -83,7 +85,7 @@ export default function TemplatePage() {
     }
   }
 
-  if (!c) return error ? <Notice tone="red">{error}</Notice> : <p className="text-zinc-500">Loading…</p>;
+  if (!c) return error ? <Notice tone="red">{error}</Notice> : <p className="text-muted">Loading…</p>;
   const set = <K extends keyof Campaign>(k: K, v: Campaign[K]) => setC({ ...c, [k]: v });
   const f = FIELDS[version];
   const subject = (c[f.subject] as string | null) ?? '';
@@ -93,51 +95,46 @@ export default function TemplatePage() {
   const typeOf = (h: string | null) => (h?.trim() ? 'HTML' : 'plain text');
 
   return (
-    <div className="grid gap-5 lg:grid-cols-2">
-      <Card className="space-y-4">
+    <>
+    <PageTitle actions={<Button onClick={save}>{saved ? 'Saved' : 'Save template'}</Button>}>{KIND_ADJ[kind]} template</PageTitle>
+    <div className="grid gap-8 lg:grid-cols-2">
+      <div className="space-y-5">
         {error && <Notice tone="red">{error}</Notice>}
 
-        <div className="space-y-2 rounded-xl border border-white/10 p-3 text-sm">
+        <div className="space-y-2 rounded border border-line p-3.5 text-sm">
           <label className="flex items-center gap-2 font-medium">
             <input type="checkbox" checked={c.abEnabled} onChange={(e) => set('abEnabled', e.target.checked)} /> A/B test two versions
           </label>
-          <p className="text-xs text-zinc-500">
-            Each contact gets A or B at random and always the same one. Compare reply rates on the Dashboard. To test plain text against HTML, keep one version plain and give the other an HTML template.
+          <p className="text-xs text-muted">
+            Contacts are split at random between two versions, and Results shows which one does better. Change one thing at a time, like only the subject, so you know what made the difference. Editing either version while the test runs starts the count again.
           </p>
           {c.abEnabled && (
             <label className="flex items-center gap-2">
-              <span className="text-zinc-400">Send version B to</span>
+              <span className="text-muted">Send version B to</span>
               <input
-                className={`${inputCls} w-20`}
+                className={`${inputCls} !w-20`}
                 type="number"
                 min={1}
                 max={99}
                 value={c.abPercentB}
                 onChange={(e) => set('abPercentB', Math.min(99, Math.max(1, Number(e.target.value) || 50)))}
               />
-              <span className="text-zinc-400">% of contacts (A gets the rest)</span>
+              <span className="text-muted">% of contacts (A gets the rest)</span>
             </label>
           )}
         </div>
 
         {(c.abEnabled || c.bSubject || c.bBody) && (
-          <div role="tablist" aria-label="Template version" className="inline-flex rounded-xl border border-white/10 bg-white/5 p-1">
-            {(['A', 'B'] as const).map((v) => (
-              <button
-                key={v}
-                role="tab"
-                aria-selected={version === v}
-                onClick={() => setVersion(v)}
-                className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${version === v ? 'bg-white/15 text-white' : 'text-zinc-400 hover:text-zinc-100'}`}
-              >
-                Version {v} <span className="text-xs text-zinc-500">{typeOf(v === 'A' ? c.htmlBody : c.bHtmlBody)}</span>
-              </button>
-            ))}
-          </div>
+          <Tabs
+            label="Template version"
+            value={version}
+            onChange={setVersion}
+            items={(['A', 'B'] as const).map((v) => ({ value: v, label: `Version ${v} (${typeOf(v === 'A' ? c.htmlBody : c.bHtmlBody)})` }))}
+          />
         )}
         {version === 'B' && !c.bBody && (
           <Button variant="secondary" onClick={() => setC({ ...c, bSubject: c.subject, bBody: c.body })}>
-            Start B as a copy of A's text
+            Start B as a copy of A
           </Button>
         )}
 
@@ -147,18 +144,18 @@ export default function TemplatePage() {
         </label>
         <label className="block text-sm">
           <span className="mb-1 block font-medium">Body{c.abEnabled ? ` (version ${version})` : ''}</span>
-          <textarea className={`${inputCls} h-64 font-mono`} value={body} onChange={(e) => set(f.body, e.target.value as never)} />
-          <span className="mt-1 block text-xs text-zinc-500">{placeholders}</span>
+          <textarea className={`${areaCls} h-64`} value={body} onChange={(e) => set(f.body, e.target.value as never)} />
+          <span className="mt-1 block text-xs text-muted">{placeholders}</span>
         </label>
         <label className="block text-sm">
           <span className="mb-1 block font-medium">HTML template (optional){c.abEnabled ? ` (version ${version})` : ''}</span>
           <textarea
-            className={`${inputCls} h-48 font-mono text-xs`}
+            className={`${areaCls} h-40 font-mono text-xs`}
             value={html}
             placeholder="Paste a full HTML email here. When set, it replaces the plain-text body above. Leave empty for a plain-text email."
             onChange={(e) => set(f.html, (e.target.value.trim() ? e.target.value : null) as never)}
           />
-          <span className="mt-1 block text-xs text-zinc-500">The STOP opt-out line is added unless you turn it off below.</span>
+          <span className="mt-1 block text-xs text-muted">The STOP opt-out line is added unless you turn it off below.</span>
         </label>
         <label className="block text-sm">
           <span className="mb-1 block font-medium">Mailing address (used in the STOP footer of plain-text emails)</span>
@@ -166,7 +163,7 @@ export default function TemplatePage() {
         </label>
         <div className="grid grid-cols-2 gap-3 text-sm">
           <label>
-            <span className="mb-1 block font-medium">Max contacts per organizer</span>
+            <span className="mb-1 block font-medium">Most contacts one person is given when sharing out</span>
             <input className={inputCls} type="number" min={1} max={5000} value={c.maxPerOrganizer} onChange={(e) => set('maxPerOrganizer', Number(e.target.value))} />
           </label>
           <div className="space-y-2 pt-6">
@@ -184,24 +181,20 @@ export default function TemplatePage() {
         {warnings.map((w) => (
           <Notice key={w.code}>{w.message}</Notice>
         ))}
-        <Button onClick={save}>{saved ? 'Saved' : 'Save template'}</Button>
-      </Card>
+      </div>
 
-      <Card className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-semibold">Live preview{c.abEnabled ? ` · version ${version}` : ''}</h2>
-          <Badge>{sample.name || 'sample'}</Badge>
-        </div>
+      <Section title={`Preview${c.abEnabled ? `, version ${version}` : ''}`}>
         {preview && (
           <div className="space-y-3">
             <div className="text-sm">
-              <div className="text-zinc-500">To: {sample.email}</div>
+              <div className="text-muted">To: {sample.email}</div>
               <div className="mt-0.5 font-semibold">{preview.subject}</div>
             </div>
             <EmailPreview html={preview.html} text={preview.text} isHtmlTemplate={preview.isHtmlTemplate} height={640} />
           </div>
         )}
-      </Card>
+      </Section>
     </div>
+    </>
   );
 }

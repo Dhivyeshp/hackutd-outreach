@@ -40,6 +40,16 @@ enum ContactStatus {
   SKIPPED
 }
 
+/// Where the relationship stands. Set by the POC (or the sheet import), separate from delivery status.
+enum Stage {
+  NEW
+  REACHED_OUT
+  INTERESTED
+  CONFIRMED
+  GHOSTED
+  REJECTED
+}
+
 model User {
   id                    String    @id @default(cuid())
   email                 String    @unique
@@ -63,6 +73,18 @@ model User {
 
   contacts Contact[]
   sendLogs SendLog[]
+  batches  Batch[]
+}
+
+/// One "send to these N people" action. Its emails go out from each contact's own POC.
+model Batch {
+  id          String      @id @default(cuid())
+  name        String
+  kind        ContactKind
+  createdById String?
+  createdBy   User?       @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime    @default(now())
+  contacts    Contact[]
 }
 
 model Contact {
@@ -87,6 +109,16 @@ model Contact {
   errorNote      String?
   variant        String?
   lastCheckedAt  DateTime?
+  stage          Stage         @default(NEW)
+  /// Owner name from the imported sheet. Kept while that person has no account, so nobody else is auto-assigned.
+  pocName        String        @default("")
+  notes          String        @default("")
+  lastFollowUp   String        @default("")
+  nextFollowUp   String        @default("")
+  repliedAt      DateTime?
+  bouncedAt      DateTime?
+  batchId        String?
+  batch          Batch?        @relation(fields: [batchId], references: [id], onDelete: SetNull)
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
@@ -95,6 +127,8 @@ model Contact {
   @@index([assignedToId, status])
   @@index([status, sentAt])
   @@index([kind, status])
+  @@index([kind, stage])
+  @@index([batchId])
 }
 
 model Campaign {
@@ -114,6 +148,8 @@ model Campaign {
   bSubject       String?
   bBody          String?
   bHtmlBody      String?
+  // Results count only emails sent after this, so an edited or restarted test does not mix with old data.
+  abStartedAt    DateTime?
 }
 
 model SendLog {

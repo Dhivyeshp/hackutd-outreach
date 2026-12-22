@@ -6,7 +6,8 @@ import { api } from '@/lib/client-api';
 import { EmailPreview } from './EmailPreview';
 import { KIND_LABEL } from '@/lib/kind';
 import { useKind } from './KindContext';
-import { Badge, Button, Card, Notice } from './ui';
+import { PageTitle } from './Shell';
+import { Button, Notice, Tabs } from './ui';
 
 type View = 'drafts' | 'queued';
 type Decision = 'approve' | 'skip' | 'hold';
@@ -62,35 +63,33 @@ export function DraftReview() {
     }
   }
 
-  if (!page) return error ? <Notice tone="red">{error}</Notice> : <p className="text-zinc-500">Loading drafts…</p>;
+  if (!page) return error ? <Notice tone="red">{error}</Notice> : <p className="text-muted">Loading drafts…</p>;
 
   const queuedView = view === 'queued';
   const kindWord = KIND_LABEL[kind].toLowerCase();
   const canApproveAll = page.counts.reviewed >= page.counts.reviewFirst && page.counts.drafts > page.drafts.length;
   const stillToReview = Math.max(0, page.counts.reviewFirst - page.counts.reviewed);
-  const tab = (v: View, label: string, n: number) => (
-    <button
-      onClick={() => {
-        setMsg('');
-        setPage(null);
-        setView(v);
-      }}
-      className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${view === v ? 'bg-white/10 text-white' : 'text-zinc-400 hover:bg-white/5 hover:text-zinc-100'}`}
-    >
-      {label} <span className="text-zinc-500">({n})</span>
-    </button>
-  );
 
   return (
     <div className="space-y-5">
+      <PageTitle>Review drafts</PageTitle>
       {error && <Notice tone="red">{error}</Notice>}
       {msg && <Notice tone="green">{msg}</Notice>}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-1">
-          {tab('drafts', 'To review', page.counts.drafts)}
-          {tab('queued', 'Approved, not sent yet', page.counts.queued)}
-        </div>
+        <Tabs
+          label="Drafts"
+          value={view}
+          onChange={(v) => {
+            setMsg('');
+            setPage(null);
+            setView(v);
+          }}
+          items={[
+            { value: 'drafts', label: 'To review', count: page.counts.drafts },
+            { value: 'queued', label: 'Approved, not sent yet', count: page.counts.queued },
+          ]}
+        />
         {queuedView && page.counts.queued > 0 && (
           <Button
             variant="secondary"
@@ -121,7 +120,7 @@ export function DraftReview() {
         )}
       </div>
 
-      <p className="text-sm text-zinc-400">
+      <p className="text-sm text-muted">
         {queuedView
           ? 'These are approved and will send automatically. A send run may take some at any moment. Pull any back or skip them here.'
           : stillToReview > 0
@@ -130,26 +129,26 @@ export function DraftReview() {
       </p>
 
       {page.drafts.length === 0 && (
-        <Card className="space-y-2">
-          <p className="text-sm text-zinc-400">{queuedView ? 'Nothing is waiting in the queue.' : 'No drafts to review.'}</p>
+        <div className="space-y-2">
+          <p className="text-sm text-muted">{queuedView ? 'Nothing is waiting in the queue.' : 'No drafts to review.'}</p>
           {!queuedView && page.counts.queued > 0 && (
-            <button onClick={() => setView('queued')} className="text-sm font-medium text-rose-300 hover:underline">
+            <button onClick={() => setView('queued')} className="text-sm font-medium text-brand underline underline-offset-2">
               {page.counts.queued} already approved, see them
             </button>
           )}
-          <Link href="/" className="block text-sm font-medium text-rose-300 hover:underline">
+          <Link href="/" className="block text-sm font-medium text-brand underline underline-offset-2">
             Back to outreach
           </Link>
-        </Card>
+        </div>
       )}
 
       {page.drafts.map((d) => (
-        <Card key={d.id} className="space-y-3">
+        <article key={d.id} className="space-y-3 border-t border-line pt-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-xs text-zinc-500">
+              <div className="flex items-center gap-2 text-xs text-muted">
                 To: {d.to}
-                {d.variant && <Badge tone="slate">Version {d.variant} · {d.isHtmlTemplate ? 'HTML' : 'plain text'}</Badge>}
+                {d.variant && <span>Version {d.variant}, {d.isHtmlTemplate ? 'HTML' : 'plain text'}</span>}
               </div>
               <div className="truncate font-semibold">{d.subject}</div>
             </div>
@@ -169,7 +168,7 @@ export function DraftReview() {
             </div>
           </div>
           <EmailPreview html={d.html} text={d.text} isHtmlTemplate={d.isHtmlTemplate} />
-        </Card>
+        </article>
       ))}
     </div>
   );

@@ -6,10 +6,10 @@ export function EmailPreview({ html, text, isHtmlTemplate, height = 520 }: { htm
         title="Email preview"
         sandbox=""
         srcDoc={html}
-        className="w-full rounded-xl border border-white/10 bg-white"
+        className="w-full rounded border border-line bg-white"
         style={{ height }}
       />
     );
   }
-  return <pre className="whitespace-pre-wrap rounded-xl border border-white/10 bg-white/5 p-4 font-sans text-sm text-zinc-300">{text}</pre>;
+  return <pre className="whitespace-pre-wrap rounded border border-line bg-white p-4 font-sans text-sm leading-relaxed">{text}</pre>;
 }

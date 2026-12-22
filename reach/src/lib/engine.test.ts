@@ -35,6 +35,7 @@ const gmail = { send } as never;
 beforeEach(() => {
   vi.clearAllMocks();
   db.contact.updateMany.mockResolvedValue({ count: 1 });
+  db.contact.findUnique.mockResolvedValue({ stage: 'NEW' });
 });
 
 describe('sendOne', () => {
@@ -49,10 +50,19 @@ describe('sendOne', () => {
     expect(await sendOne(user, contact, campaign, gmail, [])).toBe('sent');
     expect(db.contact.updateMany).toHaveBeenCalledWith({
       where: { id: 'c1', status: 'QUEUED', assignedToId: 'u1' },
-      data: { status: 'SENDING' },
+      data: { status: 'SENDING', variant: null },
     });
     expect(db.contact.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'SENT', gmailThreadId: 't1', gmailMessageId: 'm1' }) }));
     expect(db.sendLog.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send if the contact was marked confirmed, interested or rejected while queued', async () => {
+    for (const stage of ['CONFIRMED', 'INTERESTED', 'REJECTED']) {
+      db.contact.findUnique.mockResolvedValue({ stage });
+      expect(await sendOne(user, contact, campaign, gmail, [])).toBe('skip');
+    }
+    expect(send).not.toHaveBeenCalled();
+    expect(db.contact.updateMany).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { status: 'PENDING', batchId: null } });
   });
 
   it('never sends to non-valid contacts unless allowed, and never to invalid', async () => {

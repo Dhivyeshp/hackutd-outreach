@@ -36,8 +36,10 @@ Next.js (App Router) · TypeScript · Tailwind · Prisma + Supabase Postgres · 
 
 ## How it works
 
-- **Admins** import a contacts CSV (Faculty or Sponsors), invite organizers, assign contacts, and edit each template.
-- **Organizers** sign in, click **Connect Gmail** once, review their drafts, then **Start sending**.
+- **Admins** paste the contacts sheet in (or upload a CSV). Its "Assigned to" column decides each contact's POC.
+- **Organizers** sign in and click **Connect Gmail** once.
+- On **Contacts**, tick people or type a number like 50 and press **Select**, then **Email these 50**. Each email goes out from that contact's POC. An admin can send for everyone; an organizer can send only to their own contacts.
+- The first emails of a send go out straight away. The cron below sends the rest.
 - A cron hits `/api/cron/send` every 5 minutes. Each organizer inside their 8am-7pm window sends a small batch (up to 200/hour, 8-16s random gaps, so about 17 per run).
 - A cron hits `/api/cron/track` every 30 minutes to detect replies, bounces and opt-outs.
 - The **Faculty | Sponsors** switch at the top of every screen picks which list you are looking at. It is remembered in your browser.
@@ -74,7 +76,7 @@ Cron routes answer `202` right away and do the work in the background (`after()`
 stateDiagram-v2
     [*] --> PENDING: CSV import
     [*] --> INVALID: bad email or verified invalid
-    PENDING --> QUEUED: Approve / Start sending
+    PENDING --> QUEUED: Send to selection / Approve
     QUEUED --> PENDING: Pull back
     PENDING --> SKIPPED: Skip
     QUEUED --> SKIPPED: Skip
@@ -126,7 +128,6 @@ flowchart TD
 ```
 
 - **Per-kind pause** is the button on the organizer dashboard. With **Sponsors** selected it reads **Pause sponsors**, and faculty keeps sending. Switch to **Faculty** and it pauses faculty only. A paused kind shows **Resume** instead and a "Sponsors paused" badge.
-- **Start sending** approves every pending contact of the selected kind and also clears that kind's pause.
 - Safety and admin pauses can never be cleared by the organizer.
 
 ## Data model
@@ -171,12 +172,30 @@ Other tables: `QuotaUsage` (daily Gmail quota estimate), `ProcessedMessage` (rep
 
 | Route | Who | What |
 |---|---|---|
-| `/` | Everyone | Stats, next email preview, **Send test to me**, **Start sending**, **Pause/Resume** for the selected kind |
-| `/review` | Everyone | **To review** (approve or skip) and **Approved, not sent yet** (pull back or skip) |
-| `/admin` | Admin | Totals, per-organizer stats, alerts, **Resume everyone** |
-| `/admin/import` | Admin | CSV import (Faculty or Sponsors dropdown), then assign to everyone or to selected people |
-| `/admin/organizers` | Admin | Invite, pause, disable, change cap or title |
-| `/admin/template` | Admin | Subject, body or HTML, linter, live preview for the selected kind |
+| `/` | Everyone | Your numbers, replies to sort, next email, test email, pause/resume |
+| `/contacts` | Everyone | The contact sheet: filter, edit cells, pick people, send. Admins see all, organizers see their own |
+| `/activity` | Everyone | **Sent mail**: the state of every email, past sends, retry or cancel, scheduler health |
+| `/review` | Everyone | Approve drafts one by one instead of sending from Contacts |
+| `/admin` | Admin | **Results**: totals, A/B test, numbers per POC, pause everyone |
+| `/admin/import` | Admin | Paste a Google Sheet or upload a CSV, match POCs, share out contacts with no POC |
+| `/admin/organizers` | Admin | **Team**: invite, pause, disable, daily limit, title |
+| `/admin/template` | Admin | Subject, body or HTML, A/B versions, live preview |
+
+### Contact status and email state
+
+Two separate things. **Status** is the relationship, like the sheet's Status column: Not contacted, Reached out, Interested, Confirmed, Ghosted, Rejected. **Email state** is what happened to the email SPARK sent.
+
+- Only **Not contacted** people are picked by default. **Reached out** and **Ghosted** need a tick in the send window.
+- **Interested**, **Confirmed** and **Rejected** never get the template, even if they were already queued.
+
+| Email state | Meaning |
+|---|---|
+| Waiting | Queued. The Details column says why if something is holding it |
+| Sent | Gmail accepted it. Too soon to rule out a bounce |
+| Delivered | An inbox check at least 24 hours later found no bounce. Gmail does not say whether it was the inbox or spam |
+| Bounced / Failed | It did not arrive, with the reason |
+
+If **Sent mail** shows a red scheduler warning, cron-job.org has stopped calling SPARK.
 
 ## Local setup
 
@@ -274,7 +293,7 @@ flowchart LR
 
 **Add organizers:** Admin > Organizers > invite their @acmutd.co email. They can then sign in. Only invited accounts (and `ADMIN_EMAIL`) get in.
 
-**Import contacts:** Admin > Contacts, pick **Faculty** or **Sponsors** in the dropdown, choose the CSV, check the column matches, import. Duplicates (by lowercased email) are skipped and bad syntax is rejected.
+**Import contacts:** Contacts > Import from Google Sheets. Select all in the sheet, copy, paste. Section headings are skipped, a cell with several addresses becomes one contact each, and rows with no address are listed. When a contact has no name, a clear `first.last@` address supplies one. Paste the sheet again any time to refresh POC, status and notes; blank cells never erase anything, and the POC is fixed once a contact has been emailed.
 
 | Sponsor CSV column | Maps to |
 |---|---|
@@ -285,9 +304,9 @@ flowchart LR
 
 Rows with no usable `best_email` are counted as "missing or bad emails" and skipped. If you include a NeverBounce/ZeroBounce result column, map it to **Verification**. Faculty contacts are sent to only if `valid`, unless "Also send to risky/unknown" is on for that template. `invalid` contacts are never sent.
 
-**Assign:** Contacts > step 2. Leave everyone unticked to split round-robin across all active organizers, or tick specific people (for example only yourself) to give them everything. The **Max per person** box overrides the Template tab's limit (default 1,300).
+**Assign contacts with no POC:** Import page > Share out. Contacts whose sheet names a POC are left for that person. Leave everyone unticked to split round-robin across all active organizers, or tick specific people (for example only yourself) to give them everything. The **Max per person** box overrides the Template tab's limit (default 1,300).
 
-**Check addresses:** Contacts > Check for undeliverable addresses looks up the email domain of every contact not yet sent and removes the ones whose domain cannot receive mail (no mail server). New imports are checked automatically. This does not catch a mailbox that does not exist on a working domain, which is the usual cause of "Address not found" bounces. For those, run the list through a verification service (NeverBounce, ZeroBounce) and import with a verification column.
+**Check addresses:** Import page > Check for dead domains looks up the email domain of every contact not yet sent and removes the ones whose domain cannot receive mail (no mail server). New imports are checked automatically. This does not catch a mailbox that does not exist on a working domain, which is the usual cause of "Address not found" bounces. For those, run the list through a verification service (NeverBounce, ZeroBounce) and import with a verification column.
 
 **Review:** nothing sends until it is approved. Review drafts shows 10 emails at a time. Approve or skip the first 10 of a kind, and an **Approve all** button unlocks for everything that is left (fails with `E_REVIEW_FIRST` before then). You can still pull any approved email back before it goes out.
 
@@ -310,10 +329,13 @@ Names lose Dr./Prof./suffixes, handle "Last, First", and fall back to "Professor
 Test two versions of an email against each other, for example plain text against HTML. Turn it on in Admin > Template with the Faculty | Sponsors switch set to the list you are testing.
 
 - **Version A** is the normal subject, body and optional HTML. **Version B** has its own subject, body and optional HTML. Leave a version's HTML empty and it goes out as a plain-text email.
-- Each contact gets A or B based on their id, so a contact always lands in the same version and the review screen shows exactly which one (a "Version B · plain text" badge). Choose the share that gets B (1-99%).
-- **Send test to me** sends both versions to your inbox as `[TEST A]` and `[TEST B]`.
-- Results are on the Dashboard: sends, replies, reply rate, bounces and opt-outs for each version, plus a cautious verdict. It says "too early" until each version has 100 sends, and only names a winner at 95% confidence. Replies are the measure, since there is no open tracking.
-- Only emails sent while the test is on are counted. Change one thing at a time (a different subject as well as plain versus HTML muddles the result).
+- A send from Contacts splits exactly by the share you choose, evenly within each POC. Drafts approved one by one use a hash of the contact id.
+- **Send a test to myself** sends both versions as `[TEST A]` and `[TEST B]`.
+- **Results** shows, per version: delivered, reply rate with its 95% range, interested rate (replies marked Interested or Confirmed), median time to reply, opt-out rate, bounce rate, and replies by sender.
+- Rates are out of delivered emails, so a bad address does not count against the wording. There is no open tracking.
+- A winner needs 20 delivered emails per version and p < 0.05 on Fisher's exact test, which holds up on small sends. Only big gaps show up with 50 people. Otherwise the page says about how many emails would settle it.
+- Decide when to look before you start. Checking daily and stopping at the first "winner" makes false wins more likely.
+- Turning the test on, or editing either version while it runs, restarts the count.
 - If version B is missing its subject or text, everyone gets A.
 
 Load a plain-text file as version B from the command line (the test stays off until you switch it on):
@@ -374,6 +396,8 @@ Every error the app shows ends with a code in brackets, for example `Admin only 
 | `E_CROSS_ORIGIN` | Request came from a different site and was blocked |
 | `E_NOT_FOUND` | The record does not exist |
 | `E_AB_INCOMPLETE` | The A/B test needs version B's subject and text before it can be turned on |
+| `E_NOTHING_TO_SEND` | Nobody in the selection can be emailed. The send window lists why |
+| `E_GMAIL_CHECK` | The inbox check for replies and bounces did not finish |
 | `E_REVIEW_FIRST` | Approve-all is locked until you have reviewed 10 emails of that kind |
 | `E_USER_PAUSED` | Your sending is paused by an admin or a safety rule |
 | `E_GMAIL_NOT_CONNECTED` | Connect Gmail first |
@@ -384,7 +408,7 @@ Every error the app shows ends with a code in brackets, for example `Admin only 
 
 ```
 reach/
-  prisma/              schema, migrations 0001-0006, seed, load-template script
+  prisma/              schema, migrations, seed, load-template script
   email-templates/     zero-day.html (faculty), sponsor.html
   src/app/             pages and API routes (api/admin, api/organizer, api/cron)
   src/components/      Shell, OrganizerPanel, DraftReview, KindContext (Faculty | Sponsors switch)
