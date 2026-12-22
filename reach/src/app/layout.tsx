@@ -1,9 +1,8 @@
 import type { Metadata } from 'next';
-import { Geist } from 'next/font/google';
-import { AnimatedBackground } from '@/components/AnimatedBackground';
+import { Public_Sans } from 'next/font/google';
 import './globals.css';
 
-const geist = Geist({ variable: '--font-geist-sans', subsets: ['latin'] });
+const publicSans = Public_Sans({ variable: '--font-public-sans', subsets: ['latin'] });
 
 export const metadata: Metadata = {
   title: { default: 'SPARK', template: '%s · SPARK' },
@@ -12,9 +11,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="en" className={`${geist.variable} h-full antialiased`}>
-      <body className="relative min-h-full text-zinc-100">
-        <AnimatedBackground />
+    <html lang="en" className={`${publicSans.variable} h-full antialiased`}>
+      <body className="min-h-full">
         {children}
       </body>
     </html>

@@ -5,13 +5,17 @@ import { GmailClient } from './gmail';
 import { extractText, headerValue } from './gmail-parse';
 import { DAY_MS } from './limits';
 import { detectOptOut } from './reply';
-import { addQuota, enforceProjectQuota } from './settings';
+import { addQuota, enforceProjectQuota, recordTracked } from './settings';
 
 const LOOKBACK_DAYS = 14;
+/** Companies often answer weeks later, so keep matching replies to older threads. */
+const REPLY_WINDOW_DAYS = 60;
 const MAX_CHECKS_PER_USER = 300;
 const MAX_INBOX_PAGES = 5;
 const BOUNCE_PAGE_SIZE = 100;
 const MAX_BOUNCE_PAGES = 5;
+/** "Delivery delayed" notices come from mailer-daemon too, but Gmail is still trying. Not a bounce. */
+const DELAY_NOTICE = /\(delay\)|delayed|delivery incomplete/i;
 const AUTO_REPLY = /out of office|automatic reply|auto[- ]?reply|autoreply|vacation/i;
 
 export interface TrackSummary {
@@ -21,6 +25,9 @@ export interface TrackSummary {
   bounced: number;
   note?: string;
 }
+
+/** Check one person's inbox right now (the "Check now" button). */
+export const trackOne = (user: User): Promise<TrackSummary> => trackUser(user, new Date());
 
 export async function runTrackTick(now = new Date()): Promise<TrackSummary[] | { skipped: string }> {
   if (await enforceProjectQuota()) return { skipped: 'project_quota' };
@@ -54,7 +61,7 @@ type TrackedContact = { id: string; email: string; gmailThreadId: string | null 
 
 async function trackUser(user: User, now: Date): Promise<TrackSummary> {
   const summary: TrackSummary = { userId: user.id, replied: 0, optedOut: 0, bounced: 0 };
-  const since = new Date(now.getTime() - LOOKBACK_DAYS * DAY_MS);
+  const since = new Date(now.getTime() - REPLY_WINDOW_DAYS * DAY_MS);
   const contacts = await prisma.contact.findMany({
     where: { assignedToId: user.id, status: 'SENT', sentAt: { gt: since }, gmailThreadId: { not: null } },
     orderBy: [{ lastCheckedAt: { sort: 'asc', nulls: 'first' } }],
@@ -81,6 +88,7 @@ async function trackUser(user: User, now: Date): Promise<TrackSummary> {
     }
     await addQuota(gmail.units);
   }
+  if (!errors.length) await recordTracked(user.id, now);
   if (errors.length) summary.note = errors.slice(0, 3).join(' | ');
   return summary;
 }
@@ -119,27 +127,31 @@ async function handleThreadMessage(
   const from = headerValue(msg.payload, 'From');
   const subject = headerValue(msg.payload, 'Subject');
   const text = extractText(msg.payload);
+  const at = receivedAt(msg.internalDate);
 
   if (isBounceSender(from)) {
+    if (DELAY_NOTICE.test(subject)) return;
     // Thread-matched bounce: trust the thread, not any address written in the body.
-    if (bounceLooksAuthentic(headerValue(msg.payload, 'Authentication-Results'))) await markBounced(user.id, { id: contact.id }, out);
+    if (bounceLooksAuthentic(headerValue(msg.payload, 'Authentication-Results'))) await markBounced(user.id, { id: contact.id }, out, at, msg.snippet);
     return;
   }
   if (headerValue(msg.payload, 'Auto-Submitted').toLowerCase().startsWith('auto') || AUTO_REPLY.test(subject)) return;
 
   if (detectOptOut(text) || detectOptOut(subject)) {
-    const res = await prisma.contact.updateMany({ where: { id: contact.id, status: { in: ['SENT', 'REPLIED'] } }, data: { status: 'OPTED_OUT' } });
+    const res = await prisma.contact.updateMany({ where: { id: contact.id, status: { in: ['SENT', 'REPLIED'] } }, data: { status: 'OPTED_OUT', stage: 'REJECTED', repliedAt: at } });
     out.optedOut += res.count;
   } else {
-    const res = await prisma.contact.updateMany({ where: { id: contact.id, status: 'SENT' }, data: { status: 'REPLIED' } });
+    const res = await prisma.contact.updateMany({ where: { id: contact.id, status: 'SENT' }, data: { status: 'REPLIED', repliedAt: at } });
     out.replied += res.count;
   }
 }
 
-async function markBounced(userId: string, where: { id?: string; email?: string }, out: TrackSummary): Promise<void> {
+const receivedAt = (internalDate?: string | null): Date => (Number(internalDate) > 0 ? new Date(Number(internalDate)) : new Date());
+
+async function markBounced(userId: string, where: { id?: string; email?: string }, out: TrackSummary, at: Date, detail?: string | null): Promise<void> {
   const res = await prisma.contact.updateMany({
     where: { ...where, assignedToId: userId, status: { in: ['SENT', 'REPLIED'] } },
-    data: { status: 'BOUNCED', errorNote: 'Bounced (mailer-daemon)' },
+    data: { status: 'BOUNCED', bouncedAt: at, errorNote: detail?.trim().slice(0, 300) || 'Bounced (mailer-daemon)' },
   });
   out.bounced += res.count;
 }
@@ -155,10 +167,10 @@ async function trackBounces(user: User, gmail: GmailClient, out: TrackSummary, e
     for (const id of ids.filter((i) => fresh.has(i))) {
       try {
         const msg = await gmail.getMessage(id);
-        if (bounceLooksAuthentic(headerValue(msg.payload, 'Authentication-Results'))) {
+        if (!DELAY_NOTICE.test(headerValue(msg.payload, 'Subject')) && bounceLooksAuthentic(headerValue(msg.payload, 'Authentication-Results'))) {
           const headers = ['X-Failed-Recipients', 'Final-Recipient'].map((h) => `${h}: ${headerValue(msg.payload, h)}`).join('\n');
           const recipient = parseBounceRecipient(`${headers}\n${extractText(msg.payload)}\n${msg.snippet ?? ''}`, user.email);
-          if (recipient) await markBounced(user.id, { email: recipient }, out);
+          if (recipient) await markBounced(user.id, { email: recipient }, out, receivedAt(msg.internalDate), msg.snippet);
         }
         await markProcessed(user.id, id);
       } catch (err) {

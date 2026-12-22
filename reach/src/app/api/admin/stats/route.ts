@@ -1,57 +1,57 @@
 import { z } from 'zod';
 import { requireAdmin } from '@/lib/auth';
 import { prisma } from '@/lib/db';
-import { abActive, compareReplyRates } from '@/lib/ab';
+import type { Campaign } from '@prisma/client';
+import { abActive, type Variant } from '@/lib/ab';
+import { abReport } from '@/lib/ab-stats';
 import { getCampaign } from '@/lib/engine';
 import { handle, ok, parseBody } from '@/lib/http';
-import { parseKind } from '@/lib/kind';
+import { parseKind, type Kind } from '@/lib/kind';
 import { PROJECT_QUOTA_PAUSE_UNITS } from '@/lib/limits';
 import { getGlobalPause, quotaToday, resumeAll, setGlobalPause } from '@/lib/settings';
 import { allOrganizerStats } from '@/lib/stats';
 
 const action = z.object({ action: z.enum(['pause_all', 'resume_all', 'resolve_alerts']) });
 
-interface VariantCounts {
-  sent: number;
-  replied: number;
-  bounced: number;
-  optedOut: number;
-}
-const SENT = new Set(['SENT', 'REPLIED', 'BOUNCED', 'OPTED_OUT']);
-
-/** Per-version totals and a cautious winner call. Null when no test is running and nothing has been collected. */
-function abResults(rows: { variant: string | null; status: string; _count: { _all: number } }[], running: boolean, percentB: number) {
-  const totals: Record<'A' | 'B', VariantCounts> = {
-    A: { sent: 0, replied: 0, bounced: 0, optedOut: 0 },
-    B: { sent: 0, replied: 0, bounced: 0, optedOut: 0 },
-  };
-  for (const r of rows) {
-    if (r.variant !== 'A' && r.variant !== 'B') continue;
-    const t = totals[r.variant];
-    const n = r._count._all;
-    if (SENT.has(r.status)) t.sent += n;
-    if (r.status === 'REPLIED') t.replied += n;
-    if (r.status === 'BOUNCED') t.bounced += n;
-    if (r.status === 'OPTED_OUT') t.optedOut += n;
-  }
-  if (!running && totals.A.sent + totals.B.sent === 0) return null;
-  return { running, percentB, ...totals, ...compareReplyRates(totals.A, totals.B) };
+/** Everything the A/B panel shows, counted from when the current test started. Null when there is nothing to show. */
+async function abResults(kind: Kind, campaign: Campaign) {
+  const rows = await prisma.contact.findMany({
+    where: {
+      kind,
+      variant: { in: ['A', 'B'] },
+      status: { in: ['SENT', 'REPLIED', 'BOUNCED', 'OPTED_OUT'] },
+      sentAt: campaign.abStartedAt ? { gte: campaign.abStartedAt } : { not: null },
+    },
+    select: { variant: true, status: true, stage: true, sentAt: true, repliedAt: true, assignedTo: { select: { name: true, email: true } } },
+  });
+  const running = abActive(campaign);
+  if (!running && !rows.length) return null;
+  const report = abReport(
+    rows.map((r) => ({
+      variant: r.variant as Variant,
+      status: r.status,
+      stage: r.stage,
+      sentAt: r.sentAt!,
+      repliedAt: r.repliedAt,
+      sender: r.assignedTo?.name || r.assignedTo?.email || 'Unassigned',
+    })),
+  );
+  return { running, percentB: campaign.abPercentB, startedAt: campaign.abStartedAt, subjects: { A: campaign.subject, B: campaign.bSubject ?? '' }, ...report };
 }
 
 export const GET = handle(async (req: Request) => {
   await requireAdmin();
   const kind = parseKind(new URL(req.url).searchParams.get('kind'));
   const users = await prisma.user.findMany({ where: { disabled: false }, orderBy: { createdAt: 'asc' } });
-  const [stats, quota, global, alerts, unassigned, byVariant, campaign] = await Promise.all([
+  const [stats, quota, global, alerts, unassigned, campaign] = await Promise.all([
     allOrganizerStats(users.map((u) => u.id), new Date(), kind),
     quotaToday(),
     getGlobalPause(),
     prisma.alert.findMany({ where: { resolved: false }, orderBy: { createdAt: 'desc' }, take: 20 }),
     prisma.contact.count({ where: { assignedToId: null, status: 'PENDING', kind } }),
-    prisma.contact.groupBy({ by: ['variant', 'status'], where: { kind, variant: { not: null } }, _count: { _all: true } }),
     getCampaign(kind),
   ]);
-  const ab = abResults(byVariant, abActive(campaign), campaign.abPercentB);
+  const ab = await abResults(kind, campaign);
   return ok({
     organizers: users.map((u) => ({
       id: u.id,

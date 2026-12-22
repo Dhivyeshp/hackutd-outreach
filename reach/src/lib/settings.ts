@@ -99,6 +99,23 @@ export async function allowTestSend(userId: string, now = new Date(), max = 5): 
   return true;
 }
 
+export type JobName = 'send' | 'track';
+/** Stamped only when the outside scheduler calls in, so a dead scheduler shows up even while people use the app. */
+export const recordCronRun = (name: JobName, now = new Date()) => upsertSetting(`cronRun:${name}`, String(now.getTime()));
+
+export async function lastCronRun(name: JobName): Promise<Date | null> {
+  const v = await getSetting(`cronRun:${name}`);
+  return v ? new Date(Number(v)) : null;
+}
+
+/** When this person's inbox was last checked for replies and bounces without an error. */
+export const recordTracked = (userId: string, now: Date) => upsertSetting(`tracked:${userId}`, String(now.getTime()));
+
+export async function trackedTimes(userIds: string[]): Promise<Map<string, Date>> {
+  const rows = await prisma.setting.findMany({ where: { key: { in: userIds.map((id) => `tracked:${id}`) } } });
+  return new Map(rows.map((r) => [r.key.slice('tracked:'.length), new Date(Number(r.value))]));
+}
+
 /** Lease so overlapping cron calls cannot run two send ticks at once. Returns true if acquired. */
 export async function acquireLease(name: string, ttlMs: number, now = Date.now()): Promise<boolean> {
   const rows = await prisma.$queryRaw<{ key: string }[]>`

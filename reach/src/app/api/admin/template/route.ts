@@ -42,6 +42,11 @@ export const PUT = handle(async (req: Request) => {
     throw new HttpError(400, 'Version B needs its own subject and text before the A/B test can run', 'E_AB_INCOMPLETE');
   }
   const id = campaignIdFor(kind);
-  const campaign = await prisma.campaign.upsert({ where: { id }, update: data, create: { id, ...data } });
+  // Turning a test on, or changing what either version says while it runs, starts a fresh count.
+  const before = await getCampaign(kind);
+  const VERSION_FIELDS = ['subject', 'body', 'htmlBody', 'bSubject', 'bBody', 'bHtmlBody'] as const;
+  const changed = VERSION_FIELDS.some((f) => (before[f] ?? '') !== (data[f] ?? ''));
+  const restart = data.abEnabled && (!before.abEnabled || changed) ? { abStartedAt: new Date() } : {};
+  const campaign = await prisma.campaign.upsert({ where: { id }, update: { ...data, ...restart }, create: { id, ...data, ...restart } });
   return ok({ campaign, warnings: lintTemplate(campaign) });
 });

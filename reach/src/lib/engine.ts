@@ -3,6 +3,7 @@ import { abActive, contentFor, variantFor, type Variant } from './ab';
 import { composeEmail } from './compose';
 import { campaignIdFor, KINDS, type Kind } from './kind';
 import { senderOf } from './sender';
+import { NEVER_SEND_STAGES } from './stage';
 import { prisma } from './db';
 import { GmailClient, GmailError } from './gmail';
 import { DAY_MS, effectiveDailyCap, perMinuteRemaining, remainingToday } from './limits';
@@ -258,14 +259,21 @@ async function sendForUser(user: User, campaigns: Record<Kind, Campaign>, campai
 type Outcome = 'sent' | 'skip' | 'stop' | 'error';
 
 export async function sendOne(user: User, contact: Contact, campaign: Campaign, gmail: GmailClient, recent: Date[]): Promise<Outcome> {
-  const variant = variantFor(campaign, contact.id);
+  const variant = variantFor(campaign, contact.id, contact.variant);
   // Idempotency: only one tick can flip QUEUED -> SENDING for a contact.
   const claim = await prisma.contact.updateMany({
     where: { id: contact.id, status: 'QUEUED', assignedToId: user.id },
     // The version is stored only while a test is running, so results never mix in sends from before it.
-    data: { status: 'SENDING', ...(abActive(campaign) ? { variant } : {}) },
+    data: { status: 'SENDING', variant: abActive(campaign) ? variant : null },
   });
   if (claim.count === 0) return 'skip';
+
+  // Someone may have marked them Confirmed or Rejected after this was queued (the batch row can be minutes old).
+  const fresh = await prisma.contact.findUnique({ where: { id: contact.id }, select: { stage: true } });
+  if (!fresh || NEVER_SEND_STAGES.includes(fresh.stage)) {
+    await prisma.contact.updateMany({ where: { id: contact.id }, data: { status: 'PENDING', batchId: null } });
+    return 'skip';
+  }
 
   if (contact.verification === 'INVALID' || (contact.verification !== 'VALID' && !campaign.allowNonValid)) {
     await prisma.contact.update({
@@ -302,7 +310,7 @@ async function recordSent(user: User, contact: Contact, res: { id: string; threa
     prisma.$transaction([
       prisma.contact.update({
         where: { id: contact.id },
-        data: { status: 'SENT', sentAt, gmailMessageId: res.id, gmailThreadId: res.threadId, errorNote: null },
+        data: { status: 'SENT', stage: 'REACHED_OUT', sentAt, gmailMessageId: res.id, gmailThreadId: res.threadId, errorNote: null },
       }),
       prisma.sendLog.create({ data: { userId: user.id, contactId: contact.id, sentAt, quotaUnits: 100, result: 'ok' } }),
       prisma.user.updateMany({ where: { id: user.id, firstSendAt: null }, data: { firstSendAt: sentAt } }),
@@ -365,22 +373,12 @@ export async function setKindPaused(user: User, kind: Kind, paused: boolean): Pr
   // Resuming starts a fresh bounce count, otherwise the old bounces would pause the list again straight away.
   if (!paused && user.pausedKinds.includes(kind)) await resetKindBounceBaseline(user.id, kind);
   const rest = user.pausedKinds.filter((k) => k !== kind);
-  await prisma.user.update({ where: { id: user.id }, data: { pausedKinds: paused ? [...rest, kind] : rest } });
-}
-
-/** "Start sending": queue this organizer's pending contacts of one kind and clear their own (not admin/safety) pause. */
-export async function startSending(user: User, kind: Kind = 'FACULTY'): Promise<{ queued: number }> {
-  const campaign = await getCampaign(kind);
-  const verificationFilter = campaign.allowNonValid ? { not: 'INVALID' as const } : ('VALID' as const);
-  const res = await prisma.contact.updateMany({
-    where: { assignedToId: user.id, status: 'PENDING', kind, verification: verificationFilter },
-    data: { status: 'QUEUED' },
+  // Resuming also lifts a pause the person set themselves, never one set by an admin or a safety rule.
+  const ownPause = !paused && user.paused && user.pausedReason === 'manual' && !user.pausedByAdmin;
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { pausedKinds: paused ? [...rest, kind] : rest, ...(ownPause ? { paused: false, pausedReason: null, pausedUntil: null } : {}) },
   });
-  if (user.paused && user.pausedReason === 'manual' && !user.pausedByAdmin) {
-    await prisma.user.update({ where: { id: user.id }, data: { paused: false, pausedReason: null, pausedUntil: null } });
-  }
-  await setKindPaused(user, kind, false);
-  return { queued: res.count };
 }
 
 /** Send a one-off preview to the organizer's own address. Not logged as outreach; counts toward quota. */
