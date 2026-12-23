@@ -7,6 +7,8 @@ export interface OrganizerStats {
   userId: string;
   assigned: number;
   pending: number;
+  /** Waiting for a lead to approve. */
+  review: number;
   queued: number;
   sent: number;
   replied: number;
@@ -20,7 +22,7 @@ export interface OrganizerStats {
 const SENT_STATUSES: ContactStatus[] = ['SENT', 'REPLIED', 'BOUNCED', 'OPTED_OUT'];
 
 function blank(userId: string): OrganizerStats {
-  return { userId, assigned: 0, pending: 0, queued: 0, sent: 0, replied: 0, bounced: 0, optedOut: 0, errors: 0, sentLast24h: 0, bounceRate: 0 };
+  return { userId, assigned: 0, pending: 0, review: 0, queued: 0, sent: 0, replied: 0, bounced: 0, optedOut: 0, errors: 0, sentLast24h: 0, bounceRate: 0 };
 }
 
 /** Stats for every organizer in two grouped queries (no N+1). */
@@ -41,6 +43,7 @@ export async function allOrganizerStats(userIds: string[], now = new Date(), kin
     s.assigned += n;
     if (SENT_STATUSES.includes(row.status)) s.sent += n;
     if (row.status === 'PENDING') s.pending += n;
+    if (row.status === 'IN_REVIEW') s.review += n;
     if (row.status === 'QUEUED' || row.status === 'SENDING') s.queued += n;
     if (row.status === 'REPLIED') s.replied += n;
     if (row.status === 'BOUNCED') s.bounced += n;

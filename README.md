@@ -42,7 +42,7 @@ Next.js (App Router) · TypeScript · Tailwind · Prisma + Supabase Postgres · 
 - The first emails of a send go out straight away. The cron below sends the rest.
 - A cron hits `/api/cron/send` every 5 minutes. Each organizer inside their 8am-7pm window sends a small batch (up to 200/hour, 8-16s random gaps, so about 17 per run).
 - A cron hits `/api/cron/track` every 30 minutes to detect replies, bounces and opt-outs.
-- The **Faculty | Sponsors** switch at the top of every screen picks which list you are looking at. It is remembered in your browser.
+- The **Marketing | Industry** tabs at the top of every screen pick whose list you are looking at: Marketing runs the faculty emails, Industry runs sponsorships. Your choice is remembered in your browser.
 - No open or click tracking. Every email gets a "reply STOP" line and the mailing address from the template.
 
 ## Architecture
@@ -288,7 +288,8 @@ flowchart LR
     B --> C[Assign contacts]
     C --> D[Edit template and send a test]
     D --> E[Review drafts and approve]
-    E --> F[Emails send in the 8am-7pm window]
+    E --> H[Lead approves]
+    H --> F[Emails send in the 8am-7pm window]
     F --> G[Replies, bounces and opt-outs tracked]
 ```
 
@@ -311,11 +312,13 @@ Rows with no usable `best_email` are counted as "missing or bad emails" and skip
 
 **Check addresses:** Import page > Check for dead domains looks up the email domain of every contact not yet sent and removes the ones whose domain cannot receive mail (no mail server). New imports are checked automatically. This does not catch a mailbox that does not exist on a working domain, which is the usual cause of "Address not found" bounces. For those, run the list through a verification service (NeverBounce, ZeroBounce) and import with a verification column.
 
+**Approve what POCs send (admins):** the lead gives companies to POCs (the sheet's Assigned to column, or the POC column on Contacts). A POC picks who to email and asks to send, and the request waits under **Approvals**. There the lead sees the companies and the exact email, unticks anyone who should be left out, adds a note, and approves or sends it all back. Approved emails go out from the POC's own Gmail; the POC reads the answer on Home. The same page shows where every POC stands: assigned, not contacted, reached out, quiet for 7+ days, interested, confirmed. An admin's own sends skip this step, so a lead can also email everyone's contacts directly from Contacts. To let POCs send without approval, untick the rule under Template > Sending rules (one setting per team).
+
 **Review:** nothing sends until it is approved. Review drafts shows 10 emails at a time. Approve or skip the first 10 of a kind, and an **Approve all** button unlocks for everything that is left (fails with `E_REVIEW_FIRST` before then). You can still pull any approved email back before it goes out.
 
 ## Templates
 
-Each kind has its own template (Admin > Template, with the Faculty | Sponsors switch). Use plain text or paste a full HTML email. HTML templates need inline styles and table layout so they survive Gmail and Outlook. Values are HTML-escaped, and the STOP line is added automatically.
+Each kind has its own template (Admin > Template, under the Marketing or Industry tab). Use plain text or paste a full HTML email. HTML templates need inline styles and table layout so they survive Gmail and Outlook. Values are HTML-escaped, and the STOP line is added automatically.
 
 | Placeholder | Faculty | Sponsors |
 |---|---|---|
@@ -329,7 +332,7 @@ Names lose Dr./Prof./suffixes, handle "Last, First", and fall back to "Professor
 
 ### A/B testing
 
-Test two versions of an email against each other, for example plain text against HTML. Turn it on in Admin > Template with the Faculty | Sponsors switch set to the list you are testing.
+Test two versions of an email against each other, for example plain text against HTML. Turn it on in Admin > Template under the tab of the team you are testing for.
 
 - **Version A** is the normal subject, body and optional HTML. **Version B** has its own subject, body and optional HTML. Leave a version's HTML empty and it goes out as a plain-text email.
 - A send from Contacts splits exactly by the share you choose, evenly within each POC. Drafts approved one by one use a hash of the contact id.
@@ -414,7 +417,7 @@ reach/
   prisma/              schema, migrations, seed, load-template script
   email-templates/     zero-day.html (faculty), sponsor.html
   src/app/             pages and API routes (api/admin, api/organizer, api/cron)
-  src/components/      Shell, OrganizerPanel, DraftReview, KindContext (Faculty | Sponsors switch)
+  src/components/      Shell, OrganizerPanel, DraftReview, KindContext (Marketing | Industry tabs)
   src/lib/
     engine.ts          send tick, per-kind campaigns, start sending, per-kind pause
     scheduler.ts       window, pacing, gaps

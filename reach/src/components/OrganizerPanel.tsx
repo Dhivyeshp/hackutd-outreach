@@ -13,10 +13,11 @@ import { Loading, Button, Notice, Section, Status, ago, linkCls, plural } from '
 
 interface Data {
   user: { name: string; email: string; role: string; gmailConnected: boolean; paused: boolean; pausedReason: string | null; pausedKinds: Kind[] };
-  stats: { assigned: number; pending: number; queued: number; sent: number; replied: number; bounced: number; optedOut: number; errors: number; sentLast24h: number };
+  stats: { assigned: number; pending: number; review: number; queued: number; sent: number; replied: number; bounced: number; optedOut: number; errors: number; sentLast24h: number };
   limits: { cap: number; remaining: number };
   globalPaused: string | null;
   preview: { to: string; subject: string; text: string; html: string; isHtmlTemplate: boolean } | null;
+  answer: { name: string; asked: number; approved: number; note: string; by: string } | null;
   ready: number;
   toSort: { id: string; email: string; name: string; company: string; uni: string; repliedAt: string | null; gmailThreadId: string | null }[];
 }
@@ -66,7 +67,7 @@ export function OrganizerPanel() {
     });
 
   if (!data) return msg ? <Notice tone="red">{msg.text}</Notice> : <Loading what="page" />;
-  const { user, stats, limits, preview, toSort } = data;
+  const { user, stats, limits, preview, toSort, answer } = data;
   const kindPaused = user.pausedKinds.includes(kind);
   const ownPause = user.paused && user.pausedReason === 'manual';
   const state = user.paused ? `Paused${user.pausedReason ? `: ${user.pausedReason}` : ''}` : kindPaused ? 'Paused by you' : stats.queued ? `Sending, ${stats.queued} to go` : 'Nothing queued';
@@ -75,6 +76,7 @@ export function OrganizerPanel() {
   const facts: [string, ReactNode][] = [
     ['Sending', <Status key="s" tone={user.paused || kindPaused ? 'amber' : stats.queued ? 'green' : 'slate'}>{state}</Status>],
     ['Ready to email', plural(data.ready, 'contact')],
+    ...(stats.review ? [['Waiting for approval', plural(stats.review, 'email')] as [string, ReactNode]] : []),
     ['Sent', <>{stats.sent.toLocaleString()} <span className="text-muted">({stats.sentLast24h} in the last 24 hours)</span></>],
     ['Replied', <>{stats.replied.toLocaleString()} {delivered > 0 && <span className="text-muted">({((stats.replied / delivered) * 100).toFixed(1)}% of delivered)</span>}</>],
     ["Didn't arrive", <>{stats.bounced} bounced, {stats.errors} failed <Link className={`${linkCls} ml-2`} href="/activity">See every email</Link></>],
@@ -102,6 +104,12 @@ export function OrganizerPanel() {
         </PageTitle>
         <div className="space-y-3">
           {data.globalPaused !== null && <Notice tone="red">All sending is paused{data.globalPaused ? `: ${data.globalPaused}` : ''}. An admin can resume it on the Results page.</Notice>}
+          {answer && (
+            <Notice tone={answer.approved ? 'green' : 'amber'}>
+              {answer.by} {answer.approved ? `approved ${answer.approved} of your ${plural(answer.asked, 'email')}` : `sent back your ${plural(answer.asked, 'email')}`} ({answer.name}).{answer.note && ` "${answer.note}"`}
+              {answer.approved < answer.asked && " The ones that came back are on Contacts, ready to pick again once that's sorted."}
+            </Notice>
+          )}
           {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
           {!user.gmailConnected && (
             <Notice>

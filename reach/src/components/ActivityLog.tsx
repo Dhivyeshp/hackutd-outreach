@@ -15,7 +15,7 @@ interface Job {
 interface Data {
   jobs: { send: Job; track: Job };
   counts: Record<View, number>;
-  batches: { id: string; name: string; by: string; createdAt: string; total: number; waiting: number; replied: number; problems: number }[];
+  batches: { id: string; name: string; by: string; createdAt: string; approval: 'WAITING' | 'APPROVED' | 'REJECTED'; approvedBy: string | null; total: number; waiting: number; replied: number; problems: number }[];
   rows: {
     id: string; email: string; name: string; org: string; sender: string; variant: string | null; state: DeliveryState;
     sentAt: string | null; repliedAt: string | null; bouncedAt: string | null; detail: string | null; canRetry: boolean; gmailUrl: string | null;
@@ -23,6 +23,7 @@ interface Data {
 }
 
 const STATE: Record<DeliveryState, { label: string; tone: Tone; means: string }> = {
+  review: { label: 'Needs approval', tone: 'amber', means: 'An admin has to approve it before it can go out.' },
   waiting: { label: 'Waiting', tone: 'amber', means: 'Queued, not sent yet.' },
   sending: { label: 'Sending', tone: 'amber', means: 'Being handed to Gmail right now.' },
   accepted: { label: 'Sent', tone: 'blue', means: 'Gmail took it and it is in your Sent folder. Too soon to rule out a bounce.' },
@@ -115,7 +116,7 @@ export function ActivityLog() {
         <Section title="Sends">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="border-b border-line"><tr>{['Send', 'Started by', 'Emails', 'Still waiting', 'Replied', 'Problems', ''].map((h, i) => <th key={i} className={thCls}>{h}</th>)}</tr></thead>
+              <thead className="border-b border-line"><tr>{['Send', 'Started by', 'Approved by', 'Emails', 'Still waiting', 'Replied', 'Problems', ''].map((h, i) => <th key={i} className={thCls}>{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-line">
                 {data.batches.map((b) => (
                   <tr key={b.id} className={batch === b.id ? 'bg-wash' : ''}>
@@ -124,6 +125,7 @@ export function ActivityLog() {
                       <span className="ml-2 text-muted">{ago(b.createdAt)}</span>
                     </td>
                     <td className={tdCls}><Person name={b.by} /></td>
+                    <td className={tdCls}>{b.approval === 'WAITING' ? <Status tone="amber">Not yet</Status> : b.approvedBy && <Person name={b.approvedBy} />}</td>
                     <td className={`${tdCls} tabular-nums`}>{b.total}</td>
                     <td className={`${tdCls} tabular-nums`}>{b.waiting}</td>
                     <td className={`${tdCls} tabular-nums`}>{b.replied}</td>

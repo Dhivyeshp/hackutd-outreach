@@ -28,6 +28,8 @@ enum ContactKind {
 
 enum ContactStatus {
   PENDING
+  /// Picked by a POC, waiting for a lead to approve it. Never sent from here.
+  IN_REVIEW
   QUEUED
   SENDING
   SENT
@@ -73,18 +75,35 @@ model User {
 
   contacts Contact[]
   sendLogs SendLog[]
-  batches  Batch[]
+  batches  Batch[] @relation("asked")
+  decided  Batch[] @relation("decided")
 }
 
 /// One "send to these N people" action. Its emails go out from each contact's own POC.
+enum Approval {
+  WAITING
+  APPROVED
+  REJECTED
+}
+
 model Batch {
   id          String      @id @default(cuid())
   name        String
   kind        ContactKind
   createdById String?
-  createdBy   User?       @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdBy   User?       @relation("asked", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt   DateTime    @default(now())
   contacts    Contact[]
+  approval    Approval    @default(APPROVED)
+  /// How many emails the POC asked to send, and how many the lead let through.
+  asked       Int         @default(0)
+  approved    Int         @default(0)
+  note        String      @default("")
+  decidedById String?
+  decidedBy   User?       @relation("decided", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt   DateTime?
+
+  @@index([approval])
 }
 
 model Contact {
@@ -143,6 +162,8 @@ model Campaign {
   // A/B test: version A is the fields above, version B is below. B with no htmlBody is a plain-text email.
   // Add the STOP line and mailing address to outgoing emails. On by default.
   footer         Boolean @default(true)
+  // A POC's send waits for an admin to approve it. Admins' own sends go straight out.
+  needsApproval  Boolean @default(true)
   abEnabled      Boolean @default(false)
   abPercentB     Int     @default(50)
   bSubject       String?

@@ -12,7 +12,7 @@ import { allOrganizerStats, remainingForUser } from '@/lib/stats';
 export const GET = handle(async (req: Request) => {
   const user = await requireUser();
   const kind = parseKind(new URL(req.url).searchParams.get('kind'));
-  const [stats, limits, campaign, global, next, ready, toSort] = await Promise.all([
+  const [stats, limits, campaign, global, next, ready, toSort, lastAsk] = await Promise.all([
     allOrganizerStats([user.id], new Date(), kind),
     remainingForUser(user),
     getCampaign(kind),
@@ -29,11 +29,19 @@ export const GET = handle(async (req: Request) => {
       take: 20,
       select: { id: true, email: true, name: true, company: true, uni: true, repliedAt: true, gmailThreadId: true },
     }),
+    prisma.batch.findFirst({
+      where: { createdById: user.id, kind, asked: { gt: 0 } },
+      orderBy: { createdAt: 'desc' },
+      select: { name: true, approval: true, asked: true, approved: true, note: true, decidedAt: true, decidedBy: { select: { name: true, email: true } } },
+    }),
   ]);
   const preview = next
     ? { to: next.email, ...composeEmail(contentFor(campaign, variantFor(campaign, next.id, next.variant)), next, senderOf(user)) }
     : null;
+  // What the lead said about the latest request, until the next request or two weeks pass. A plain yes needs no notice.
+  const answered = lastAsk?.decidedAt && Date.now() - lastAsk.decidedAt.getTime() < 14 * 86_400_000 && (lastAsk.approved < lastAsk.asked || lastAsk.note) ? lastAsk : null;
   return ok({
+    answer: answered && { name: answered.name, asked: answered.asked, approved: answered.approved, note: answered.note, by: answered.decidedBy?.name || answered.decidedBy?.email || 'An admin' },
     user: { name: user.name, email: user.email, role: user.role, gmailConnected: user.gmailConnected, paused: user.paused, pausedReason: user.pausedReason, pausedKinds: user.pausedKinds },
     stats: stats.get(user.id),
     limits,

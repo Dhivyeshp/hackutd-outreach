@@ -7,7 +7,7 @@ import { EmailPreview } from './EmailPreview';
 import { KIND_LABEL } from '@/lib/kind';
 import { useKind } from './KindContext';
 import { PageTitle } from './Shell';
-import { Loading, Button, Notice, Tabs } from './ui';
+import { Loading, Button, Notice, Status, Tabs } from './ui';
 
 type View = 'drafts' | 'queued';
 type Decision = 'approve' | 'skip' | 'hold';
@@ -21,10 +21,12 @@ interface Draft {
   text: string;
   html: string;
   isHtmlTemplate: boolean;
+  inReview: boolean;
   variant: 'A' | 'B' | null;
 }
 interface Page {
   view: View;
+  needsApproval: boolean;
   counts: { drafts: number; queued: number; reviewed: number; reviewFirst: number };
   nextCursor: string | null;
   drafts: Draft[];
@@ -65,6 +67,7 @@ export function DraftReview() {
 
   if (!page) return error ? <Notice tone="red">{error}</Notice> : <Loading what="drafts" />;
 
+  const done = page.needsApproval ? 'sent to an admin for approval.' : 'approved. They send during your next send window.';
   const queuedView = view === 'queued';
   const kindWord = KIND_LABEL[kind].toLowerCase();
   const canApproveAll = page.counts.reviewed >= page.counts.reviewFirst && page.counts.drafts > page.drafts.length;
@@ -87,7 +90,7 @@ export function DraftReview() {
           }}
           items={[
             { value: 'drafts', label: 'To review', count: page.counts.drafts },
-            { value: 'queued', label: 'Approved, not sent yet', count: page.counts.queued },
+            { value: 'queued', label: page.needsApproval ? 'Handed in, not sent yet' : 'Approved, not sent yet', count: page.counts.queued },
           ]}
         />
         {queuedView && page.counts.queued > 0 && (
@@ -101,7 +104,7 @@ export function DraftReview() {
         )}
         {!queuedView && page.drafts.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            <Button disabled={busy} onClick={() => decide({ ids: page.drafts.map((d) => d.id), decision: 'approve' }, 'approved. They send during your next send window.')}>
+            <Button disabled={busy} onClick={() => decide({ ids: page.drafts.map((d) => d.id), decision: 'approve' }, done)}>
               Approve these {page.drafts.length}
             </Button>
             {canApproveAll && (
@@ -109,8 +112,8 @@ export function DraftReview() {
                 variant="secondary"
                 disabled={busy}
                 onClick={() =>
-                  window.confirm(`Approve all ${page.counts.drafts} remaining ${kindWord} emails? They send during your send windows, and you can still pull them back before they go.`) &&
-                  decide({ all: true, decision: 'approve' }, 'approved. They send during your send windows.')
+                  window.confirm(`Approve all ${page.counts.drafts} remaining ${kindWord} emails? ${page.needsApproval ? 'An admin approves them before they send' : 'They send during your send windows'}, and you can still pull them back before they go.`) &&
+                  decide({ all: true, decision: 'approve' }, done)
                 }
               >
                 Approve all {page.counts.drafts}
@@ -122,7 +125,9 @@ export function DraftReview() {
 
       <p className="text-sm text-muted">
         {queuedView
-          ? 'These are approved and will send automatically. A send run may take some at any moment. Pull any back or skip them here.'
+          ? page.needsApproval
+            ? 'Marked emails wait for an admin. The rest are approved and will send on their own. Pull any back or skip them here.'
+            : 'These are approved and will send automatically. A send run may take some at any moment. Pull any back or skip them here.'
           : stillToReview > 0
             ? `Nothing is sent until you approve it. Look through and approve ${stillToReview} more ${kindWord} email${stillToReview === 1 ? '' : 's'} first, then you can approve the rest at once.`
             : 'Nothing is sent until you approve it. You have reviewed enough to approve everything that is left at once.'}
@@ -148,6 +153,7 @@ export function DraftReview() {
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs text-muted">
                 To: {d.to}
+                {d.inReview && <Status tone="amber">Needs approval</Status>}
                 {d.variant && <span>Version {d.variant}, {d.isHtmlTemplate ? 'HTML' : 'plain text'}</span>}
               </div>
               <div className="truncate font-semibold">{d.subject}</div>
@@ -161,7 +167,7 @@ export function DraftReview() {
                   Pull back
                 </Button>
               ) : (
-                <Button disabled={busy} onClick={() => decide({ ids: [d.id], decision: 'approve' }, 'approved.')}>
+                <Button disabled={busy} onClick={() => decide({ ids: [d.id], decision: 'approve' }, done)}>
                   Approve
                 </Button>
               )}

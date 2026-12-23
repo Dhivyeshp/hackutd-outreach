@@ -7,6 +7,7 @@ const opts = { includeContacted: false, allowNonValid: false, blockedSenders: ne
 describe('planBatch', () => {
   const list = [
     c('ok'),
+    c('asked', { status: 'IN_REVIEW' }),
     c('sent', { status: 'SENT' }),
     c('ghosted', { stage: 'GHOSTED' }),
     c('confirmed', { stage: 'CONFIRMED' }),
@@ -17,7 +18,7 @@ describe('planBatch', () => {
   it('sends only to the safe ones and explains the rest', () => {
     const r = planBatch(list, { ...opts, blockedSenders: new Set(['kim']) });
     expect(r.send).toEqual(['ok']);
-    expect(r.skipped).toEqual({ already_sent: 1, already_contacted: 1, in_conversation: 1, not_verified: 1, no_owner: 1, sender_blocked: 1 });
+    expect(r.skipped).toEqual({ in_review: 1, already_sent: 1, already_contacted: 1, in_conversation: 1, not_verified: 1, no_owner: 1, sender_blocked: 1 });
   });
   it('can include earlier contacts, but never confirmed or rejected ones', () => {
     const r = planBatch([...list, c('no', { stage: 'REJECTED' })], { ...opts, includeContacted: true });

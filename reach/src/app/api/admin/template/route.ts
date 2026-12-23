@@ -15,6 +15,7 @@ const update = z.object({
   allowNonValid: z.boolean(),
   active: z.boolean(),
   maxPerOrganizer: z.number().int().min(1).max(5000),
+  needsApproval: z.boolean().default(true),
   footer: z.boolean().default(true),
   abEnabled: z.boolean().default(false),
   abPercentB: z.number().int().min(1).max(99).default(50),

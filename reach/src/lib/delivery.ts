@@ -1,11 +1,13 @@
 /** Plain-language delivery state for one email. Pure, so the wording is tested and shared by every screen. */
-export type DeliveryState = 'waiting' | 'sending' | 'accepted' | 'delivered' | 'replied' | 'bounced' | 'failed' | 'opted_out';
+export type DeliveryState = 'review' | 'waiting' | 'sending' | 'accepted' | 'delivered' | 'replied' | 'bounced' | 'failed' | 'opted_out';
 
 /** Bounces nearly always arrive within minutes, so a quiet day means it landed (inbox or spam, Gmail never says which). */
 export const NO_BOUNCE_HOURS = 24;
 
 export function deliveryState(c: { status: string; sentAt: Date | null }, trackedAt: Date | null): DeliveryState | null {
   switch (c.status) {
+    case 'IN_REVIEW':
+      return 'review';
     case 'QUEUED':
       return 'waiting';
     case 'SENDING':

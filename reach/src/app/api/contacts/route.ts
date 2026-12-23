@@ -102,7 +102,7 @@ export const PATCH = handle(async (req: Request) => {
     if (assignedToId && !(await prisma.user.findFirst({ where: { id: assignedToId, disabled: false } }))) throw new HttpError(400, 'That person is not an active organizer');
     // A queued email goes back to unsent: it was approved to go out from the previous person's inbox.
     const res = await prisma.contact.updateMany({
-      where: { AND: [where, { status: { in: ['PENDING', 'QUEUED'] } }] },
+      where: { AND: [where, { status: { in: ['PENDING', 'IN_REVIEW', 'QUEUED'] } }] },
       data: { assignedToId, pocName: '', status: 'PENDING', batchId: null, variant: null },
     });
     if (!res.count) throw new HttpError(409, 'Already emailed, so the POC stays the same (replies go to their inbox)');
@@ -111,7 +111,7 @@ export const PATCH = handle(async (req: Request) => {
   const res = Object.keys(fields).length ? await prisma.contact.updateMany({ where, data: fields }) : { count: 0 };
   // Marking someone Confirmed or Rejected also pulls any email still waiting for them.
   if (fields.stage && ['CONFIRMED', 'REJECTED', 'INTERESTED'].includes(fields.stage)) {
-    await prisma.contact.updateMany({ where: { AND: [where, { status: 'QUEUED' }] }, data: { status: 'PENDING', batchId: null } });
+    await prisma.contact.updateMany({ where: { AND: [where, { status: { in: ['IN_REVIEW', 'QUEUED'] } }] }, data: { status: 'PENDING', batchId: null } });
   }
   return ok({ updated: res.count });
 });

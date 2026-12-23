@@ -12,8 +12,8 @@ import { trackOne } from '@/lib/tracker';
 export const maxDuration = 60;
 
 const VIEWS = {
-  all: ['QUEUED', 'SENDING', 'SENT', 'REPLIED', 'BOUNCED', 'ERROR', 'OPTED_OUT'],
-  waiting: ['QUEUED', 'SENDING'],
+  all: ['IN_REVIEW', 'QUEUED', 'SENDING', 'SENT', 'REPLIED', 'BOUNCED', 'ERROR', 'OPTED_OUT'],
+  waiting: ['IN_REVIEW', 'QUEUED', 'SENDING'],
   sent: ['SENT'],
   replied: ['REPLIED', 'OPTED_OUT'],
   problems: ['BOUNCED', 'ERROR'],
@@ -42,7 +42,7 @@ export const GET = handle(async (req: Request) => {
       include: { assignedTo: true },
     }),
     prisma.contact.groupBy({ by: ['status'], where: inBatch, _count: { _all: true } }),
-    prisma.batch.findMany({ where: { kind: f.kind, contacts: { some: mine } }, orderBy: { createdAt: 'desc' }, take: 12, include: { createdBy: { select: { name: true, email: true } } } }),
+    prisma.batch.findMany({ where: { kind: f.kind, contacts: { some: mine } }, orderBy: { createdAt: 'desc' }, take: 12, include: { createdBy: { select: { name: true, email: true } }, decidedBy: { select: { name: true, email: true } } } }),
     prisma.contact.groupBy({ by: ['batchId', 'status'], where: { ...mine, batchId: { not: null } }, _count: { _all: true } }),
     getCampaign(f.kind),
     getGlobalPause(),
@@ -62,7 +62,7 @@ export const GET = handle(async (req: Request) => {
     counts: Object.fromEntries((Object.keys(VIEWS) as View[]).map((v) => [v, n(v, counts)])),
     batches: batches.map((b) => {
       const own = batchCounts.filter((c) => c.batchId === b.id);
-      return { id: b.id, name: b.name, by: b.createdBy?.name || b.createdBy?.email || '', createdAt: b.createdAt, total: n('all', own), waiting: n('waiting', own), replied: own.find((c) => c.status === 'REPLIED')?._count._all ?? 0, problems: n('problems', own) };
+      return { id: b.id, name: b.name, by: b.createdBy?.name || b.createdBy?.email || '', createdAt: b.createdAt, approval: b.approval, approvedBy: b.decidedBy?.name || b.decidedBy?.email || null, total: n('all', own), waiting: n('waiting', own), replied: own.find((c) => c.status === 'REPLIED')?._count._all ?? 0, problems: n('problems', own) };
     }),
     rows: rows.map((r) => ({
       id: r.id,
@@ -109,7 +109,7 @@ export const POST = handle(async (req: Request) => {
   }
   if (!body.batchId && !body.ids.length) throw new HttpError(400, 'Nothing selected');
   const res = await prisma.contact.updateMany({
-    where: { ...mine, status: 'QUEUED', ...(body.batchId ? { batchId: body.batchId } : { id: { in: body.ids } }) },
+    where: { ...mine, status: { in: ['IN_REVIEW', 'QUEUED'] }, ...(body.batchId ? { batchId: body.batchId } : { id: { in: body.ids } }) },
     data: { status: 'PENDING', batchId: null, variant: null },
   });
   return ok({ updated: res.count });
