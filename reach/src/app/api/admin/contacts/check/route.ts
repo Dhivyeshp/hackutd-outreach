@@ -25,7 +25,7 @@ export const POST = handle(async (req: Request) => {
   const { kind, dryRun } = await parseBody(req, schema);
 
   const contacts = await prisma.contact.findMany({
-    where: { kind, status: { in: ['PENDING', 'QUEUED'] } },
+    where: { kind, status: { in: ['PENDING', 'IN_REVIEW', 'QUEUED'] } },
     select: { id: true, email: true, status: true },
   });
   const statuses = await checkDomains(contacts.map((c) => domainOf(c.email)));
@@ -35,7 +35,7 @@ export const POST = handle(async (req: Request) => {
   if (!dryRun) {
     for (let i = 0; i < dead.length; i += CHUNK) {
       await prisma.contact.updateMany({
-        where: { id: { in: dead.slice(i, i + CHUNK).map((c) => c.id) }, status: { in: ['PENDING', 'QUEUED'] } },
+        where: { id: { in: dead.slice(i, i + CHUNK).map((c) => c.id) }, status: { in: ['PENDING', 'IN_REVIEW', 'QUEUED'] } },
         data: { status: 'INVALID', verification: 'INVALID', errorNote: NOTE },
       });
     }
@@ -46,7 +46,7 @@ export const POST = handle(async (req: Request) => {
     domains: statuses.size,
     unknownDomains: [...statuses.values()].filter((s) => s === 'unknown').length,
     undeliverable: dead.length,
-    wasQueued: dead.filter((c) => c.status === 'QUEUED').length,
+    wasQueued: dead.filter((c) => c.status !== 'PENDING').length,
     examples: deadDomains.slice(0, 15),
   });
 });

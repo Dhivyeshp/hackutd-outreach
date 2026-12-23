@@ -18,6 +18,7 @@ interface Preview {
   isHtmlTemplate: boolean;
 }
 interface Plan {
+  needsApproval: boolean;
   total: number;
   skipped: Partial<Record<SkipReason, number>>;
   senders: { id: string; name: string; email: string; count: number; note: string | null }[];
@@ -26,6 +27,7 @@ interface Plan {
 }
 
 const SKIP_TEXT: Record<SkipReason, string> = {
+  in_review: 'already waiting for approval',
   already_sent: 'already emailed or queued from SPARK',
   already_contacted: 'marked Reached out or Ghosted',
   in_conversation: 'marked Interested, Confirmed or Rejected',
@@ -86,7 +88,7 @@ export function SendDialog({ ids, onClose, onSent }: { ids: string[]; onClose: (
       <div className="flex max-h-[88vh] flex-col">
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
           <h2 id="send-title" className="font-semibold">
-            {queued !== null ? `${plural(queued, 'email')} on the way` : plan ? `Email ${plural(plan.total, 'contact')}` : 'Checking your selection…'}
+            {queued !== null ? `${plural(queued, 'email')} ${plan?.needsApproval ? 'waiting for approval' : 'on the way'}` : plan ? `Email ${plural(plan.total, 'contact')}` : 'Checking your selection…'}
           </h2>
           <button type="button" className="text-sm text-muted hover:text-ink" onClick={() => ref.current?.close()}>
             Close
@@ -97,9 +99,9 @@ export function SendDialog({ ids, onClose, onSent }: { ids: string[]; onClose: (
           {error && <Notice tone="red">{error}</Notice>}
           {queued !== null ? (
             <div className="space-y-3 text-sm">
-              <p>They go out one at a time, a few seconds apart, from each POC&apos;s inbox.</p>
+              <p>{plan?.needsApproval ? 'An admin looks them over first. Once approved they go out from your inbox on their own, and if anything comes back you will see why on Home.' : "They go out one at a time, a few seconds apart, from each POC's inbox."}</p>
               <p>
-                <Link href="/activity" className="font-medium underline decoration-scarlet decoration-2 underline-offset-4">Watch them send</Link>
+                <Link href="/activity" className="font-medium underline decoration-scarlet decoration-2 underline-offset-4">{plan?.needsApproval ? 'See where they are' : 'Watch them send'}</Link>
               </p>
             </div>
           ) : (
@@ -165,7 +167,7 @@ export function SendDialog({ ids, onClose, onSent }: { ids: string[]; onClose: (
           <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
             <Button variant="secondary" onClick={() => ref.current?.close()}>Cancel</Button>
             <Button disabled={busy || !plan?.total} onClick={send}>
-              {busy ? 'Queueing…' : plan ? `Send ${plural(plan.total, 'email')}` : 'Send'}
+              {busy ? 'One moment…' : !plan ? 'Send' : plan.needsApproval ? `Ask to send ${plural(plan.total, 'email')}` : `Send ${plural(plan.total, 'email')}`}
             </Button>
           </div>
         )}

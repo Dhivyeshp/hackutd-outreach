@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth';
+import { askForApproval, needsApproval } from '@/lib/approval';
 import { abActive, contentFor, variantFor } from '@/lib/ab';
 import { composeEmail } from '@/lib/compose';
 import { prisma } from '@/lib/db';
@@ -46,7 +47,7 @@ export const GET = handle(async (req: Request) => {
   const campaign = await getCampaign(kind);
   const verification = campaign.allowNonValid ? { not: 'INVALID' as const } : ('VALID' as const);
   const pendingWhere = { assignedToId: user.id, kind, status: 'PENDING' as const, stage: 'NEW' as const, verification };
-  const queuedWhere = { assignedToId: user.id, kind, status: 'QUEUED' as const };
+  const queuedWhere = { assignedToId: user.id, kind, status: { in: ['IN_REVIEW' as const, 'QUEUED' as const] } };
   const [rows, drafts, queued, reviewed] = await Promise.all([
     prisma.contact.findMany({
       where: view === 'queued' ? queuedWhere : pendingWhere,
@@ -61,6 +62,7 @@ export const GET = handle(async (req: Request) => {
   const page = rows.slice(0, PAGE_SIZE);
   return ok({
     view,
+    needsApproval: needsApproval(campaign, user),
     counts: { drafts, queued, reviewed, reviewFirst: REVIEW_FIRST },
     nextCursor: rows.length > PAGE_SIZE ? page[page.length - 1].id : null,
     drafts: page.map((c) => {
@@ -69,6 +71,7 @@ export const GET = handle(async (req: Request) => {
         id: c.id,
         to: c.email,
         name: c.name,
+        inReview: c.status === 'IN_REVIEW',
         // Which A/B version this contact gets; null when no test is running.
         variant: abActive(campaign) ? variant : null,
         ...composeEmail(contentFor(campaign, variant), c, senderOf(user)),
@@ -78,26 +81,25 @@ export const GET = handle(async (req: Request) => {
 });
 
 /**
- * approve: PENDING -> QUEUED (will send). hold: QUEUED -> PENDING (pull back before it sends).
- * skip: PENDING or QUEUED -> SKIPPED (never send). Only own contacts, and only if not already claimed by a send run.
+ * approve: PENDING -> QUEUED (will send), or -> IN_REVIEW when a lead has to approve it first.
+ * hold: IN_REVIEW or QUEUED -> PENDING (pull back before it sends). skip: anything unsent -> SKIPPED (never send). Only own contacts, and only if not already claimed by a send run.
  */
 export const POST = handle(async (req: Request) => {
   const user = await requireUser();
   const { ids, all, decision, kind } = await parseBody(req, decide);
   const rule = {
     approve: { from: ['PENDING'], to: 'QUEUED' },
-    hold: { from: ['QUEUED'], to: 'PENDING' },
-    skip: { from: ['PENDING', 'QUEUED'], to: 'SKIPPED' },
-  }[decision] as { from: ('PENDING' | 'QUEUED')[]; to: 'PENDING' | 'QUEUED' | 'SKIPPED' };
+    hold: { from: ['IN_REVIEW', 'QUEUED'], to: 'PENDING' },
+    skip: { from: ['PENDING', 'IN_REVIEW', 'QUEUED'], to: 'SKIPPED' },
+  }[decision] as { from: ('PENDING' | 'IN_REVIEW' | 'QUEUED')[]; to: 'PENDING' | 'QUEUED' | 'SKIPPED' };
   if (all && decision === 'approve' && (await countReviewed(user.id, kind)) < REVIEW_FIRST) {
     throw new HttpError(409, `Review and approve at least ${REVIEW_FIRST} emails first, then you can approve the rest at once`, 'E_REVIEW_FIRST');
   }
   // Approve-all must respect the same verification rule as the list the organizer saw.
-  const campaign = decision === 'approve' && all ? await getCampaign(kind) : null;
-  const verification = campaign ? { stage: 'NEW' as const, verification: campaign.allowNonValid ? { not: 'INVALID' as const } : ('VALID' as const) } : {};
-  const res = await prisma.contact.updateMany({
-    where: { ...(all ? { kind, ...verification } : { id: { in: ids } }), assignedToId: user.id, status: { in: rule.from } },
-    data: { status: rule.to },
-  });
+  const campaign = await getCampaign(kind);
+  const verification = decision === 'approve' && all ? { stage: 'NEW' as const, verification: campaign.allowNonValid ? { not: 'INVALID' as const } : ('VALID' as const) } : {};
+  const where = { kind, ...(all ? verification : { id: { in: ids } }), assignedToId: user.id, status: { in: rule.from } };
+  if (decision === 'approve' && needsApproval(campaign, user)) return ok({ updated: await askForApproval(user.id, kind, where) });
+  const res = await prisma.contact.updateMany({ where, data: { status: rule.to, ...(decision === 'approve' ? {} : { batchId: null }) } });
   return ok({ updated: res.count });
 });

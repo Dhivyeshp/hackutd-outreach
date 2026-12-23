@@ -12,6 +12,10 @@ describe('deliveryState', () => {
     expect(deliveryState(c, t(5))).toBe('accepted');
     expect(deliveryState(c, t(25))).toBe('delivered');
   });
+  it('keeps emails a lead has not approved apart from ones that are going out', () => {
+    expect(deliveryState({ status: 'IN_REVIEW', sentAt: null }, null)).toBe('review');
+    expect(deliveryState({ status: 'QUEUED', sentAt: null }, null)).toBe('waiting');
+  });
   it('has no state for contacts that were never queued', () => {
     expect(deliveryState({ status: 'PENDING', sentAt: null }, null)).toBeNull();
   });

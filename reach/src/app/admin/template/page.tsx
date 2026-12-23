@@ -19,6 +19,7 @@ interface Campaign {
   allowNonValid: boolean;
   active: boolean;
   maxPerOrganizer: number;
+  needsApproval: boolean;
   footer: boolean;
   abEnabled: boolean;
   abPercentB: number;
@@ -172,6 +173,9 @@ export default function TemplatePage() {
           <div className="space-y-3 text-sm">
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={c.active} onChange={(e) => set('active', e.target.checked)} /> Campaign active
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={c.needsApproval} onChange={(e) => set('needsApproval', e.target.checked)} /> POCs need an admin&apos;s approval before their emails go out
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={c.allowNonValid} onChange={(e) => set('allowNonValid', e.target.checked)} /> Also send to risky or unknown addresses

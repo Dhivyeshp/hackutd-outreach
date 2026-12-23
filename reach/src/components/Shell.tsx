@@ -6,7 +6,7 @@ import { signOut } from 'next-auth/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Brand } from './Brand';
 import { Icon, type IconName } from './Icon';
-import { KindBoundary, KindProvider, KindSwitch } from './KindContext';
+import { KindBoundary, KindProvider, TeamTabs, useWaiting } from './KindContext';
 import { Avatar } from './ui';
 
 interface NavItem {
@@ -20,12 +20,13 @@ const EVERYONE: NavItem[] = [
   { href: '/activity', label: 'Sent mail', icon: 'sent' },
 ];
 const ADMIN: NavItem[] = [
+  { href: '/admin/approvals', label: 'Approvals', icon: 'approvals' },
   { href: '/admin', label: 'Results', icon: 'results' },
   { href: '/admin/template', label: 'Template', icon: 'template' },
   { href: '/admin/organizers', label: 'Team', icon: 'team' },
 ];
 /** Pages built around a wide table or two columns. */
-const WIDE = new Set(['/contacts', '/activity', '/admin/template', '/admin/organizers']);
+const WIDE = new Set(['/contacts', '/activity', '/admin/approvals', '/admin/template', '/admin/organizers']);
 
 /** Every page brings its own Shell, so this keeps the opening animation to real page loads, not every click. */
 let opened = false;
@@ -37,6 +38,8 @@ export function Shell({ user, children }: { user: { name: string; email: string;
     opened = true;
   }, []);
   const isAdmin = user.role === 'ADMIN';
+  const waiting = useWaiting(isAdmin);
+  const toApprove = waiting.FACULTY + waiting.SPONSOR;
   // Import lives under Contacts, review under Home.
   const current = pathname === '/admin/import' ? '/contacts' : pathname === '/review' ? '/' : pathname;
 
@@ -51,6 +54,7 @@ export function Shell({ user, children }: { user: { name: string; email: string;
     >
       <Icon name={item.icon} />
       {item.label}
+      {item.href === '/admin/approvals' && toApprove > 0 && <span className="ml-auto rounded bg-white px-1.5 text-xs font-bold tabular-nums text-ink" aria-label={`${toApprove} waiting`}>{toApprove}</span>}
     </Link>
   );
   const signOutButton = (
@@ -65,7 +69,7 @@ export function Shell({ user, children }: { user: { name: string; email: string;
         <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col bg-ink p-3 text-white md:flex">
           <div className="px-2 pb-2 pt-3"><Brand on="dark" animate={opening} /></div>
           {/* Team is one list for everyone, so the switch hides there without moving the links. */}
-          <div className={`mt-4 ${isTeam ? 'invisible' : ''}`}><KindSwitch /></div>
+          <div className={`mt-4 ${isTeam ? 'invisible' : ''}`}><TeamTabs /></div>
           <nav aria-label="Main" className="mt-4 space-y-0.5">{EVERYONE.map(link)}</nav>
           {isAdmin && (
             <nav aria-label="Admin" className="mt-6 space-y-0.5">
@@ -84,7 +88,7 @@ export function Shell({ user, children }: { user: { name: string; email: string;
 
         <header className="bg-ink px-4 pt-4 text-white md:hidden">
           <div className="flex items-center justify-between"><Brand on="dark" animate={opening} />{signOutButton}</div>
-          {!isTeam && <div className="mt-3"><KindSwitch /></div>}
+          {!isTeam && <div className="mt-3"><TeamTabs /></div>}
           <nav aria-label="Main" className="-mx-4 mt-2 flex gap-1 overflow-x-auto px-4 pb-2">{(isAdmin ? [...EVERYONE, ...ADMIN] : EVERYONE).map(link)}</nav>
         </header>
 

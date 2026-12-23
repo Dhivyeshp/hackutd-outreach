@@ -1,7 +1,8 @@
 'use client';
 
 import { createContext, Fragment, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { KIND_LABEL, KINDS, type Kind } from '@/lib/kind';
+import { api } from '@/lib/client-api';
+import { KINDS, TEAM, type Kind } from '@/lib/kind';
 
 interface KindState {
   kind: Kind;
@@ -56,19 +57,44 @@ export function KindBoundary({ keep, children }: { keep: boolean; children: Reac
   return ready ? <Fragment key={keep ? 'keep' : kind}>{children}</Fragment> : null;
 }
 
-export function KindSwitch() {
+const WAITING_EVENT = 'spark:waiting';
+/** Lets the approvals page refresh the menu badge the moment something is decided. */
+export const announceWaiting = (waiting: Record<Kind, number>) => window.dispatchEvent(new CustomEvent(WAITING_EVENT, { detail: waiting }));
+
+/** Requests waiting for a lead, per team. Stays at zero for everyone else. */
+export function useWaiting(isAdmin: boolean): Record<Kind, number> {
+  const [waiting, setWaiting] = useState<Record<Kind, number>>({ FACULTY: 0, SPONSOR: 0 });
+  useEffect(() => {
+    if (!isAdmin) return;
+    const heard = (e: Event) => setWaiting((e as CustomEvent<Record<Kind, number>>).detail);
+    // The badge is a hint, so a failed check just leaves the last number up.
+    const check = () => api<{ waiting: Record<Kind, number> }>('/api/admin/approvals?count=1').then((d) => setWaiting(d.waiting), () => {});
+    window.addEventListener(WAITING_EVENT, heard);
+    void check();
+    const t = setInterval(check, 60_000);
+    return () => {
+      window.removeEventListener(WAITING_EVENT, heard);
+      clearInterval(t);
+    };
+  }, [isAdmin]);
+  return waiting;
+}
+
+/** Marketing runs the faculty emails, Industry runs sponsorships. Every page shows the chosen team's list. */
+export function TeamTabs() {
   const { kind, setKind } = useKind();
   return (
-    <div role="group" aria-label="Which list" className="flex rounded-lg bg-white/10 p-0.5">
+    <div role="group" aria-label="Team" className="flex rounded-lg bg-white/10 p-0.5">
       {KINDS.map((k) => (
         <button
           key={k}
           type="button"
           aria-pressed={kind === k}
           onClick={() => setKind(k)}
-          className={`flex-1 rounded-md px-3 py-1 text-sm ${kind === k ? 'bg-white font-semibold text-ink' : 'text-white/70 hover:text-white'}`}
+          className={`flex-1 rounded-md px-2.5 py-1.5 text-left leading-tight ${kind === k ? 'bg-white text-ink' : 'text-white/70 hover:text-white'}`}
         >
-          {KIND_LABEL[k]}
+          <span className="block text-sm font-semibold">{TEAM[k].name}</span>
+          <span className="block text-xs opacity-75">{TEAM[k].does}</span>
         </button>
       ))}
     </div>

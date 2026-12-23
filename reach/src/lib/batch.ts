@@ -8,7 +8,7 @@ export interface Candidate {
   verification: string;
   assignedToId: string | null;
 }
-export type SkipReason = 'already_sent' | 'already_contacted' | 'in_conversation' | 'no_owner' | 'sender_blocked' | 'not_verified';
+export type SkipReason = 'in_review' | 'already_sent' | 'already_contacted' | 'in_conversation' | 'no_owner' | 'sender_blocked' | 'not_verified';
 
 /** Decide who in a selection gets the email, and say why everyone else does not. */
 export function planBatch(
@@ -26,6 +26,7 @@ export function planBatch(
 }
 
 function skipReason(c: Candidate, o: Parameters<typeof planBatch>[1]): SkipReason | null {
+  if (c.status === 'IN_REVIEW') return 'in_review';
   if (c.status !== 'PENDING') return 'already_sent';
   if (NEVER_SEND_STAGES.includes(c.stage)) return 'in_conversation';
   if (REPEAT_STAGES.includes(c.stage) && !o.includeContacted) return 'already_contacted';

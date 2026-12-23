@@ -11,6 +11,7 @@ import { KIND_ADJ } from '@/lib/kind';
 interface OrgStats {
   assigned: number;
   pending: number;
+  review: number;
   queued: number;
   sent: number;
   replied: number;
@@ -94,6 +95,7 @@ export default function ResultsPage() {
             { label: 'Sent', value: sent, hint: `${sum((s) => s.sentLast24h)} in the last 24 hours` },
             { label: 'Replied', value: replied, hint: sent - bounced > 0 ? `${share(replied, sent - bounced)} of delivered` : undefined },
             { label: 'Bounced', value: bounced, hint: sent ? `${share(bounced, sent)} of sent` : undefined },
+            { label: 'Needs approval', value: sum((s) => s.review) },
             { label: 'Waiting to send', value: sum((s) => s.queued) },
             { label: 'No POC yet', value: data.unassigned },
           ]}

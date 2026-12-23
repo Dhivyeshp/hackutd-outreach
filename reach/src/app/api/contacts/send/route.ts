@@ -1,5 +1,6 @@
 import { after } from 'next/server';
 import { z } from 'zod';
+import { needsApproval } from '@/lib/approval';
 import { abActive, contentFor, variantFor } from '@/lib/ab';
 import { requireUser } from '@/lib/auth';
 import { planBatch, splitVariants } from '@/lib/batch';
@@ -24,7 +25,7 @@ const schema = z.object({
   dryRun: z.boolean().default(true),
 });
 
-/** Send the template to exactly these contacts, each from its own POC's Gmail. */
+/** Send the template to exactly these contacts, each from its own POC's Gmail. A POC's send waits for a lead first. */
 export const POST = handle(async (req: Request) => {
   const user = await requireUser();
   const { kind, ids, includeContacted, name, dryRun } = await parseBody(req, schema);
@@ -38,6 +39,7 @@ export const POST = handle(async (req: Request) => {
   const blockedSenders = new Set([...states].filter(([, s]) => hardBlock(s)).map(([id]) => id));
   const plan = planBatch(contacts, { includeContacted, allowNonValid: campaign.allowNonValid, blockedSenders });
   const sending = new Set(plan.send);
+  const review = needsApproval(campaign, user);
   const chosen = contacts.filter((c) => sending.has(c.id));
 
   if (dryRun) {
@@ -47,6 +49,7 @@ export const POST = handle(async (req: Request) => {
       return { variant: v, to: c.email, from: c.assignedTo!.email, ...composeEmail(contentFor(campaign, v), c, senderOf(c.assignedTo!)) };
     };
     return ok({
+      needsApproval: review,
       total: chosen.length,
       skipped: plan.skipped,
       senders: [...senders.values()].map((u) => ({
@@ -67,20 +70,22 @@ export const POST = handle(async (req: Request) => {
 
   const result = await prisma.$transaction(async (tx) => {
     const batch = await tx.batch.create({
-      data: { kind, createdById: user.id, name: name || `${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: user.timezone })} · ${chosen.length} contacts` },
+      data: { kind, createdById: user.id, approval: review ? 'WAITING' : 'APPROVED', name: name || `${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: user.timezone })} · ${chosen.length} contacts` },
     });
     let queued = 0;
     for (const v of ['A', 'B'] as const) {
       const res = await tx.contact.updateMany({
         // Status is checked again here, so two people sending the same selection cannot queue it twice.
         where: { id: { in: idsFor(v) }, status: 'PENDING' },
-        data: { status: 'QUEUED', batchId: batch.id, variant: versions ? v : null, errorNote: null },
+        data: { status: review ? 'IN_REVIEW' : 'QUEUED', batchId: batch.id, variant: versions ? v : null, errorNote: null },
       });
       queued += res.count;
     }
     if (!queued) throw new HttpError(409, 'Someone else just queued these contacts', 'E_NOTHING_TO_SEND');
-    return { batchId: batch.id, queued };
+    await tx.batch.update({ where: { id: batch.id }, data: { asked: queued, approved: review ? 0 : queued } });
+    return { batchId: batch.id, queued, needsApproval: review };
   });
+  if (review) return ok(result);
 
   after(async () => {
     try {

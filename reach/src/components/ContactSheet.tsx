@@ -47,6 +47,7 @@ const STAGE_TAG: Record<Stage, string> = {
   REJECTED: tagCls('red'),
 };
 const EMAIL_STATE: Record<string, { label: string; tone: Tone }> = {
+  IN_REVIEW: { label: 'Waiting for approval', tone: 'amber' },
   QUEUED: { label: 'Waiting to send', tone: 'amber' },
   SENDING: { label: 'Sending', tone: 'amber' },
   SENT: { label: 'Sent', tone: 'blue' },
@@ -57,7 +58,7 @@ const EMAIL_STATE: Record<string, { label: string; tone: Tone }> = {
   INVALID: { label: 'Bad address', tone: 'red' },
   SKIPPED: { label: 'Skipped', tone: 'slate' },
 };
-const EDITABLE = new Set(['PENDING', 'QUEUED']);
+const EDITABLE = new Set(['PENDING', 'IN_REVIEW', 'QUEUED']);
 const PICKS = [10, 25, 50, 100];
 
 export function ContactSheet() {
