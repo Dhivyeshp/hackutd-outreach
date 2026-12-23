@@ -9,6 +9,12 @@ import { canLead, ledKinds, visibleTo } from '@/lib/roles';
 import { STAGES } from '@/lib/stage';
 
 const PAGE = 100;
+/** Cards per column on the board. The sheet has the rest. */
+const COLUMN = 50;
+const ROW = {
+  id: true, email: true, name: true, company: true, uni: true, department: true, status: true, stage: true, notes: true, pocName: true,
+  lastFollowUp: true, nextFollowUp: true, sentAt: true, assignedToId: true, errorNote: true,
+} as const;
 
 const query = z.object({
   kind: z.enum(['FACULTY', 'SPONSOR']).default('FACULTY'),
@@ -17,6 +23,8 @@ const query = z.object({
   /** A user id, or "none" for contacts without a POC account. */
   owner: z.string().max(64).optional(),
   page: z.coerce.number().int().min(0).max(1000).default(0),
+  /** Return the first cards of every status instead of a page of rows. */
+  board: z.enum(['1']).optional(),
   /** Return up to this many ids that are ready to send, shared evenly across POCs, instead of a page of rows. */
   pick: z.coerce.number().int().min(1).max(500).optional(),
 });
@@ -53,17 +61,11 @@ export const GET = handle(async (req: Request) => {
     return ok({ ids: pickEvenly(ready, f.pick).map((c) => c.id), available: ready.length });
   }
 
+  const orderBy: Prisma.ContactOrderByWithRelationInput[] = f.kind === 'SPONSOR' ? [{ company: 'asc' }, { email: 'asc' }] : [{ uni: 'asc' }, { email: 'asc' }];
   const [rows, total, byStage, people] = await Promise.all([
-    prisma.contact.findMany({
-      where,
-      orderBy: f.kind === 'SPONSOR' ? [{ company: 'asc' }, { email: 'asc' }] : [{ uni: 'asc' }, { email: 'asc' }],
-      skip: f.page * PAGE,
-      take: PAGE,
-      select: {
-        id: true, email: true, name: true, company: true, uni: true, department: true, status: true, stage: true, notes: true, pocName: true,
-        lastFollowUp: true, nextFollowUp: true, sentAt: true, assignedToId: true, errorNote: true,
-      },
-    }),
+    f.board
+      ? Promise.all(STAGES.map((stage) => prisma.contact.findMany({ where: { AND: [base, { stage }] }, orderBy, take: COLUMN, select: ROW }))).then((c) => c.flat())
+      : prisma.contact.findMany({ where, orderBy, skip: f.page * PAGE, take: PAGE, select: ROW }),
     prisma.contact.count({ where }),
     prisma.contact.groupBy({ by: ['stage'], where: base, _count: { _all: true } }),
     canLead(user, f.kind)

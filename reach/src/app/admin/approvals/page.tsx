@@ -1,19 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { EmailPreview } from '@/components/EmailPreview';
 import { announceWaiting, useKind } from '@/components/KindContext';
-import { PageTitle } from '@/components/Shell';
-import { Button, Loading, Notice, Person, Section, Status, Tabs, ago, inputCls, plural, tdCls, thCls } from '@/components/ui';
+import { Facts, KeyButton, Letter, Mailbox, useKeys } from '@/components/Mailbox';
+import { Button, Loading, Notice, Person, Status, Tabs, ago, inputCls, plural, tdCls, thCls } from '@/components/ui';
 import { api } from '@/lib/client-api';
 import { KINDS, TEAM, type Kind } from '@/lib/kind';
 import { STAGE_LABEL, type Stage } from '@/lib/stage';
 
-interface Preview { variant: 'A' | 'B' | null; to: string; from: string; subject: string; text: string; html: string; isHtmlTemplate: boolean }
+interface Email {
+  variant: 'A' | 'B' | null; to: string; from: string; poc: string; subject: string; text: string; html: string; isHtmlTemplate: boolean;
+  contact: { name: string; title: string; department: string; industry: string; website: string; location: string; lastFollowUp: string; nextFollowUp: string };
+}
 interface Request {
   id: string; name: string; by: string; createdAt: string;
   contacts: { id: string; org: string; name: string; email: string; notes: string; stage: Stage }[];
-  previews: Preview[];
 }
 interface Person_ {
   id: string; name: string; gmailConnected: boolean; assigned: number; notContacted: number; inReview: number;
@@ -27,62 +28,13 @@ interface Data {
   people: Person_[];
 }
 
-/** One POC's request: untick anyone who should not get it, then approve the rest or send it all back. */
-function Ask({ r, busy, onDecide }: { r: Request; busy: boolean; onDecide: (approve: string[], leaveOut: string[], note: string) => void }) {
-  const [out, setOut] = useState<ReadonlySet<string>>(new Set());
-  const [note, setNote] = useState('');
-  const [version, setVersion] = useState<'A' | 'B'>('A');
-  const all = r.contacts.map((c) => c.id);
-  const going = all.filter((id) => !out.has(id));
-  const preview = r.previews.find((p) => p.variant === version) ?? r.previews[0];
-  const toggle = (id: string) => {
-    const next = new Set(out);
-    if (!next.delete(id)) next.add(id);
-    setOut(next);
-  };
-  return (
-    <article aria-label={`${r.by}: ${r.name}`} className="border-t-2 border-ink pt-3">
-      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 text-sm">
-        <h3 className="text-base font-bold">{r.by} wants to email {plural(r.contacts.length, 'contact')}</h3>
-        <span className="text-muted">{r.name}, asked {ago(r.createdAt)}</span>
-      </div>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div className="max-h-[460px] self-start overflow-auto border border-line">
-          <table className="w-full text-sm">
-            <tbody className="divide-y divide-line">
-              {r.contacts.map((c) => (
-                <tr key={c.id} className={out.has(c.id) ? 'text-muted line-through' : ''}>
-                  <td className="w-9 py-1.5 pl-3 align-top"><input type="checkbox" aria-label={`Email ${c.email}`} checked={!out.has(c.id)} onChange={() => toggle(c.id)} /></td>
-                  <td className="py-1.5 pr-3 align-top font-medium">{c.org || c.name}</td>
-                  <td className="py-1.5 pr-3 align-top">{c.email}</td>
-                  <td className="py-1.5 pr-3 align-top text-muted">{[c.stage === 'NEW' ? '' : `Already ${STAGE_LABEL[c.stage].toLowerCase()}`, c.notes].filter(Boolean).join('. ')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {preview && (
-          <div className="min-w-0 space-y-3">
-            {r.previews.length > 1 && <Tabs label="Version" value={version} onChange={setVersion} items={[{ value: 'A', label: 'Version A' }, { value: 'B', label: 'Version B' }]} />}
-            <div className="text-sm">
-              <div className="text-muted">From {preview.from} to {preview.to}</div>
-              <div className="font-semibold">{preview.subject}</div>
-            </div>
-            <EmailPreview html={preview.html} text={preview.text} isHtmlTemplate={preview.isHtmlTemplate} height={360} />
-          </div>
-        )}
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <input className={`${inputCls} !w-80 max-w-full`} aria-label={`Note to ${r.by}`} placeholder={`Note to ${r.by} (optional)`} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
-        <Button disabled={busy || !going.length} onClick={() => onDecide(going, [...out], note)}>Approve {going.length === all.length ? `all ${all.length}` : `${going.length} of ${all.length}`}</Button>
-        <Button variant="danger" disabled={busy} onClick={() => onDecide([], all, note)}>Send it all back</Button>
-      </div>
-    </article>
-  );
-}
-
 export default function ApprovalsPage() {
   const { kind, setKind } = useKind();
+  const [tab, setTab] = useState<'waiting' | 'people' | 'decided'>('waiting');
+  const [openId, setOpen] = useState('');
+  const [out, setOut] = useState<ReadonlySet<string>>(new Set());
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [emails, setEmails] = useState<Record<string, Email>>({});
   const [data, setData] = useState<Data | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
@@ -101,6 +53,28 @@ export default function ApprovalsPage() {
     const t = setInterval(load, 20_000);
     return () => clearInterval(t);
   }, [load]);
+
+  const mail = (data?.requests ?? []).flatMap((r) => r.contacts.map((c) => ({ r, c })));
+  const open = mail.find((m) => m.c.id === openId) ?? mail[0];
+  const shownId = open?.c.id;
+  // Asked for again each time it is opened, so a template edited meanwhile is never approved from an old copy.
+  useEffect(() => {
+    if (!shownId) return;
+    let live = true;
+    api<Email>(`/api/admin/approvals?kind=${kind}&email=${encodeURIComponent(shownId)}`)
+      .then((e) => live && setEmails((all) => ({ ...all, [shownId]: e })))
+      .catch((e: Error) => live && setMsg({ tone: 'red', text: e.message }));
+    return () => {
+      live = false;
+    };
+  }, [kind, shownId]);
+  const toggle = () => {
+    if (!open || tab !== 'waiting') return;
+    const next = new Set(out);
+    if (!next.delete(open.c.id)) next.add(open.c.id);
+    setOut(next);
+  };
+  useKeys({ x: toggle });
 
   async function decide(r: Request, approve: string[], leaveOut: string[], note: string) {
     setBusy(true);
@@ -131,26 +105,61 @@ export default function ApprovalsPage() {
     ['Rejected', (p) => p.rejected],
   ];
 
-  return (
-    <div className="space-y-12">
-      <div>
-        <PageTitle>{TEAM[kind].name} approvals</PageTitle>
-        <div className="space-y-3">
-          {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
-          {!data.needsApproval && <Notice>Approval is off for this template, so POCs&apos; emails go out without anyone checking. Turn it on under Sending rules on the Template page.</Notice>}
-          {data.waiting[other] > 0 && (
-            <p className="text-sm">
-              {TEAM[other].name} has {plural(data.waiting[other], 'request')} waiting too. <button type="button" className="font-medium underline underline-offset-4" onClick={() => setKind(other)}>Go to {TEAM[other].name}</button>
-            </p>
-          )}
-          {!data.requests.length && <p className="text-sm text-muted">Nothing is waiting for you.</p>}
-        </div>
-        <div className="mt-6 space-y-10 empty:hidden">
-          {data.requests.map((r) => <Ask key={r.id} r={r} busy={busy} onDecide={(a, l, n) => decide(r, a, l, n)} />)}
-        </div>
-      </div>
+  const email = open && emails[open.c.id];
+  const all = open?.r.contacts.map((c) => c.id) ?? [];
+  const going = all.filter((id) => !out.has(id));
+  const note = open ? (notes[open.r.id] ?? '') : '';
 
-      <Section title="Where everyone stands">
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <h1 className="sr-only">{TEAM[kind].name} approvals</h1>
+      <div className="shrink-0 border-b border-line px-4 pt-2 [&>div]:border-0">
+        <Tabs label="Approvals" value={tab} onChange={setTab} items={[{ value: 'waiting', label: 'To approve', count: mail.length }, { value: 'people', label: 'Where everyone stands' }, { value: 'decided', label: 'Decided lately' }]} />
+      </div>
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+      {!data.needsApproval && <Notice>Approval is off for this template, so POCs&apos; emails go out without anyone checking. Turn it on under Sending rules on the Template page.</Notice>}
+
+      {tab === 'waiting' && (open ? (
+        <Mailbox
+          label="Emails to approve"
+          items={mail.map(({ r, c }) => ({ id: c.id, group: { id: r.id, label: `${r.by}, ${r.name}, asked ${ago(r.createdAt)}` }, title: c.org || c.name || c.email, sub: c.org ? c.name || c.email : c.email, right: out.has(c.id) ? 'Left out' : '', off: out.has(c.id) }))}
+          openId={open.c.id}
+          onOpen={setOpen}
+          side={
+            <Facts
+              title={open.c.org || open.c.name || open.c.email}
+              items={[
+                ['Contact', [open.c.name, email?.contact.title].filter(Boolean).join(', ')], ['Email', open.c.email], ['POC', email?.poc], ['Status', STAGE_LABEL[open.c.stage]],
+                ['Department', email?.contact.department], ['Industry', email?.contact.industry], ['Location', email?.contact.location], ['Website', email?.contact.website],
+                ['Last follow-up', email?.contact.lastFollowUp], ['Next follow-up', email?.contact.nextFollowUp], ['Notes', open.c.notes], ['A/B version', email?.variant],
+              ]}
+            />
+          }
+          actions={
+            <>
+              <div className="flex w-full flex-wrap items-center gap-2 border-b border-line pb-3">
+                <span className="mr-1 font-bold">{open.r.by}&apos;s {plural(all.length, 'email')}</span>
+                <Button disabled={busy || !going.length} onClick={() => decide(open.r, going, all.filter((id) => out.has(id)), note)}>Approve {going.length === all.length ? `all ${all.length}` : `${going.length} of ${all.length}`}</Button>
+                <Button variant="danger" disabled={busy} onClick={() => decide(open.r, [], all, note)}>Send it all back</Button>
+                <input className={`${inputCls} min-w-40 max-w-72 flex-1`} aria-label={`Note to ${open.r.by}`} placeholder={`Note to ${open.r.by} (optional)`} maxLength={500} value={note} onChange={(e) => setNotes({ ...notes, [open.r.id]: e.target.value })} />
+              </div>
+              <KeyButton k="X" onClick={toggle}>{out.has(open.c.id) ? 'Put this one back in' : 'Leave this one out'}</KeyButton>
+            </>
+          }
+        >
+          {email ? <Letter {...email} /> : <p className="text-sm text-muted">Opening the email…</p>}
+        </Mailbox>
+      ) : (
+        <p className="p-6 text-sm">
+          Nothing is waiting for you.{' '}
+          {data.waiting[other] > 0 && <button type="button" className="font-medium underline underline-offset-4" onClick={() => setKind(other)}>{TEAM[other].name} has {plural(data.waiting[other], 'request')} waiting</button>}
+        </p>
+      ))}
+
+      {tab !== 'waiting' && (
+      <div className="min-h-0 flex-1 overflow-auto p-4 md:p-6">
+      {tab === 'people' && (
+      <section aria-label="Where everyone stands">
         <div className="overflow-x-auto">
           <table className="w-full border border-line text-sm tabular-nums [&_td]:border-line [&_td]:px-3 [&_td]:py-1.5 [&_th]:px-3">
             <thead className="border-b border-line bg-wash">
@@ -171,10 +180,11 @@ export default function ApprovalsPage() {
           </table>
           {!data.people.length && <p className="text-sm text-muted">Nobody has contacts yet. Import the sheet from the Contacts page.</p>}
         </div>
-      </Section>
+      </section>
+      )}
 
-      {data.decided.length > 0 && (
-        <Section title="Decided lately">
+      {tab === 'decided' && (data.decided.length > 0 ? (
+        <section aria-label="Decided lately">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="border-b border-line"><tr>{['POC', 'Send', 'Approved', 'By', 'Note'].map((h) => <th key={h} className={thCls}>{h}</th>)}</tr></thead>
@@ -191,7 +201,9 @@ export default function ApprovalsPage() {
               </tbody>
             </table>
           </div>
-        </Section>
+        </section>
+      ) : <p className="text-sm">Nothing decided yet.</p>)}
+      </div>
       )}
     </div>
   );

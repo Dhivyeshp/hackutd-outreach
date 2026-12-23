@@ -46,37 +46,49 @@ input[type='checkbox'] {
   outline-offset: 1px;
 }
 
-/* The contact table: plain cells that become inputs in place. */
+/* The contact table: a spreadsheet grid whose cells are inputs. */
 .sheet th,
 .sheet td {
-  border-bottom: 1px solid var(--color-line);
+  height: 33px;
+  border-right: 1px solid #dcdcdc;
+  border-bottom: 1px solid #dcdcdc;
 }
 .sheet th {
   position: sticky;
   top: 0;
   z-index: 10;
-  background: #fff;
+  background: #fafafa;
+  color: #555;
+}
+.sheet .num {
+  background: #fafafa;
+  color: #767676;
+  font-size: 11px;
+}
+.sheet tr:hover td:not([class*='bg-']) {
+  background: #f7f7f7;
+}
+.sheet tr.picked td:not([class*='bg-']) {
+  background: var(--color-blush);
 }
 .sheet .cell {
+  display: block;
   width: 100%;
-  height: 36px;
+  height: 32px;
   padding: 0 8px;
   background: transparent;
   text-overflow: ellipsis;
-  border-radius: 4px;
-}
-.sheet .cell:hover {
-  background: var(--color-wash);
 }
 .sheet .cell:focus {
-  background: #fff;
   outline: 2px solid var(--color-scarlet);
   outline-offset: -2px;
+}
+.sheet input.cell:focus {
+  background: #fff;
 }
 /* A dropdown that reads as plain text or a tag until you use it. */
 .sheet select {
   appearance: none;
-  field-sizing: content;
   cursor: pointer;
 }
 

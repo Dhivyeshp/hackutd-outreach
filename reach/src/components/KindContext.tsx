@@ -86,29 +86,21 @@ export function useWaiting(isLead: boolean): Record<Kind, number> {
   return waiting;
 }
 
-/** Marketing runs the faculty emails, Industry runs sponsorships. Every page shows the chosen team's list. */
-export function TeamTabs() {
+/** Marketing runs the faculty emails, Industry runs sponsorships. Sits along the bottom like the tabs of a spreadsheet. */
+export function TeamTabs({ waiting }: { waiting: Record<Kind, number> }) {
   const { kind, setKind, user } = useKind();
-  if (user.teams.length === 1) {
-    return (
-      <div className="px-2.5 leading-tight">
-        <div className="text-sm font-semibold">{TEAM[kind].name}</div>
-        <div className="text-xs text-white/70">{TEAM[kind].does}</div>
-      </div>
-    );
-  }
   return (
-    <div role="group" aria-label="Team" className="flex rounded-lg bg-white/10 p-0.5">
+    <div role="group" aria-label="Team" className="flex shrink-0 overflow-x-auto border-t border-zinc-300 bg-wash text-sm md:pl-11">
       {user.teams.map((k) => (
         <button
           key={k}
           type="button"
           aria-pressed={kind === k}
           onClick={() => setKind(k)}
-          className={`flex-1 rounded-md px-2.5 py-1.5 text-left leading-tight ${kind === k ? 'bg-white text-ink' : 'text-white/70 hover:text-white'}`}
+          className={`whitespace-nowrap border-r border-zinc-300 px-5 py-2 ${kind === k ? 'bg-white shadow-[inset_0_-3px_var(--color-scarlet)]' : 'text-muted hover:text-ink'}`}
         >
-          <span className="block text-sm font-semibold">{TEAM[k].name}</span>
-          <span className="block text-xs opacity-75">{TEAM[k].does}</span>
+          <span className="font-bold">{TEAM[k].name}</span> <span className="hidden sm:inline">{TEAM[k].does.toLowerCase()}</span>
+          {waiting[k] > 0 && <span className="ml-2 text-xs font-bold text-ink">{waiting[k]} to approve</span>}
         </button>
       ))}
     </div>

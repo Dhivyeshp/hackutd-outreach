@@ -3,11 +3,10 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/client-api';
-import { EmailPreview } from './EmailPreview';
 import { KIND_LABEL } from '@/lib/kind';
 import { useKind } from './KindContext';
-import { PageTitle } from './Shell';
-import { Loading, Button, Notice, Status, Tabs } from './ui';
+import { Facts, KeyButton, Letter, Mailbox, useKeys } from './Mailbox';
+import { Loading, Button, Notice, Tabs } from './ui';
 
 type View = 'drafts' | 'queued';
 type Decision = 'approve' | 'skip' | 'hold';
@@ -17,6 +16,8 @@ interface Draft {
   id: string;
   to: string;
   name: string;
+  org: string;
+  notes: string;
   subject: string;
   text: string;
   html: string;
@@ -37,6 +38,7 @@ export function DraftReview() {
   const [view, setView] = useState<View>('drafts');
   const [page, setPage] = useState<Page | null>(null);
   const [busy, setBusy] = useState(false);
+  const [openId, setOpen] = useState('');
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 
@@ -65,21 +67,32 @@ export function DraftReview() {
     }
   }
 
+  const items = page?.drafts ?? [];
+  const at = Math.max(0, items.findIndex((d) => d.id === openId));
+  const open = items[at];
+  const queuedView = view === 'queued';
+  const done = page?.needsApproval ? 'sent to your team lead for approval.' : 'approved. They send during your next send window.';
+  /** Decide on the open email and move to the one after it. */
+  const one = (decision: Decision, said: string) => {
+    if (busy || !open) return;
+    setOpen((items[at + 1] ?? items[at - 1])?.id ?? '');
+    void decide({ ids: [open.id], decision }, said);
+  };
+  const approve = () => one('approve', done);
+  const hold = () => one('hold', 'pulled back to drafts.');
+  const skip = () => one('skip', 'skipped.');
+  useKeys({ a: queuedView ? undefined : approve, p: queuedView ? hold : undefined, s: skip });
+
   if (!page) return error ? <Notice tone="red">{error}</Notice> : <Loading what="drafts" />;
 
-  const done = page.needsApproval ? 'sent to your team lead for approval.' : 'approved. They send during your next send window.';
-  const queuedView = view === 'queued';
   const kindWord = KIND_LABEL[kind].toLowerCase();
   const canApproveAll = page.counts.reviewed >= page.counts.reviewFirst && page.counts.drafts > page.drafts.length;
   const stillToReview = Math.max(0, page.counts.reviewFirst - page.counts.reviewed);
 
   return (
-    <div className="space-y-5">
-      <PageTitle>Review drafts</PageTitle>
-      {error && <Notice tone="red">{error}</Notice>}
-      {msg && <Notice tone="green">{msg}</Notice>}
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <h1 className="sr-only">Review drafts</h1>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-line px-4 py-2">
         <Tabs
           label="Drafts"
           value={view}
@@ -123,7 +136,9 @@ export function DraftReview() {
         )}
       </div>
 
-      <p className="text-sm text-muted">
+      {error && <Notice tone="red">{error}</Notice>}
+      {msg && <Notice tone="green">{msg}</Notice>}
+      <p className="shrink-0 border-b border-line px-4 py-2 text-sm text-muted">
         {queuedView
           ? page.needsApproval
             ? 'Marked emails wait for your team lead. The rest are approved and will send on their own. Pull any back or skip them here.'
@@ -134,7 +149,7 @@ export function DraftReview() {
       </p>
 
       {page.drafts.length === 0 && (
-        <div className="space-y-2">
+        <div className="space-y-2 p-6">
           <p className="text-sm text-muted">{queuedView ? 'Nothing is waiting in the queue.' : 'No drafts to review.'}</p>
           {!queuedView && page.counts.queued > 0 && (
             <button onClick={() => setView('queued')} className="text-sm font-medium underline decoration-scarlet decoration-2 underline-offset-4">
@@ -147,35 +162,23 @@ export function DraftReview() {
         </div>
       )}
 
-      {page.drafts.map((d) => (
-        <article key={d.id} className="space-y-3 border-t border-line pt-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 text-xs text-muted">
-                To: {d.to}
-                {d.inReview && <Status tone="amber">Needs approval</Status>}
-                {d.variant && <span>Version {d.variant}, {d.isHtmlTemplate ? 'HTML' : 'plain text'}</span>}
-              </div>
-              <div className="truncate font-semibold">{d.subject}</div>
-            </div>
-            <div className="flex gap-2">
-              <Button variant="secondary" disabled={busy} onClick={() => decide({ ids: [d.id], decision: 'skip' }, 'skipped.')}>
-                Skip
-              </Button>
-              {queuedView ? (
-                <Button variant="secondary" disabled={busy} onClick={() => decide({ ids: [d.id], decision: 'hold' }, 'pulled back to drafts.')}>
-                  Pull back
-                </Button>
-              ) : (
-                <Button disabled={busy} onClick={() => decide({ ids: [d.id], decision: 'approve' }, done)}>
-                  Approve
-                </Button>
-              )}
-            </div>
-          </div>
-          <EmailPreview html={d.html} text={d.text} isHtmlTemplate={d.isHtmlTemplate} />
-        </article>
-      ))}
+      {open && (
+        <Mailbox
+          label={queuedView ? 'Not sent yet' : 'Drafts'}
+          items={items.map((d) => ({ id: d.id, title: d.org || d.name || d.to, sub: d.org ? d.name || d.to : d.to, right: d.inReview ? 'Needs approval' : (d.variant ?? '') }))}
+          openId={open.id}
+          onOpen={setOpen}
+          side={<Facts title={open.org || open.name || open.to} items={[['Contact', open.name], ['Email', open.to], ['Notes', open.notes], ['Version', open.variant && `${open.variant}, ${open.isHtmlTemplate ? 'HTML' : 'plain text'}`]]} />}
+          actions={
+            <>
+              {queuedView ? <KeyButton k="P" disabled={busy} onClick={hold}>Pull back</KeyButton> : <KeyButton k="A" disabled={busy} onClick={approve}>Approve</KeyButton>}
+              <KeyButton k="S" disabled={busy} onClick={skip}>Skip</KeyButton>
+            </>
+          }
+        >
+          <Letter {...open} />
+        </Mailbox>
+      )}
     </div>
   );
 }
