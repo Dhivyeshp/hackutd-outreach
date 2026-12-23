@@ -27,7 +27,7 @@ export function Button({ variant = 'primary', className = '', ...props }: Button
     <button
       type="button"
       {...props}
-      className={`inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-3.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-45 ${variants[variant]} ${className}`}
+      className={`inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-3.5 text-sm font-medium transition duration-150 enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 ${variants[variant]} ${className}`}
     />
   );
 }
@@ -81,6 +81,17 @@ export function Person({ name }: { name: string }) {
       <Avatar name={name} small />
       {name}
     </span>
+  );
+}
+
+/** The HackUTD comet while a page loads. It waits a moment, so fast loads never flash it. */
+export function Loading({ what }: { what: string }) {
+  return (
+    <div role="status" className="grid place-items-center py-[22vh]">
+      {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG, nothing to optimise */}
+      <img src="/brand/logomark.svg" alt="" width={44} height={54} className="comet-loop" />
+      <span className="sr-only">Loading {what}</span>
+    </div>
   );
 }
 

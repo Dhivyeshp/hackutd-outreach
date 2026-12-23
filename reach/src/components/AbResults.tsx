@@ -55,9 +55,9 @@ function RangeChart({ A, B }: { A: VersionStats; B: VersionStats }) {
               {ticks.map((t) => <span key={t} className="absolute inset-y-0 w-px bg-line" style={{ left: x(t) }} />)}
               {s.delivered > 0 && (
                 <>
-                  <span className={`absolute top-[31px] h-0.5 ${color}`} style={{ left: x(s.replyLow), width: x(s.replyHigh - s.replyLow) }} />
-                  <span className={`absolute top-[26px] size-3 -translate-x-1/2 rounded-full ring-2 ring-white ${color}`} style={{ left: x(s.replyRate) }} />
-                  <span className="absolute top-1 -translate-x-1/2 bg-white px-1 text-xs font-semibold tabular-nums" style={{ left: `clamp(20px, ${x(s.replyRate)}, calc(100% - 20px))` }}>
+                  <span className={`sweep absolute top-[31px] h-0.5 ${color}`} style={{ left: x(s.replyLow), width: x(s.replyHigh - s.replyLow) }} />
+                  <span className={`dot-in absolute top-[26px] size-3 -translate-x-1/2 rounded-full ring-2 ring-white ${color}`} style={{ left: x(s.replyRate) }} />
+                  <span className="dot-in absolute top-1 -translate-x-1/2 bg-white px-1 text-xs font-semibold tabular-nums" style={{ left: `clamp(20px, ${x(s.replyRate)}, calc(100% - 20px))` }}>
                     {pct(s.replyRate)}
                   </span>
                   <span className="pointer-events-none absolute left-1/2 top-full z-10 hidden -translate-x-1/2 whitespace-nowrap rounded bg-ink px-2 py-1 text-xs text-white group-hover:block group-focus:block">

@@ -8,7 +8,7 @@ import { STAGE_LABEL, STAGES, type Stage } from '@/lib/stage';
 import { useKind } from './KindContext';
 import { SendDialog } from './SendDialog';
 import { PageTitle } from './Shell';
-import { Avatar, Button, Notice, Status, Tabs, inputCls, linkCls, plural, tagCls, type Tone } from './ui';
+import { Loading, Avatar, Button, Notice, Status, Tabs, inputCls, linkCls, plural, tagCls, type Tone } from './ui';
 
 interface Row {
   id: string;
@@ -126,7 +126,7 @@ export function ContactSheet() {
     }
   }
 
-  if (!data) return msg ? <Notice tone="red">{msg.text}</Notice> : <p className="text-muted">Loading contacts…</p>;
+  if (!data) return msg ? <Notice tone="red">{msg.text}</Notice> : <Loading what="contacts" />;
   const { rows, people, isAdmin } = data;
   const allOnPage = rows.length > 0 && rows.every((r) => picked.has(r.id));
   const toggle = (ids: string[], on: boolean) => {
