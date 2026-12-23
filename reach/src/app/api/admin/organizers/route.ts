@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { requireAdmin } from '@/lib/auth';
+import { requireAdmin, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
 import { HARD_MAX_DAILY } from '@/lib/limits';
+import { assertAnyLead } from '@/lib/roles';
 import { allOrganizerStats } from '@/lib/stats';
 
 const domain = () => (process.env.ALLOWED_DOMAIN ?? 'acmutd.co').toLowerCase();
@@ -16,6 +17,7 @@ const invite = z.object({
 const patch = z.object({
   id: z.string().min(1),
   role: z.enum(['ADMIN', 'ORGANIZER']).optional(),
+  leads: z.array(z.enum(['FACULTY', 'SPONSOR'])).max(2).optional(),
   paused: z.boolean().optional(),
   disabled: z.boolean().optional(),
   senderTitle: z.string().trim().min(1).max(80).optional(),
@@ -25,8 +27,11 @@ const patch = z.object({
 });
 
 export const GET = handle(async () => {
-  await requireAdmin();
+  const viewer = await requireUser();
+  assertAnyLead(viewer);
   const users = await prisma.user.findMany({ orderBy: { createdAt: 'asc' } });
+  // Leads need names to give contacts to, not everyone's settings.
+  if (viewer.role !== 'ADMIN') return ok(users.map((u) => ({ id: u.id, email: u.email, name: u.name, gmailConnected: u.gmailConnected, disabled: u.disabled })));
   const stats = await allOrganizerStats(users.map((u) => u.id));
   return ok(
     users.map((u) => ({
@@ -34,6 +39,7 @@ export const GET = handle(async () => {
       email: u.email,
       name: u.name,
       role: u.role,
+      leads: u.leads,
       timezone: u.timezone,
       gmailConnected: u.gmailConnected,
       dailyCap: u.dailyCap,
@@ -53,7 +59,7 @@ export const POST = handle(async (req: Request) => {
   if (body.email.split('@')[1] !== domain()) throw new HttpError(400, `Email must be @${domain()}`);
   const user = await prisma.user.upsert({
     where: { email: body.email },
-    update: { role: body.role, disabled: false },
+    update: { role: body.role, leads: [], disabled: false },
     create: { email: body.email, name: body.name ?? '', role: body.role },
   });
   return ok({ id: user.id }, { status: 201 });

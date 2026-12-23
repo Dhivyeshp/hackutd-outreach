@@ -161,7 +161,7 @@ export function OrganizerPanel() {
             <EmailPreview html={preview.html} text={preview.text} isHtmlTemplate={preview.isHtmlTemplate} height={460} />
           </div>
         ) : (
-          <p className="text-sm text-muted">Nobody left to email. An admin can assign you more contacts.</p>
+          <p className="text-sm text-muted">Nobody left to email. Your team lead can assign you more contacts.</p>
         )}
         {user.gmailConnected && (
           <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-muted">

@@ -5,6 +5,7 @@ import { prisma } from '@/lib/db';
 import { deliveryState, jobHealth, waitReason } from '@/lib/delivery';
 import { getCampaign } from '@/lib/engine';
 import { HttpError, handle, ok, parseBody, parseWith } from '@/lib/http';
+import { visibleTo } from '@/lib/roles';
 import { senderState } from '@/lib/senders';
 import { getGlobalPause, lastCronRun, trackedTimes } from '@/lib/settings';
 import { trackOne } from '@/lib/tracker';
@@ -31,7 +32,7 @@ const UNCONFIRMED = 'Send state unconfirmed';
 export const GET = handle(async (req: Request) => {
   const user = await requireUser();
   const f = parseWith(query, Object.fromEntries([...new URL(req.url).searchParams].filter(([, v]) => v !== '')));
-  const mine: Prisma.ContactWhereInput = { kind: f.kind, ...(user.role === 'ADMIN' ? {} : { assignedToId: user.id }) };
+  const mine: Prisma.ContactWhereInput = { kind: f.kind, ...visibleTo(user) };
   const inBatch: Prisma.ContactWhereInput = { ...mine, ...(f.batch ? { batchId: f.batch } : {}) };
 
   const [rows, counts, batches, batchCounts, campaign, global, sendRun, trackRun] = await Promise.all([
@@ -92,7 +93,7 @@ const action = z.object({
 export const POST = handle(async (req: Request) => {
   const user = await requireUser();
   const body = await parseBody(req, action);
-  const mine = user.role === 'ADMIN' ? {} : { assignedToId: user.id };
+  const mine = visibleTo(user);
 
   if (body.action === 'check') {
     if (!user.gmailConnected || !user.encryptedRefreshToken) throw new HttpError(400, 'Connect Gmail first', 'E_GMAIL_NOT_CONNECTED');

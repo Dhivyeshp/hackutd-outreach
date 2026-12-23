@@ -1,10 +1,11 @@
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { requireUser, type SessionUser } from '@/lib/auth';
+import { requireUser } from '@/lib/auth';
 import { pickEvenly } from '@/lib/batch';
 import { prisma } from '@/lib/db';
 import { getCampaign } from '@/lib/engine';
 import { HttpError, handle, ok, parseBody, parseWith } from '@/lib/http';
+import { canLead, ledKinds, visibleTo } from '@/lib/roles';
 import { STAGES } from '@/lib/stage';
 
 const PAGE = 100;
@@ -20,16 +21,14 @@ const query = z.object({
   pick: z.coerce.number().int().min(1).max(500).optional(),
 });
 
-const scopeOf = (user: SessionUser): Prisma.ContactWhereInput => (user.role === 'ADMIN' ? {} : { assignedToId: user.id });
-
-/** The contact sheet. Admins see everyone's contacts, organizers see their own. */
+/** The contact sheet. Leads see their whole team's contacts, everyone else sees their own. */
 export const GET = handle(async (req: Request) => {
   const user = await requireUser();
   const f = parseWith(query, Object.fromEntries([...new URL(req.url).searchParams].filter(([, v]) => v !== '')));
   const text = { contains: f.q.trim(), mode: 'insensitive' as const };
   const base: Prisma.ContactWhereInput = {
     AND: [
-      scopeOf(user),
+      visibleTo(user),
       { kind: f.kind, status: { not: 'DUPLICATE' } },
       f.owner ? { assignedToId: f.owner === 'none' ? null : f.owner } : {},
       f.q.trim() ? { OR: [{ email: text }, { name: text }, { company: text }, { uni: text }, { pocName: text }, { notes: text }] } : {},
@@ -67,7 +66,7 @@ export const GET = handle(async (req: Request) => {
     }),
     prisma.contact.count({ where }),
     prisma.contact.groupBy({ by: ['stage'], where: base, _count: { _all: true } }),
-    user.role === 'ADMIN'
+    canLead(user, f.kind)
       ? prisma.user.findMany({ where: { disabled: false }, orderBy: { name: 'asc' }, select: { id: true, name: true, email: true, gmailConnected: true } })
       : [{ id: user.id, name: user.name, email: user.email, gmailConnected: user.gmailConnected }],
   ]);
@@ -75,7 +74,7 @@ export const GET = handle(async (req: Request) => {
     rows,
     total,
     pageSize: PAGE,
-    isAdmin: user.role === 'ADMIN',
+    isLead: canLead(user, f.kind),
     stages: Object.fromEntries(byStage.map((s) => [s.stage, s._count._all])),
     people: people.map((p) => ({ id: p.id, name: p.name || p.email, gmailConnected: p.gmailConnected })),
   });
@@ -91,21 +90,22 @@ const edit = z.object({
   assignedToId: z.string().min(1).nullable().optional(),
 });
 
-/** Edit cells in the sheet. Only admins can hand a contact to someone else, and only before it is emailed. */
+/** Edit cells in the sheet. Only the team's lead can hand a contact to someone else, and only before it is emailed. */
 export const PATCH = handle(async (req: Request) => {
   const user = await requireUser();
   const { ids, assignedToId, ...fields } = await parseBody(req, edit);
-  const where: Prisma.ContactWhereInput = { AND: [scopeOf(user), { id: { in: ids } }] };
+  const where: Prisma.ContactWhereInput = { AND: [visibleTo(user), { id: { in: ids } }] };
 
   if (assignedToId !== undefined) {
-    if (user.role !== 'ADMIN') throw new HttpError(403, 'Only admins can change the POC');
+    const led = ledKinds(user);
+    if (!led.length) throw new HttpError(403, 'Only team leads can change the POC');
     if (assignedToId && !(await prisma.user.findFirst({ where: { id: assignedToId, disabled: false } }))) throw new HttpError(400, 'That person is not an active organizer');
     // A queued email goes back to unsent: it was approved to go out from the previous person's inbox.
     const res = await prisma.contact.updateMany({
-      where: { AND: [where, { status: { in: ['PENDING', 'IN_REVIEW', 'QUEUED'] } }] },
+      where: { AND: [where, { kind: { in: led }, status: { in: ['PENDING', 'IN_REVIEW', 'QUEUED'] } }] },
       data: { assignedToId, pocName: '', status: 'PENDING', batchId: null, variant: null },
     });
-    if (!res.count) throw new HttpError(409, 'Already emailed, so the POC stays the same (replies go to their inbox)');
+    if (!res.count) throw new HttpError(409, 'Nothing changed. Once someone is emailed their POC stays the same, because replies go to that inbox.');
     if (!Object.keys(fields).length) return ok({ updated: res.count });
   }
   const res = Object.keys(fields).length ? await prisma.contact.updateMany({ where, data: fields }) : { count: 0 };

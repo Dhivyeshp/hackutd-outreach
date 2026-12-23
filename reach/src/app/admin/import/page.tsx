@@ -37,7 +37,7 @@ interface Scan {
 }
 
 export default function ImportPage() {
-  const { kind } = useKind();
+  const { kind, user } = useKind();
   const [pasted, setPasted] = useState('');
   const [read, setRead] = useState<{ kind: Kind; layout: SheetLayout } | null>(null);
   // What the AI found depends on the list being imported, so switching lists starts over.
@@ -235,7 +235,7 @@ export default function ImportPage() {
           </table>
           {missing.length > 0 && (
             <p className="mt-3 text-sm text-muted">
-              Contacts for {missing.map(([p]) => p).join(', ')} are saved under that name but can&apos;t be emailed yet. <Link href="/admin/organizers" className={linkCls}>Invite them</Link>, then paste the sheet again.
+              Contacts for {missing.map(([p]) => p).join(', ')} are saved under that name but can&apos;t be emailed yet. {user.isAdmin ? <Link href="/admin/organizers" className={linkCls}>Invite them</Link> : 'Ask an admin to invite them'}, then paste the sheet again.
             </p>
           )}
         </Section>

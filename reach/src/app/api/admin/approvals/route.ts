@@ -2,12 +2,13 @@ import { after } from 'next/server';
 import { z } from 'zod';
 import { abActive, contentFor, variantFor } from '@/lib/ab';
 import { decide } from '@/lib/approval';
-import { requireAdmin } from '@/lib/auth';
+import { requireUser } from '@/lib/auth';
 import { composeEmail } from '@/lib/compose';
 import { prisma } from '@/lib/db';
 import { getCampaign, runSendTick } from '@/lib/engine';
 import { handle, ok, parseBody } from '@/lib/http';
-import { parseKind } from '@/lib/kind';
+import { parseKind, type Kind } from '@/lib/kind';
+import { assertAnyLead, assertLead, ledKinds } from '@/lib/roles';
 import { senderOf } from '@/lib/sender';
 import type { Stage } from '@/lib/stage';
 
@@ -17,24 +18,26 @@ export const maxDuration = 300;
 /** Sent this long ago with no answer counts as needing a follow-up. */
 const QUIET_DAYS = 7;
 
-const waitingByKind = async () => {
-  const rows = await prisma.contact.groupBy({ by: ['batchId', 'kind'], where: { status: 'IN_REVIEW', batch: { approval: 'WAITING' } } });
+const waitingByKind = async (led: Kind[]) => {
+  const rows = await prisma.contact.groupBy({ by: ['batchId', 'kind'], where: { status: 'IN_REVIEW', kind: { in: led }, batch: { approval: 'WAITING' } } });
   const n = (k: string) => rows.filter((r) => r.kind === k).length;
   return { FACULTY: n('FACULTY'), SPONSOR: n('SPONSOR') };
 };
 
 /** Requests waiting for a yes, what was decided lately, and where every POC stands. `?count=1` is just the menu badge. */
 export const GET = handle(async (req: Request) => {
-  await requireAdmin();
+  const user = await requireUser();
+  assertAnyLead(user);
   const params = new URL(req.url).searchParams;
-  if (params.get('count')) return ok({ waiting: await waitingByKind() });
+  if (params.get('count')) return ok({ waiting: await waitingByKind(ledKinds(user)) });
   const kind = parseKind(params.get('kind'));
+  assertLead(user, kind);
   const quietSince = new Date(Date.now() - QUIET_DAYS * 86_400_000);
   const person = { select: { name: true, email: true } };
 
   const [campaign, waiting, requests, decided, users, stages, review, quiet, last] = await Promise.all([
     getCampaign(kind),
-    waitingByKind(),
+    waitingByKind(ledKinds(user)),
     prisma.batch.findMany({
       where: { kind, approval: 'WAITING', contacts: { some: { status: 'IN_REVIEW' } } },
       orderBy: { createdAt: 'asc' },
@@ -96,8 +99,8 @@ const decision = z
 
 /** Both lists come from what was on the lead's screen, so an email added a second ago is never approved unseen. */
 export const POST = handle(async (req: Request) => {
-  const admin = await requireAdmin();
-  const result = await decide({ ...(await parseBody(req, decision)), adminId: admin.id });
+  const lead = await requireUser();
+  const result = await decide({ ...(await parseBody(req, decision)), lead });
   if (result.sent) {
     after(async () => {
       try {

@@ -99,7 +99,7 @@ export function SendDialog({ ids, onClose, onSent }: { ids: string[]; onClose: (
           {error && <Notice tone="red">{error}</Notice>}
           {queued !== null ? (
             <div className="space-y-3 text-sm">
-              <p>{plan?.needsApproval ? 'An admin looks them over first. Once approved they go out from your inbox on their own, and if anything comes back you will see why on Home.' : "They go out one at a time, a few seconds apart, from each POC's inbox."}</p>
+              <p>{plan?.needsApproval ? 'Your team lead looks them over first. Once approved they go out from your inbox on their own, and if anything comes back you will see why on Home.' : "They go out one at a time, a few seconds apart, from each POC's inbox."}</p>
               <p>
                 <Link href="/activity" className="font-medium underline decoration-scarlet decoration-2 underline-offset-4">{plan?.needsApproval ? 'See where they are' : 'Watch them send'}</Link>
               </p>

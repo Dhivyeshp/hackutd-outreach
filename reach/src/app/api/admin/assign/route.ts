@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { requireAdmin } from '@/lib/auth';
+import { requireUser } from '@/lib/auth';
+import { assertLead } from '@/lib/roles';
 import { assignRoundRobin } from '@/lib/assign';
 import { prisma } from '@/lib/db';
 import { getCampaign } from '@/lib/engine';
@@ -16,8 +17,9 @@ const auto = z.object({
 
 /** Auto-assign: round-robin unassigned valid contacts across organizers, capped per organizer. */
 export const POST = handle(async (req: Request) => {
-  await requireAdmin();
+  const user = await requireUser();
   const { max, kind, userIds } = await parseBody(req, auto);
+  assertLead(user, kind);
   const campaign = await getCampaign(kind);
   const cap = max ?? campaign.maxPerOrganizer;
 

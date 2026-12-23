@@ -23,7 +23,7 @@ interface Data {
 }
 
 const STATE: Record<DeliveryState, { label: string; tone: Tone; means: string }> = {
-  review: { label: 'Needs approval', tone: 'amber', means: 'An admin has to approve it before it can go out.' },
+  review: { label: 'Needs approval', tone: 'amber', means: 'The team lead has to approve it before it can go out.' },
   waiting: { label: 'Waiting', tone: 'amber', means: 'Queued, not sent yet.' },
   sending: { label: 'Sending', tone: 'amber', means: 'Being handed to Gmail right now.' },
   accepted: { label: 'Sent', tone: 'blue', means: 'Gmail took it and it is in your Sent folder. Too soon to rule out a bounce.' },

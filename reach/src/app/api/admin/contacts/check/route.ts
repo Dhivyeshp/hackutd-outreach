@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { requireAdmin } from '@/lib/auth';
+import { requireUser } from '@/lib/auth';
+import { assertLead } from '@/lib/roles';
 import { prisma } from '@/lib/db';
 import { handle, ok, parseBody } from '@/lib/http';
 import { checkDomains, domainOf } from '@/lib/mx';
@@ -21,8 +22,9 @@ const NOTE = 'Domain has no mail server';
  * dead domains are removed. This catches dead domains, not mailboxes that do not exist on a live domain.
  */
 export const POST = handle(async (req: Request) => {
-  await requireAdmin();
+  const user = await requireUser();
   const { kind, dryRun } = await parseBody(req, schema);
+  assertLead(user, kind);
 
   const contacts = await prisma.contact.findMany({
     where: { kind, status: { in: ['PENDING', 'IN_REVIEW', 'QUEUED'] } },

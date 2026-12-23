@@ -38,7 +38,8 @@ Next.js (App Router) · TypeScript · Tailwind · Prisma + Supabase Postgres · 
 
 - **Admins** paste the contacts sheet in (or upload a CSV). Its "Assigned to" column decides each contact's POC.
 - **Organizers** sign in and click **Connect Gmail** once.
-- On **Contacts**, tick people or type a number like 50 and press **Select**, then **Email these 50**. Each email goes out from that contact's POC. An admin can send for everyone; an organizer can send only to their own contacts.
+- **Team leads** run one team: they import, assign, edit the template, approve and see results for Marketing or Industry only. **Admins** run both teams and the Team page, where roles are set.
+- On **Contacts**, tick people or type a number like 50 and press **Select**, then **Email these 50**. Each email goes out from that contact's POC. A lead can send for everyone on their team; an organizer can send only to their own contacts.
 - The first emails of a send go out straight away. The cron below sends the rest.
 - A cron hits `/api/cron/send` every 5 minutes. Each organizer inside their 8am-7pm window sends a small batch (up to 200/hour, 8-16s random gaps, so about 17 per run).
 - A cron hits `/api/cron/track` every 30 minutes to detect replies, bounces and opt-outs.
@@ -173,13 +174,14 @@ Other tables: `QuotaUsage` (daily Gmail quota estimate), `ProcessedMessage` (rep
 | Route | Who | What |
 |---|---|---|
 | `/` | Everyone | Your numbers, replies to sort, next email, test email, pause/resume |
-| `/contacts` | Everyone | The contact sheet: filter, edit cells, pick people, send. Admins see all, organizers see their own |
+| `/contacts` | Everyone | The contact sheet: filter, edit cells, pick people, send. Leads see their team's, organizers see their own |
 | `/activity` | Everyone | **Sent mail**: the state of every email, past sends, retry or cancel, scheduler health |
 | `/review` | Everyone | Approve drafts one by one instead of sending from Contacts |
-| `/admin` | Admin | **Results**: totals, A/B test, numbers per POC, pause everyone |
-| `/admin/import` | Admin | Paste a Google Sheet or upload a CSV, match POCs, share out contacts with no POC |
+| `/admin/approvals` | Lead | Approve or send back POCs' emails, and see where everyone stands |
+| `/admin` | Lead | **Results**: totals, A/B test, numbers per POC, pause everyone (admin) |
+| `/admin/import` | Lead | Paste a Google Sheet or upload a CSV, match POCs, share out contacts with no POC |
 | `/admin/organizers` | Admin | **Team**: invite, pause, disable, daily limit, title |
-| `/admin/template` | Admin | Subject, body or HTML, A/B versions, live preview |
+| `/admin/template` | Lead | Subject, body or HTML, A/B versions, live preview |
 
 ### Contact status and email state
 
@@ -312,7 +314,9 @@ Rows with no usable `best_email` are counted as "missing or bad emails" and skip
 
 **Check addresses:** Import page > Check for dead domains looks up the email domain of every contact not yet sent and removes the ones whose domain cannot receive mail (no mail server). New imports are checked automatically. This does not catch a mailbox that does not exist on a working domain, which is the usual cause of "Address not found" bounces. For those, run the list through a verification service (NeverBounce, ZeroBounce) and import with a verification column.
 
-**Approve what POCs send (admins):** the lead gives companies to POCs (the sheet's Assigned to column, or the POC column on Contacts). A POC picks who to email and asks to send, and the request waits under **Approvals**. There the lead sees the companies and the exact email, unticks anyone who should be left out, adds a note, and approves or sends it all back. Approved emails go out from the POC's own Gmail; the POC reads the answer on Home. The same page shows where every POC stands: assigned, not contacted, reached out, quiet for 7+ days, interested, confirmed. An admin's own sends skip this step, so a lead can also email everyone's contacts directly from Contacts. To let POCs send without approval, untick the rule under Template > Sending rules (one setting per team).
+**Pick team leads:** an admin sets each person's role under Admin > Team: POC, Marketing lead, Industry lead, both, or Admin. A lead sees and approves only their team.
+
+**Approve what POCs send (leads):** the lead gives companies to POCs (the sheet's Assigned to column, or the POC column on Contacts). A POC picks who to email and asks to send, and the request waits under **Approvals**. There the lead sees the companies and the exact email, unticks anyone who should be left out, adds a note, and approves or sends it all back. Approved emails go out from the POC's own Gmail; the POC reads the answer on Home. The same page shows where every POC stands: assigned, not contacted, reached out, quiet for 7+ days, interested, confirmed. A lead's own sends for their team skip this step, so a lead can also email everyone's contacts directly from Contacts. To let POCs send without approval, untick the rule under Template > Sending rules (one setting per team).
 
 **Review:** nothing sends until it is approved. Review drafts shows 10 emails at a time. Approve or skip the first 10 of a kind, and an **Approve all** button unlocks for everything that is left (fails with `E_REVIEW_FIRST` before then). You can still pull any approved email back before it goes out.
 

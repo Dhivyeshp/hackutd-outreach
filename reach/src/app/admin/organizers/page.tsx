@@ -4,12 +4,14 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { PageTitle } from '@/components/Shell';
 import { Button, Notice, Status, inputCls, tdCls, thCls } from '@/components/ui';
 import { api } from '@/lib/client-api';
+import { KINDS, TEAM, type Kind } from '@/lib/kind';
 
 interface Org {
   id: string;
   email: string;
   name: string;
   role: 'ADMIN' | 'ORGANIZER';
+  leads: Kind[];
   gmailConnected: boolean;
   dailyCap: number;
   rampEnabled: boolean;
@@ -19,6 +21,13 @@ interface Org {
   disabled: boolean;
   senderTitle: string;
 }
+
+/** One dropdown for what is stored as a role plus the teams they lead. */
+const roleOf = (o: Org) => (o.role === 'ADMIN' ? 'ADMIN' : o.leads.length > 1 ? 'BOTH' : (o.leads[0] ?? 'ORGANIZER'));
+const fieldsFor = (v: string): Pick<Org, 'role' | 'leads'> => ({
+  role: v === 'ADMIN' ? 'ADMIN' : 'ORGANIZER',
+  leads: v === 'BOTH' ? [...KINDS] : KINDS.filter((k) => k === v),
+});
 
 export default function OrganizersPage() {
   const [orgs, setOrgs] = useState<Org[]>([]);
@@ -36,7 +45,7 @@ export default function OrganizersPage() {
     void load();
   }, [load]);
 
-  async function patch(id: string, fields: Partial<Pick<Org, 'role' | 'paused' | 'rampEnabled' | 'dailyCap' | 'timezone' | 'disabled' | 'senderTitle'>>) {
+  async function patch(id: string, fields: Partial<Pick<Org, 'role' | 'leads' | 'paused' | 'rampEnabled' | 'dailyCap' | 'timezone' | 'disabled' | 'senderTitle'>>) {
     setError('');
     try {
       await api('/api/admin/organizers', { method: 'PATCH', body: { id, ...fields } });
@@ -68,6 +77,8 @@ export default function OrganizersPage() {
         <span className="text-sm text-muted">They sign in, press Connect Gmail once, and their contacts can be emailed from their inbox.</span>
       </form>
 
+      <p className="text-sm text-muted">A team lead sees and approves only their team. An admin runs both teams and this page.</p>
+
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="border-b border-line">
@@ -87,8 +98,10 @@ export default function OrganizersPage() {
                   <div className="text-xs font-normal text-muted">{o.email}</div>
                 </td>
                 <td className={`${tdCls} !align-middle`}>
-                  <select className={`${inputCls} !w-28`} aria-label={`Role for ${o.email}`} value={o.role} onChange={(e) => patch(o.id, { role: e.target.value as Org['role'] })}>
-                    <option value="ORGANIZER">Organizer</option>
+                  <select className={`${inputCls} !w-40`} aria-label={`Role for ${o.email}`} value={roleOf(o)} onChange={(e) => patch(o.id, fieldsFor(e.target.value))}>
+                    <option value="ORGANIZER">POC</option>
+                    {KINDS.map((k) => <option key={k} value={k}>{TEAM[k].name} lead</option>)}
+                    <option value="BOTH">Leads both teams</option>
                     <option value="ADMIN">Admin</option>
                   </select>
                 </td>
