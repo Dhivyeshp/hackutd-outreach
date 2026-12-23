@@ -232,6 +232,7 @@ If a dev server is running, stop it before `npx prisma generate`, or Windows wil
 | `ADMIN_EMAIL` | The first sign-in with this email becomes admin |
 | `ENCRYPTION_KEY` | AES-256-GCM key for refresh tokens at rest |
 | `CRON_SECRET` | Bearer token the cron routes require |
+| `ANTHROPIC_API_KEY` | Optional. Claude API key for **Sort it out with AI** on the import page, from https://platform.claude.com/keys/api-keys |
 
 Local runs use the **same database** as production if `.env` points at it. Imports and assignments made locally are live.
 
@@ -303,6 +304,8 @@ flowchart LR
 | `contact_name` (optional) | Contact person |
 
 Rows with no usable `best_email` are counted as "missing or bad emails" and skipped. If you include a NeverBounce/ZeroBounce result column, map it to **Verification**. Faculty contacts are sent to only if `valid`, unless "Also send to risky/unknown" is on for that template. `invalid` contacts are never sent.
+
+**Import a sheet with an unusual layout:** paste it and click **Sort it out with AI**. Claude says where the contacts are (sideways trackers, title lines, several lists in one tab, addresses in a Notes column) and what each status means, and SPARK copies the cells itself, so an address is never written by the AI. Email addresses and phone numbers are hidden before the sheet is sent; names, companies and notes are sent. Tick the lists to import, check the statuses and the contacts, then import as usual. Sheets over 1,500 rows are read from their first 1,500.
 
 **Assign contacts with no POC:** Import page > Share out. Contacts whose sheet names a POC are left for that person. Leave everyone unticked to split round-robin across all active organizers, or tick specific people (for example only yourself) to give them everything. The **Max per person** box overrides the Template tab's limit (default 1,300).
 
@@ -418,6 +421,8 @@ reach/
     limits.ts          rolling cap, ramp, quota costs
     safety.ts          bounce-rate and auto-pause rules
     csv-import.ts      column matching and import for both kinds
+    sheet-layout.ts    turns a messy sheet into a plain table, given its layout
+    ai-layout.ts       asks Claude for that layout
     template.ts        placeholders and rendering (text and HTML)
     compose.ts, mime.ts, gmail.ts   building and sending the message
     tracker.ts, reply.ts, bounce.ts reply, opt-out and bounce detection

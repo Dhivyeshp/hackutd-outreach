@@ -9,7 +9,8 @@ import { api } from '@/lib/client-api';
 import { matchPoc } from '@/lib/contact-cell';
 import { guessMapping, importRows, parseCsv, type ContactField, type Mapping } from '@/lib/csv-import';
 import { KIND_LABEL, type Kind } from '@/lib/kind';
-import { STAGE_LABEL } from '@/lib/stage';
+import { countEmails, tidySheet, toGrid, type SheetLayout } from '@/lib/sheet-layout';
+import { STAGES, STAGE_LABEL, type Stage } from '@/lib/stage';
 
 type FieldDef = [ContactField, string];
 const TRACKING: FieldDef[] = [['poc', 'POC (assigned to)'], ['stage', 'Status'], ['notes', 'Notes'], ['lastFollowUp', 'Last follow-up'], ['nextFollowUp', 'Next follow-up'], ['verification', 'Email verification result']];
@@ -37,7 +38,12 @@ interface Scan {
 
 export default function ImportPage() {
   const { kind } = useKind();
-  const [text, setText] = useState('');
+  const [pasted, setPasted] = useState('');
+  const [read, setRead] = useState<{ kind: Kind; layout: SheetLayout } | null>(null);
+  // What the AI found depends on the list being imported, so switching lists starts over.
+  const layout = read?.kind === kind ? read.layout : null;
+  const [chosen, setChosen] = useState<ReadonlySet<number>>(new Set());
+  const [reading, setReading] = useState(false);
   const [mapping, setMapping] = useState<Mapping>({});
   const [owners, setOwners] = useState<Record<string, string | null>>({});
   const [updateExisting, setUpdate] = useState(true);
@@ -56,11 +62,20 @@ export default function ImportPage() {
       .catch((e: Error) => setError(e.message));
   }, []);
 
+  const grid = useMemo(() => toGrid(pasted), [pasted]);
+  const tidy = useMemo(() => (layout ? tidySheet(grid, layout.lists.filter((_, i) => chosen.has(i)), layout.statuses) : null), [grid, layout, chosen]);
+  // Everything below works on this: the sheet as pasted, or the table the AI's reading turned it into.
+  const text = tidy ? tidy.csv : pasted;
+  const paste = (next: string) => {
+    setPasted(next);
+    setRead(null);
+  };
+
   const parsed = useMemo(() => (text.trim() ? parseCsv(text) : null), [text]);
   useEffect(() => {
-    setMapping(parsed ? guessMapping(parsed.headers, kind) : {});
+    setMapping(tidy ? tidy.mapping : parsed ? guessMapping(parsed.headers, kind) : {});
     setResult(null);
-  }, [parsed, kind]);
+  }, [parsed, tidy, kind]);
 
   // The same parser the server uses, so what you see here is what gets imported.
   const preview = useMemo(() => {
@@ -73,7 +88,8 @@ export default function ImportPage() {
     return [...n].sort((a, b) => b[1] - a[1]);
   }, [preview]);
   useEffect(() => {
-    setOwners(Object.fromEntries(pocs.map(([poc]) => [poc, matchPoc(poc, people)?.id ?? null])));
+    // Keep accounts already picked by hand: this runs again when a status or a ticked list changes.
+    setOwners((picked) => Object.fromEntries(pocs.map(([poc]) => [poc, picked[poc] ?? matchPoc(poc, people)?.id ?? null])));
   }, [pocs, people]);
 
   async function run(work: () => Promise<void>) {
@@ -87,6 +103,19 @@ export default function ImportPage() {
       setBusy(false);
     }
   }
+  const organize = () =>
+    run(async () => {
+      setReading(true);
+      try {
+        const found = await api<SheetLayout>('/api/admin/contacts/organize', { body: { csv: pasted, kind } });
+        if (!found.lists.length) throw new Error("The AI didn't find a list of contacts with email addresses in this sheet");
+        setChosen(new Set(found.lists.flatMap((l, i) => (l.kind === kind ? [i] : []))));
+        setRead({ kind, layout: found });
+      } finally {
+        setReading(false);
+      }
+    });
+  const setStatus = (at: number, stage: Stage) => setRead((r) => r && { ...r, layout: { ...r.layout, statuses: r.layout.statuses.map((s, i) => (i === at ? { ...s, stage } : s)) } });
   const doImport = () => run(async () => setResult(await api<Result>('/api/admin/contacts/import', { body: { csv: text, mapping, kind, owners, updateExisting } })));
   const doScan = (dryRun: boolean) => run(async () => setScan(await api<Scan>('/api/admin/contacts/check', { body: { kind, dryRun } })));
   const doAssign = () =>
@@ -99,6 +128,7 @@ export default function ImportPage() {
 
   const ready = preview?.contacts.filter((c) => c.stage === 'NEW').length ?? 0;
   const missing = pocs.filter(([poc]) => !owners[poc]);
+  const unreadable = !!parsed && !layout && !preview?.contacts.length;
   const word = KIND_LABEL[kind].toLowerCase();
 
   return (
@@ -109,15 +139,60 @@ export default function ImportPage() {
           <li>In your Google Sheet, click a cell and press Ctrl+A (Cmd+A on Mac), then copy.</li>
           <li>Click the box below and paste. Include the header row.</li>
         </ol>
-        <textarea className={`${areaCls} h-32 whitespace-pre font-mono text-xs`} aria-label="Pasted sheet" placeholder="Paste here" value={text} onChange={(e) => setText(e.target.value)} />
+        <textarea className={`${areaCls} h-32 whitespace-pre font-mono text-xs`} aria-label="Pasted sheet" placeholder="Paste here" value={pasted} disabled={reading} onChange={(e) => paste(e.target.value)} />
         <label className="mt-2 block text-sm text-muted">
           Or choose a CSV file:{' '}
-          <input type="file" accept=".csv,.tsv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setText(await f.text()); }} />
+          <input type="file" accept=".csv,.tsv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) paste(await f.text()); }} />
         </label>
+        {pasted.trim() && !layout && (
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Button variant={unreadable ? undefined : 'secondary'} disabled={busy} onClick={organize}>{reading ? 'Reading your sheet…' : 'Sort it out with AI'}</Button>
+            <p className="max-w-xl text-sm text-muted" role="status">
+              {reading ? 'This can take up to a minute.' : unreadable ? "This sheet isn't a plain table SPARK can read. AI can find the contacts in it." : 'Use this if the columns or contacts below look wrong.'} Email addresses are hidden from the AI.
+            </p>
+          </div>
+        )}
         {error && <div className="mt-3"><Notice tone="red">{error}</Notice></div>}
       </div>
 
-      {parsed && (
+      {layout && (
+        <Section title={`${plural(layout.lists.length, 'list')} found in your sheet`} aside="Tick the ones to import, then check the contacts below.">
+          <ul className="space-y-2 text-sm">
+            {layout.lists.map((l, i) => (
+              <li key={i}>
+                <label className="flex items-baseline gap-2">
+                  <input type="checkbox" className="translate-y-0.5" checked={chosen.has(i)} onChange={() => { const next = new Set(chosen); if (!next.delete(i)) next.add(i); setChosen(next); }} />
+                  <span>
+                    <span className="font-medium">{l.title || `List ${i + 1}`}</span>{' '}
+                    <span className="text-muted">
+                      {countEmails(grid, l)} email addresses, {l.direction === 'down' ? 'rows' : 'columns'} {l.first} to {l.last}
+                      {l.kind !== kind && (l.kind === 'OTHER' ? `. Doesn't look like ${word}` : `. Looks like ${KIND_LABEL[l.kind].toLowerCase()}`)}
+                    </span>
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          {layout.statuses.length > 0 && (
+            <>
+              <p className="mb-2 mt-5 text-sm">How each status was read. Only <b>{STAGE_LABEL.NEW}</b> gets a first email, so check those.</p>
+              <div className="grid max-h-80 gap-x-8 gap-y-2 overflow-y-auto sm:grid-cols-2">
+                {layout.statuses.map((s, i) => (
+                  <label key={s.text} className="flex items-center justify-between gap-3 text-sm">
+                    <span className="min-w-0 truncate" title={s.text}>{s.text}</span>
+                    <select className={`${inputCls} !w-40 shrink-0`} value={s.stage} onChange={(e) => setStatus(i, e.target.value as Stage)}>
+                      {STAGES.map((x) => <option key={x} value={x}>{STAGE_LABEL[x]}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
+          <button type="button" className={`${linkCls} mt-4 text-sm`} onClick={() => setRead(null)}>Go back to the sheet as pasted</button>
+        </Section>
+      )}
+
+      {parsed && !layout && (
         <Section title="Columns" aside="Matched from your headers. Fix any that look wrong.">
           <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {FIELDS[kind].map(([key, label]) => (
@@ -184,7 +259,7 @@ export default function ImportPage() {
           {preview.rejected.length > 0 && (
             <details className="mt-3 text-sm">
               <summary className="cursor-pointer font-medium">{plural(preview.rejected.length, 'row')} left out, no email address</summary>
-              <ul className="mt-2 space-y-1 text-muted">{preview.rejected.slice(0, 50).map((r) => <li key={r.row}>Row {r.row}: {r.value || 'blank'}</li>)}</ul>
+              <ul className="mt-2 space-y-1 text-muted">{preview.rejected.slice(0, 50).map((r) => <li key={r.row}>{layout ? '' : `Row ${r.row}: `}{r.value || 'blank'}</li>)}</ul>
             </details>
           )}
           <div className="mt-5 flex flex-wrap items-center gap-4">
