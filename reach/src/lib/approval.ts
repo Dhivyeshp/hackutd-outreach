@@ -2,9 +2,10 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from './db';
 import { HttpError } from './http';
 import type { Kind } from './kind';
+import { assertLead, canLead, type Ranked } from './roles';
 
-/** A POC's emails wait for a lead. Admins are the leads, so their own sends go straight out. */
-export const needsApproval = (campaign: { needsApproval: boolean }, user: { role: string }) => campaign.needsApproval && user.role !== 'ADMIN';
+/** A POC's emails wait for their team's lead. The lead's own sends for that team go straight out. */
+export const needsApproval = (campaign: { needsApproval: boolean }, user: Ranked, kind: Kind) => campaign.needsApproval && !canLead(user, kind);
 
 const FROM_DRAFTS = 'From review drafts';
 
@@ -35,7 +36,10 @@ export function sortDecision(waiting: readonly string[], approve: readonly strin
   };
 }
 
-export async function decide(o: { batchId: string; adminId: string; approve: string[]; leaveOut: string[]; note: string }): Promise<{ sent: number; back: number }> {
+export async function decide(o: { batchId: string; lead: Ranked & { id: string }; approve: string[]; leaveOut: string[]; note: string }): Promise<{ sent: number; back: number }> {
+  const batch = await prisma.batch.findUnique({ where: { id: o.batchId }, select: { kind: true } });
+  if (!batch) throw new HttpError(404, 'That request no longer exists');
+  assertLead(o.lead, batch.kind);
   return prisma.$transaction(async (tx) => {
     if (!(await lockWaiting(tx, o.batchId))) throw new HttpError(409, 'Someone already decided on this one', 'E_DECIDED');
     const waiting = await tx.contact.findMany({ where: { batchId: o.batchId, status: 'IN_REVIEW' }, select: { id: true } });
@@ -45,7 +49,7 @@ export async function decide(o: { batchId: string; adminId: string; approve: str
     const returned = await tx.contact.updateMany({ where: { id: { in: back }, status: 'IN_REVIEW' }, data: { status: 'PENDING', batchId: null, variant: null } });
     await tx.batch.update({
       where: { id: o.batchId },
-      data: { approval: queued.count ? 'APPROVED' : 'REJECTED', approved: queued.count, note: o.note, decidedById: o.adminId, decidedAt: new Date() },
+      data: { approval: queued.count ? 'APPROVED' : 'REJECTED', approved: queued.count, note: o.note, decidedById: o.lead.id, decidedAt: new Date() },
     });
     return { sent: queued.count, back: returned.count };
   });

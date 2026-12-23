@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { requireAdmin } from '@/lib/auth';
+import { requireUser } from '@/lib/auth';
+import { assertLead } from '@/lib/roles';
 import { prisma } from '@/lib/db';
 import { getCampaign } from '@/lib/engine';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
@@ -25,8 +26,9 @@ const update = z.object({
 });
 
 export const GET = handle(async (req: Request) => {
-  await requireAdmin();
+  const user = await requireUser();
   const kind = parseKind(new URL(req.url).searchParams.get('kind'));
+  assertLead(user, kind);
   const campaign = await getCampaign(kind);
   const sample = await prisma.contact.findFirst({
     where: { kind, ...(kind === 'FACULTY' ? { verification: 'VALID' as const } : {}) },
@@ -37,8 +39,9 @@ export const GET = handle(async (req: Request) => {
 });
 
 export const PUT = handle(async (req: Request) => {
-  await requireAdmin();
+  const user = await requireUser();
   const { kind, ...data } = await parseBody(req, update);
+  assertLead(user, kind);
   if (data.abEnabled && (!data.bSubject?.trim() || !data.bBody?.trim())) {
     throw new HttpError(400, 'Version B needs its own subject and text before the A/B test can run', 'E_AB_INCOMPLETE');
   }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { readLayout } from '@/lib/ai-layout';
-import { requireAdmin } from '@/lib/auth';
+import { requireUser } from '@/lib/auth';
+import { assertAnyLead, assertLead } from '@/lib/roles';
 import { handle, HttpError, ok, parseBody } from '@/lib/http';
 import { toGrid } from '@/lib/sheet-layout';
 
@@ -10,8 +11,10 @@ const schema = z.object({ kind: z.enum(['FACULTY', 'SPONSOR']), csv: z.string().
 
 /** Work out where the contacts are in a messy sheet. Saves nothing: the browser shows the result and the normal import follows. */
 export const POST = handle(async (req: Request) => {
-  await requireAdmin();
+  const user = await requireUser();
+  assertAnyLead(user);
   const { kind, csv } = await parseBody(req, schema);
+  assertLead(user, kind);
   const grid = toGrid(csv);
   if (!grid.some((r) => r.some((c) => c.includes('@')))) throw new HttpError(400, 'There are no email addresses in this sheet');
   return ok(await readLayout(grid, kind));

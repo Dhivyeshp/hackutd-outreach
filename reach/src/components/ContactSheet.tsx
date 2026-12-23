@@ -31,7 +31,7 @@ interface Data {
   rows: Row[];
   total: number;
   pageSize: number;
-  isAdmin: boolean;
+  isLead: boolean;
   stages: Partial<Record<Stage, number>>;
   people: { id: string; name: string; gmailConnected: boolean }[];
 }
@@ -128,7 +128,7 @@ export function ContactSheet() {
   }
 
   if (!data) return msg ? <Notice tone="red">{msg.text}</Notice> : <Loading what="contacts" />;
-  const { rows, people, isAdmin } = data;
+  const { rows, people, isLead } = data;
   const allOnPage = rows.length > 0 && rows.every((r) => picked.has(r.id));
   const toggle = (ids: string[], on: boolean) => {
     const next = new Set(picked);
@@ -154,7 +154,7 @@ export function ContactSheet() {
     <div>
       <PageTitle
         actions={
-          isAdmin && (
+          isLead && (
             <Link href="/admin/import" className="inline-flex h-9 items-center rounded-md border border-line px-3.5 text-sm font-medium hover:bg-wash">
               Import from Google Sheets
             </Link>
@@ -172,7 +172,7 @@ export function ContactSheet() {
       />
       <div className="my-3 flex flex-wrap items-center gap-2">
         <input className={`${inputCls} max-w-64`} type="search" placeholder={sponsor ? 'Search company, email, notes' : 'Search name, university, notes'} aria-label="Search contacts" value={search} onChange={(e) => setSearch(e.target.value)} />
-        {isAdmin && (
+        {isLead && (
           <select className={`${inputCls} !w-auto`} aria-label="POC" value={owner} onChange={(e) => { setOwner(e.target.value); setPage(0); }}>
             <option value="">Any POC</option>
             <option value="none">No POC</option>
@@ -222,7 +222,7 @@ export function ContactSheet() {
                   <td>
                     <span className="flex items-center pl-2">
                       {poc ? <Avatar name={poc} small /> : <span aria-hidden className="size-5 shrink-0 rounded-full border border-dashed border-zinc-400" />}
-                      {isAdmin && EDITABLE.has(r.status) ? (
+                      {isLead && EDITABLE.has(r.status) ? (
                         <select className="cell" aria-label={`POC for ${r.email}`} value={r.assignedToId ?? ''} onChange={(e) => save([r.id], { assignedToId: e.target.value || null })}>
                           <option value="">{r.pocName ? `${r.pocName} (not on SPARK)` : 'No POC'}</option>
                           {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -248,7 +248,7 @@ export function ContactSheet() {
         </table>
         {!rows.length && (
           <p className="py-10 text-center text-sm text-muted">
-            {grandTotal || q || owner ? 'No contacts match these filters.' : isAdmin ? <>No {KIND_LABEL[kind].toLowerCase()} yet. <Link className={linkCls} href="/admin/import">Paste your Google Sheet</Link> to get started.</> : 'No contacts assigned to you yet. An admin can assign some.'}
+            {grandTotal || q || owner ? 'No contacts match these filters.' : isLead ? <>No {KIND_LABEL[kind].toLowerCase()} yet. <Link className={linkCls} href="/admin/import">Paste your Google Sheet</Link> to get started.</> : 'No contacts assigned to you yet. Your team lead can assign some.'}
           </p>
         )}
       </div>
@@ -270,7 +270,7 @@ export function ContactSheet() {
           <Button className="!bg-white !text-ink hover:!bg-wash" onClick={() => setSending(true)}>
             Email {picked.size === 1 ? 'this contact' : `these ${picked.size}`}
           </Button>
-          {isAdmin && (
+          {isLead && (
             <select className="h-9 rounded-md border border-white/30 bg-ink px-2" aria-label="Give selected to" value="" onChange={(e) => save([...picked], { assignedToId: e.target.value === 'none' ? null : e.target.value })}>
               <option value="" disabled>Change POC to…</option>
               {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}

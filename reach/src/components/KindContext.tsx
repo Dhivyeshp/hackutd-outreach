@@ -2,22 +2,27 @@
 
 import { createContext, Fragment, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '@/lib/client-api';
-import { KINDS, TEAM, type Kind } from '@/lib/kind';
+import { TEAM, type Kind } from '@/lib/kind';
+import type { ShellUser } from '@/lib/shell-user';
 
 interface KindState {
   kind: Kind;
   /** False until the remembered choice is read, so pages do not load the wrong list first. */
   ready: boolean;
   setKind: (k: Kind) => void;
+  user: ShellUser;
 }
+const NOBODY: ShellUser = { name: '', email: '', isAdmin: false, leads: [], teams: ['FACULTY', 'SPONSOR'] };
 
 const STORAGE_KEY = 'spark.kind';
-const KindCtx = createContext<KindState>({ kind: 'FACULTY', ready: false, setKind: () => {} });
+const KindCtx = createContext<KindState>({ kind: 'FACULTY', ready: false, setKind: () => {}, user: NOBODY });
 
 /** Which list the app is showing (faculty or sponsors). Remembered in this browser. */
-export function KindProvider({ children }: { children: ReactNode }) {
-  const [kind, setKindState] = useState<Kind>('FACULTY');
+export function KindProvider({ user, children }: { user: ShellUser; children: ReactNode }) {
+  const [stored, setKindState] = useState<Kind>('FACULTY');
   const [ready, setReady] = useState(false);
+  // A choice remembered from before a role change must not open a team they no longer work with.
+  const kind = user.teams.includes(stored) ? stored : user.teams[0];
 
   useEffect(() => {
     try {
@@ -32,6 +37,7 @@ export function KindProvider({ children }: { children: ReactNode }) {
     () => ({
       kind,
       ready,
+      user,
       setKind: (k) => {
         setKindState(k);
         try {
@@ -41,7 +47,7 @@ export function KindProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [kind, ready],
+    [kind, ready, user],
   );
   return <KindCtx.Provider value={value}>{children}</KindCtx.Provider>;
 }
@@ -62,10 +68,10 @@ const WAITING_EVENT = 'spark:waiting';
 export const announceWaiting = (waiting: Record<Kind, number>) => window.dispatchEvent(new CustomEvent(WAITING_EVENT, { detail: waiting }));
 
 /** Requests waiting for a lead, per team. Stays at zero for everyone else. */
-export function useWaiting(isAdmin: boolean): Record<Kind, number> {
+export function useWaiting(isLead: boolean): Record<Kind, number> {
   const [waiting, setWaiting] = useState<Record<Kind, number>>({ FACULTY: 0, SPONSOR: 0 });
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!isLead) return;
     const heard = (e: Event) => setWaiting((e as CustomEvent<Record<Kind, number>>).detail);
     // The badge is a hint, so a failed check just leaves the last number up.
     const check = () => api<{ waiting: Record<Kind, number> }>('/api/admin/approvals?count=1').then((d) => setWaiting(d.waiting), () => {});
@@ -76,16 +82,24 @@ export function useWaiting(isAdmin: boolean): Record<Kind, number> {
       window.removeEventListener(WAITING_EVENT, heard);
       clearInterval(t);
     };
-  }, [isAdmin]);
+  }, [isLead]);
   return waiting;
 }
 
 /** Marketing runs the faculty emails, Industry runs sponsorships. Every page shows the chosen team's list. */
 export function TeamTabs() {
-  const { kind, setKind } = useKind();
+  const { kind, setKind, user } = useKind();
+  if (user.teams.length === 1) {
+    return (
+      <div className="px-2.5 leading-tight">
+        <div className="text-sm font-semibold">{TEAM[kind].name}</div>
+        <div className="text-xs text-white/70">{TEAM[kind].does}</div>
+      </div>
+    );
+  }
   return (
     <div role="group" aria-label="Team" className="flex rounded-lg bg-white/10 p-0.5">
-      {KINDS.map((k) => (
+      {user.teams.map((k) => (
         <button
           key={k}
           type="button"

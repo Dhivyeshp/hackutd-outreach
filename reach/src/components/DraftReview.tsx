@@ -67,7 +67,7 @@ export function DraftReview() {
 
   if (!page) return error ? <Notice tone="red">{error}</Notice> : <Loading what="drafts" />;
 
-  const done = page.needsApproval ? 'sent to an admin for approval.' : 'approved. They send during your next send window.';
+  const done = page.needsApproval ? 'sent to your team lead for approval.' : 'approved. They send during your next send window.';
   const queuedView = view === 'queued';
   const kindWord = KIND_LABEL[kind].toLowerCase();
   const canApproveAll = page.counts.reviewed >= page.counts.reviewFirst && page.counts.drafts > page.drafts.length;
@@ -112,7 +112,7 @@ export function DraftReview() {
                 variant="secondary"
                 disabled={busy}
                 onClick={() =>
-                  window.confirm(`Approve all ${page.counts.drafts} remaining ${kindWord} emails? ${page.needsApproval ? 'An admin approves them before they send' : 'They send during your send windows'}, and you can still pull them back before they go.`) &&
+                  window.confirm(`Approve all ${page.counts.drafts} remaining ${kindWord} emails? ${page.needsApproval ? 'Your team lead approves them before they send' : 'They send during your send windows'}, and you can still pull them back before they go.`) &&
                   decide({ all: true, decision: 'approve' }, done)
                 }
               >
@@ -126,7 +126,7 @@ export function DraftReview() {
       <p className="text-sm text-muted">
         {queuedView
           ? page.needsApproval
-            ? 'Marked emails wait for an admin. The rest are approved and will send on their own. Pull any back or skip them here.'
+            ? 'Marked emails wait for your team lead. The rest are approved and will send on their own. Pull any back or skip them here.'
             : 'These are approved and will send automatically. A send run may take some at any moment. Pull any back or skip them here.'
           : stillToReview > 0
             ? `Nothing is sent until you approve it. Look through and approve ${stillToReview} more ${kindWord} email${stillToReview === 1 ? '' : 's'} first, then you can approve the rest at once.`

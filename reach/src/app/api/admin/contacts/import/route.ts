@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { requireAdmin } from '@/lib/auth';
+import { requireUser } from '@/lib/auth';
+import { assertAnyLead, assertLead } from '@/lib/roles';
 import { importRows, parseCsv, type ImportedContact, type Mapping } from '@/lib/csv-import';
 import type { Kind } from '@/lib/kind';
 import { prisma } from '@/lib/db';
@@ -68,9 +69,11 @@ async function refreshExisting(known: ImportedContact[], kind: Kind, mapping: Ma
 }
 
 export const POST = handle(async (req: Request) => {
-  await requireAdmin();
+  const user = await requireUser();
+  assertAnyLead(user);
   if (Number(req.headers.get('content-length') ?? 0) > 5_000_000) throw new HttpError(413, 'CSV too large (max about 4 MB)');
   const { csv, mapping, kind, owners, updateExisting } = await parseBody(req, schema);
+  assertLead(user, kind);
   const { headers, rows } = parseCsv(csv);
   if (!headers.includes(mapping.email)) throw new HttpError(400, `Column "${mapping.email}" not found`);
 

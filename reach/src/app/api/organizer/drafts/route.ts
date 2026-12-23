@@ -62,7 +62,7 @@ export const GET = handle(async (req: Request) => {
   const page = rows.slice(0, PAGE_SIZE);
   return ok({
     view,
-    needsApproval: needsApproval(campaign, user),
+    needsApproval: needsApproval(campaign, user, kind),
     counts: { drafts, queued, reviewed, reviewFirst: REVIEW_FIRST },
     nextCursor: rows.length > PAGE_SIZE ? page[page.length - 1].id : null,
     drafts: page.map((c) => {
@@ -99,7 +99,7 @@ export const POST = handle(async (req: Request) => {
   const campaign = await getCampaign(kind);
   const verification = decision === 'approve' && all ? { stage: 'NEW' as const, verification: campaign.allowNonValid ? { not: 'INVALID' as const } : ('VALID' as const) } : {};
   const where = { kind, ...(all ? verification : { id: { in: ids } }), assignedToId: user.id, status: { in: rule.from } };
-  if (decision === 'approve' && needsApproval(campaign, user)) return ok({ updated: await askForApproval(user.id, kind, where) });
+  if (decision === 'approve' && needsApproval(campaign, user, kind)) return ok({ updated: await askForApproval(user.id, kind, where) });
   const res = await prisma.contact.updateMany({ where, data: { status: rule.to, ...(decision === 'approve' ? {} : { batchId: null }) } });
   return ok({ updated: res.count });
 });

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { requireAdmin } from '@/lib/auth';
+import { requireAdmin, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import type { Campaign } from '@prisma/client';
 import { abActive, type Variant } from '@/lib/ab';
@@ -8,6 +8,7 @@ import { getCampaign } from '@/lib/engine';
 import { handle, ok, parseBody } from '@/lib/http';
 import { parseKind, type Kind } from '@/lib/kind';
 import { PROJECT_QUOTA_PAUSE_UNITS } from '@/lib/limits';
+import { assertLead } from '@/lib/roles';
 import { getGlobalPause, quotaToday, resumeAll, setGlobalPause } from '@/lib/settings';
 import { allOrganizerStats } from '@/lib/stats';
 
@@ -40,20 +41,25 @@ async function abResults(kind: Kind, campaign: Campaign) {
 }
 
 export const GET = handle(async (req: Request) => {
-  await requireAdmin();
+  const user = await requireUser();
   const kind = parseKind(new URL(req.url).searchParams.get('kind'));
+  assertLead(user, kind);
+  const isAdmin = user.role === 'ADMIN';
   const users = await prisma.user.findMany({ where: { disabled: false }, orderBy: { createdAt: 'asc' } });
   const [stats, quota, global, alerts, unassigned, campaign] = await Promise.all([
     allOrganizerStats(users.map((u) => u.id), new Date(), kind),
     quotaToday(),
     getGlobalPause(),
-    prisma.alert.findMany({ where: { resolved: false }, orderBy: { createdAt: 'desc' }, take: 20 }),
+    // Alerts cover both teams, and only admins can act on them.
+    !isAdmin ? [] : prisma.alert.findMany({ where: { resolved: false }, orderBy: { createdAt: 'desc' }, take: 20 }),
     prisma.contact.count({ where: { assignedToId: null, status: 'PENDING', kind } }),
     getCampaign(kind),
   ]);
   const ab = await abResults(kind, campaign);
   return ok({
-    organizers: users.map((u) => ({
+    isAdmin,
+    // A lead sees the people working on their team, not everyone invited.
+    organizers: users.filter((u) => isAdmin || stats.get(u.id)!.assigned > 0).map((u) => ({
       id: u.id,
       name: u.name || u.email,
       email: u.email,

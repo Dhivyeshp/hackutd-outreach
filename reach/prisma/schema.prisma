@@ -70,6 +70,8 @@ model User {
   pausedByAdmin         Boolean   @default(false)
   disabled              Boolean   @default(false)
   pausedKinds           ContactKind[] @default([])
+  /// Teams this person leads (FACULTY = Marketing, SPONSOR = Industry). Admins lead both without being listed.
+  leads                 ContactKind[] @default([])
   senderTitle           String    @default("Organizer")
   createdAt             DateTime  @default(now())
 
