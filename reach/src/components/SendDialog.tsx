@@ -82,7 +82,7 @@ export function SendDialog({ ids, onClose, onSent }: { ids: string[]; onClose: (
   const active = plan?.senders.filter((s) => s.count > 0) ?? [];
 
   return (
-    <dialog ref={ref} onClose={onClose} aria-labelledby="send-title" className="m-auto w-[min(960px,calc(100vw-2rem))] rounded-md p-0 text-ink backdrop:bg-black/40">
+    <dialog ref={ref} onClose={onClose} aria-labelledby="send-title" className="m-auto w-[min(960px,calc(100vw-2rem))] rounded-xl p-0 text-ink backdrop:bg-black/40">
       <div className="flex max-h-[88vh] flex-col">
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
           <h2 id="send-title" className="font-semibold">
@@ -99,7 +99,7 @@ export function SendDialog({ ids, onClose, onSent }: { ids: string[]; onClose: (
             <div className="space-y-3 text-sm">
               <p>They go out one at a time, a few seconds apart, from each POC&apos;s inbox.</p>
               <p>
-                <Link href="/activity" className="font-medium text-brand underline underline-offset-2">Watch them send</Link>
+                <Link href="/activity" className="font-medium underline decoration-scarlet decoration-2 underline-offset-4">Watch them send</Link>
               </p>
             </div>
           ) : (
@@ -153,7 +153,7 @@ export function SendDialog({ ids, onClose, onSent }: { ids: string[]; onClose: (
                       <EmailPreview html={preview.html} text={preview.text} isHtmlTemplate={preview.isHtmlTemplate} height={380} />
                     </div>
                   ) : (
-                    <p className="text-sm text-muted">Nobody in this selection can be emailed..</p>
+                    <p className="text-sm text-muted">Nobody in this selection can be emailed.</p>
                   )}
                 </div>
               </div>

@@ -5,7 +5,7 @@ import { api } from '@/lib/client-api';
 import type { DeliveryState, JobHealth } from '@/lib/delivery';
 import { useKind } from './KindContext';
 import { PageTitle } from './Shell';
-import { Button, Notice, Section, Status, Tabs, ago, linkCls, plural, tdCls, thCls, type Tone } from './ui';
+import { Button, Notice, Person, Section, Status, Tabs, ago, linkCls, plural, tdCls, thCls, type Tone } from './ui';
 
 type View = 'all' | 'waiting' | 'sent' | 'replied' | 'problems';
 interface Job {
@@ -115,15 +115,15 @@ export function ActivityLog() {
         <Section title="Sends">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead><tr>{['Send', 'Started by', 'Emails', 'Still waiting', 'Replied', 'Problems', ''].map((h, i) => <th key={i} className={thCls}>{h}</th>)}</tr></thead>
+              <thead className="border-b border-line"><tr>{['Send', 'Started by', 'Emails', 'Still waiting', 'Replied', 'Problems', ''].map((h, i) => <th key={i} className={thCls}>{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-line">
                 {data.batches.map((b) => (
-                  <tr key={b.id} className={batch === b.id ? 'bg-emerald-50' : ''}>
+                  <tr key={b.id} className={batch === b.id ? 'bg-wash' : ''}>
                     <td className={tdCls}>
                       <button type="button" className={linkCls} onClick={() => setBatch(batch === b.id ? '' : b.id)}>{b.name}</button>
                       <span className="ml-2 text-muted">{ago(b.createdAt)}</span>
                     </td>
-                    <td className={tdCls}>{b.by}</td>
+                    <td className={tdCls}><Person name={b.by} /></td>
                     <td className={`${tdCls} tabular-nums`}>{b.total}</td>
                     <td className={`${tdCls} tabular-nums`}>{b.waiting}</td>
                     <td className={`${tdCls} tabular-nums`}>{b.replied}</td>
@@ -166,7 +166,7 @@ export function ActivityLog() {
                     <div className="font-medium">{r.org || r.name || r.email}</div>
                     <div className="text-muted">{r.email}</div>
                   </td>
-                  <td className={tdCls}>{r.sender}{r.variant && <span className="ml-1.5 text-muted">version {r.variant}</span>}</td>
+                  <td className={tdCls}><Person name={r.sender} />{r.variant && <span className="ml-1.5 text-muted">version {r.variant}</span>}</td>
                   <td className={`${tdCls} whitespace-nowrap`} title={r.sentAt ? new Date(r.sentAt).toLocaleString() : undefined}>{r.sentAt ? ago(r.sentAt) : ''}</td>
                   <td className={`${tdCls} max-w-md text-muted`}>
                     {r.detail ?? (r.state === 'waiting' ? 'goes out on the next run' : r.state === 'replied' && r.repliedAt ? `replied ${ago(r.repliedAt)}` : '')}

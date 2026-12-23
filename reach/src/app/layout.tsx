@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import { Public_Sans } from 'next/font/google';
+import { DM_Sans } from 'next/font/google';
 import './globals.css';
 
-const publicSans = Public_Sans({ variable: '--font-public-sans', subsets: ['latin'] });
+const dmSans = DM_Sans({ variable: '--font-dm-sans', subsets: ['latin'] });
 
 export const metadata: Metadata = {
   title: { default: 'SPARK', template: '%s · SPARK' },
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="en" className={`${publicSans.variable} h-full antialiased`}>
+    <html lang="en" className={`${dmSans.variable} h-full antialiased`}>
       <body className="min-h-full">
         {children}
       </body>

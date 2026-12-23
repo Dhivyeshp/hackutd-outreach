@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { MIN_PER_VERSION, type AbReport, type VersionStats } from '@/lib/ab-stats';
-import { Section, linkCls, plural, tdCls, thCls } from './ui';
+import { Person, Section, linkCls, plural, tdCls, thCls } from './ui';
 
 export interface AbData extends AbReport {
   running: boolean;
@@ -103,13 +103,13 @@ export function AbResults({ ab }: { ab: AbData | null }) {
     >
       <div className="space-y-6">
         <div className="max-w-3xl">
-          <p className="text-lg font-semibold">{v.head}</p>
+          <p className="font-display text-3xl font-medium tracking-[-0.04em]">{v.head}</p>
           <p className="mt-1 text-sm">{v.detail}</p>
           {ab.stillWaiting > 0 && <p className="mt-1 text-sm text-muted">{plural(ab.stillWaiting, 'email')} went out in the last 3 days and may still get a reply, so expect these numbers to move.</p>}
         </div>
         {A.delivered + B.delivered > 0 && <RangeChart A={A} B={B} />}
         <div className="overflow-x-auto">
-          <table className="w-full max-w-4xl text-sm">
+          <table className="w-full text-sm">
             <thead className="border-b border-line">
               <tr>
                 <th className={thCls} />
@@ -143,7 +143,7 @@ export function AbResults({ ab }: { ab: AbData | null }) {
               <tbody className="divide-y divide-line">
                 {ab.bySender.map((s) => (
                   <tr key={s.sender}>
-                    <td className={tdCls}>{s.sender}</td>
+                    <td className={tdCls}><Person name={s.sender} /></td>
                     <td className={`${tdCls} tabular-nums`}>{s.A.replied} of {s.A.delivered}</td>
                     <td className={`${tdCls} tabular-nums`}>{s.B.replied} of {s.B.delivered}</td>
                   </tr>

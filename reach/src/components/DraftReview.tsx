@@ -132,11 +132,11 @@ export function DraftReview() {
         <div className="space-y-2">
           <p className="text-sm text-muted">{queuedView ? 'Nothing is waiting in the queue.' : 'No drafts to review.'}</p>
           {!queuedView && page.counts.queued > 0 && (
-            <button onClick={() => setView('queued')} className="text-sm font-medium text-brand underline underline-offset-2">
+            <button onClick={() => setView('queued')} className="text-sm font-medium underline decoration-scarlet decoration-2 underline-offset-4">
               {page.counts.queued} already approved, see them
             </button>
           )}
-          <Link href="/" className="block text-sm font-medium text-brand underline underline-offset-2">
+          <Link href="/" className="block text-sm font-medium underline decoration-scarlet decoration-2 underline-offset-4">
             Back to outreach
           </Link>
         </div>

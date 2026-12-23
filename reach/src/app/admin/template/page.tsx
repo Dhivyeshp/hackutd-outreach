@@ -97,11 +97,11 @@ export default function TemplatePage() {
   return (
     <>
     <PageTitle actions={<Button onClick={save}>{saved ? 'Saved' : 'Save template'}</Button>}>{KIND_ADJ[kind]} template</PageTitle>
-    <div className="grid gap-8 lg:grid-cols-2">
+    <div className="grid gap-10 lg:grid-cols-2">
       <div className="space-y-5">
         {error && <Notice tone="red">{error}</Notice>}
 
-        <div className="space-y-2 rounded border border-line p-3.5 text-sm">
+        <div className="space-y-2 rounded-lg bg-wash p-4 text-sm">
           <label className="flex items-center gap-2 font-medium">
             <input type="checkbox" checked={c.abEnabled} onChange={(e) => set('abEnabled', e.target.checked)} /> A/B test two versions
           </label>
@@ -147,43 +147,48 @@ export default function TemplatePage() {
           <textarea className={`${areaCls} h-64`} value={body} onChange={(e) => set(f.body, e.target.value as never)} />
           <span className="mt-1 block text-xs text-muted">{placeholders}</span>
         </label>
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium">HTML template (optional){c.abEnabled ? ` (version ${version})` : ''}</span>
+        <div className="space-y-2 text-sm">
+          <label className="flex items-center gap-2 font-medium">
+            <input type="checkbox" checked={c.footer} onChange={(e) => set('footer', e.target.checked)} /> Add an opt-out line and mailing address at the end
+          </label>
+          {c.footer && (
+            <label className="block pl-6">
+              <span className="mb-1 block text-muted">Mailing address (plain-text emails only)</span>
+              <input className={inputCls} value={c.mailingAddress} onChange={(e) => set('mailingAddress', e.target.value)} />
+            </label>
+          )}
+        </div>
+        <details key={version} open={!!html} className="text-sm">
+          <summary className="cursor-pointer font-medium">Use an HTML design instead{c.abEnabled ? ` (version ${version})` : ''}</summary>
           <textarea
-            className={`${areaCls} h-40 font-mono text-xs`}
+            className={`${areaCls} mt-2 h-40 font-mono text-xs`}
+            aria-label="HTML template"
             value={html}
-            placeholder="Paste a full HTML email here. When set, it replaces the plain-text body above. Leave empty for a plain-text email."
+            placeholder="Paste a full HTML email here. It replaces the body above. Leave empty for a plain-text email."
             onChange={(e) => set(f.html, (e.target.value.trim() ? e.target.value : null) as never)}
           />
-          <span className="mt-1 block text-xs text-muted">The STOP opt-out line is added unless you turn it off below.</span>
-        </label>
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium">Mailing address (used in the STOP footer of plain-text emails)</span>
-          <input className={inputCls} value={c.mailingAddress} onChange={(e) => set('mailingAddress', e.target.value)} />
-        </label>
-        <div className="grid grid-cols-2 gap-3 text-sm">
-          <label>
-            <span className="mb-1 block font-medium">Most contacts one person is given when sharing out</span>
-            <input className={inputCls} type="number" min={1} max={5000} value={c.maxPerOrganizer} onChange={(e) => set('maxPerOrganizer', Number(e.target.value))} />
-          </label>
-          <div className="space-y-2 pt-6">
+        </details>
+        <Section title="Sending rules" className="border-t border-line pt-5">
+          <div className="space-y-3 text-sm">
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={c.active} onChange={(e) => set('active', e.target.checked)} /> Campaign active
             </label>
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={c.footer} onChange={(e) => set('footer', e.target.checked)} /> Add STOP line + address
+              <input type="checkbox" checked={c.allowNonValid} onChange={(e) => set('allowNonValid', e.target.checked)} /> Also send to risky or unknown addresses
             </label>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={c.allowNonValid} onChange={(e) => set('allowNonValid', e.target.checked)} /> Also send to risky/unknown
+            <label className="flex flex-wrap items-center gap-2">
+              Give each person at most
+              <input className={`${inputCls} !w-24`} type="number" min={1} max={5000} value={c.maxPerOrganizer} onChange={(e) => set('maxPerOrganizer', Number(e.target.value))} />
+              contacts when sharing out
             </label>
           </div>
-        </div>
+        </Section>
         {warnings.map((w) => (
           <Notice key={w.code}>{w.message}</Notice>
         ))}
       </div>
 
-      <Section title={`Preview${c.abEnabled ? `, version ${version}` : ''}`}>
+      <Section className="lg:sticky lg:top-10 lg:self-start" title={`Preview${c.abEnabled ? `, version ${version}` : ''}`}>
         {preview && (
           <div className="space-y-3">
             <div className="text-sm">
