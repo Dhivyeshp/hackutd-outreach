@@ -148,7 +148,7 @@ export default function ImportPage() {
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button variant={unreadable ? undefined : 'secondary'} disabled={busy} onClick={organize}>{reading ? 'Reading your sheet…' : 'Sort it out with AI'}</Button>
             <p className="max-w-xl text-sm text-muted" role="status">
-              {reading ? 'This can take up to a minute.' : unreadable ? "This sheet isn't a plain table SPARK can read. AI can find the contacts in it." : 'Use this if the columns or contacts below look wrong.'} Email addresses are hidden from the AI.
+              {reading ? 'This can take up to a minute.' : unreadable ? "This sheet isn't a plain table SPARK can read. AI can find the contacts in it." : 'Use this if the columns or contacts below look wrong.'} Email addresses and phone numbers are hidden from the AI.
             </p>
           </div>
         )}
