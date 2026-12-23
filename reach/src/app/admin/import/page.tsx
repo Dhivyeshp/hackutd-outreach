@@ -150,7 +150,7 @@ export default function ImportPage() {
                           <option value="">Not on SPARK yet</option>
                           {people.map((x) => <option key={x.id} value={x.id}>{x.name || x.email}</option>)}
                         </select>
-                        {p && !p.gmailConnected && <span className="text-flame">Needs to connect Gmail</span>}
+                        {p && !p.gmailConnected && <span className="font-medium text-red-700">Needs to connect Gmail</span>}
                       </span>
                     </td>
                   </tr>

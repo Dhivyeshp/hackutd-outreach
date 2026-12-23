@@ -1,12 +1,12 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
-/** A titled block of the page, separated by a rule. No boxes inside boxes. */
+/** A titled block of the page. No boxes inside boxes. */
 export function Section({ title, aside, children, className = '' }: { title?: string; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={className}>
       {title && (
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line pb-2">
-          <h2 className="font-semibold">{title}</h2>
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 className="text-xl font-bold">{title}</h2>
           {aside && <div className="text-sm text-muted">{aside}</div>}
         </div>
       )}
@@ -17,7 +17,7 @@ export function Section({ title, aside, children, className = '' }: { title?: st
 
 type Variant = 'primary' | 'secondary' | 'danger';
 const variants: Record<Variant, string> = {
-  primary: 'bg-brand text-white hover:bg-brand-dark',
+  primary: 'bg-ink text-white hover:bg-[#3a3a3a]',
   secondary: 'border border-line bg-white text-ink hover:bg-wash',
   danger: 'border border-line bg-white text-red-700 hover:border-red-300 hover:bg-red-50',
 };
@@ -27,7 +27,7 @@ export function Button({ variant = 'primary', className = '', ...props }: Button
     <button
       type="button"
       {...props}
-      className={`inline-flex h-9 items-center justify-center whitespace-nowrap rounded px-3.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-45 ${variants[variant]} ${className}`}
+      className={`inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-3.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-45 ${variants[variant]} ${className}`}
     />
   );
 }
@@ -35,11 +35,11 @@ export function Button({ variant = 'primary', className = '', ...props }: Button
 /** A row of plain numbers. */
 export function Figures({ items }: { items: { label: string; value: ReactNode; hint?: string }[] }) {
   return (
-    <dl className="flex flex-wrap gap-x-10 gap-y-4">
+    <dl className="flex flex-wrap gap-x-12 gap-y-5">
       {items.map((i) => (
         <div key={i.label}>
           <dt className="text-sm text-muted">{i.label}</dt>
-          <dd className="text-2xl font-semibold tabular-nums">{typeof i.value === 'number' ? i.value.toLocaleString() : i.value}</dd>
+          <dd className="mt-0.5 font-display text-4xl font-medium tracking-[-0.04em]">{typeof i.value === 'number' ? i.value.toLocaleString() : i.value}</dd>
           {i.hint && <dd className="text-xs text-muted">{i.hint}</dd>}
         </div>
       ))}
@@ -47,27 +47,51 @@ export function Figures({ items }: { items: { label: string; value: ReactNode; h
   );
 }
 
-const dots = { green: 'bg-emerald-600', amber: 'bg-amber-500', red: 'bg-red-600', slate: 'bg-zinc-400', blue: 'bg-sky-600' };
-export type Tone = keyof typeof dots;
+const tags = {
+  green: 'bg-[#dbeddb] text-[#1c3829]',
+  amber: 'bg-[#fdecc8] text-[#402c1b]',
+  red: 'bg-[#ffe2dd] text-[#5d1715]',
+  slate: 'bg-[#e9e8e4] text-[#45433e]',
+  blue: 'bg-[#d3e5ef] text-[#183347]',
+};
+export type Tone = keyof typeof tags;
+export const tagCls = (tone: Tone) => `rounded px-1.5 py-0.5 text-[13px] ${tags[tone]}`;
 
-/** Status as a dot and a word. */
+/** Status as a soft coloured tag. */
 export function Status({ tone = 'slate', children }: { tone?: Tone; children: ReactNode }) {
+  return <span className={`inline-block whitespace-nowrap ${tagCls(tone)}`}>{children}</span>;
+}
+
+const FACES = ['bg-[#cfe3d6] text-[#1c3829]', 'bg-[#fadec9] text-[#49290e]', 'bg-[#d3e5ef] text-[#183347]', 'bg-[#e8deee] text-[#412454]', 'bg-[#f5e0e9] text-[#4c2337]'];
+
+/** Initials in a circle. The colour is picked from the name, so a person looks the same everywhere. */
+export function Avatar({ name, small = false }: { name: string; small?: boolean }) {
+  const hash = [...name].reduce((a, c) => a + c.charCodeAt(0), 0);
+  const initials = name.split(/[\s.@]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm">
-      <span aria-hidden className={`size-2 shrink-0 rounded-full ${dots[tone]}`} />
-      {children}
+    <span aria-hidden className={`grid shrink-0 place-items-center rounded-full font-semibold ${small ? 'size-5 text-[9px]' : 'size-7 text-[11px]'} ${FACES[hash % FACES.length]}`}>
+      {initials}
+    </span>
+  );
+}
+
+export function Person({ name }: { name: string }) {
+  return (
+    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+      <Avatar name={name} small />
+      {name}
     </span>
   );
 }
 
 export function Notice({ tone = 'amber', children }: { tone?: 'amber' | 'red' | 'green'; children: ReactNode }) {
   const cls = {
-    amber: 'border-amber-300 bg-amber-50 text-amber-950',
-    red: 'border-red-300 bg-red-50 text-red-900',
-    green: 'border-emerald-300 bg-emerald-50 text-emerald-950',
+    amber: 'bg-[#fbf3db]',
+    red: 'bg-[#fdebec] text-[#5d1715]',
+    green: 'bg-[#edf3ec]',
   }[tone];
   return (
-    <div role={tone === 'red' ? 'alert' : 'status'} className={`rounded border px-3.5 py-2.5 text-sm ${cls}`}>
+    <div role={tone === 'red' ? 'alert' : 'status'} className={`rounded-md px-4 py-3 text-sm ${cls}`}>
       {children}
     </div>
   );
@@ -84,7 +108,7 @@ export function Tabs<T extends string>({ value, onChange, items, label }: { valu
           role="tab"
           aria-selected={value === i.value}
           onClick={() => onChange(i.value)}
-          className={`-mb-px whitespace-nowrap border-b-2 pb-2 text-sm ${value === i.value ? 'border-brand font-semibold text-ink' : 'border-transparent text-muted hover:text-ink'}`}
+          className={`-mb-px whitespace-nowrap border-b-2 pb-2 text-sm ${value === i.value ? 'border-scarlet font-semibold text-ink' : 'border-transparent text-muted hover:text-ink'}`}
         >
           {i.label}
           {i.count !== undefined && <span className="ml-1.5 tabular-nums text-muted">{i.count.toLocaleString()}</span>}
@@ -94,11 +118,11 @@ export function Tabs<T extends string>({ value, onChange, items, label }: { valu
   );
 }
 
-export const inputCls = 'h-9 w-full rounded border border-line bg-white px-2.5 text-sm text-ink placeholder:text-zinc-400 focus:border-brand';
-export const areaCls = 'w-full rounded border border-line bg-white p-2.5 text-sm text-ink placeholder:text-zinc-400 focus:border-brand';
+export const inputCls = 'h-9 w-full rounded-md border border-line bg-white px-2.5 text-sm text-ink placeholder:text-zinc-400 focus:border-scarlet';
+export const areaCls = 'w-full rounded-md border border-line bg-white p-2.5 text-sm text-ink placeholder:text-zinc-400 focus:border-scarlet';
 export const thCls = 'whitespace-nowrap py-2 pr-5 text-left text-xs font-medium text-muted';
-export const tdCls = 'py-2 pr-5 align-top';
-export const linkCls = 'font-medium text-brand underline underline-offset-2 hover:text-brand-dark';
+export const tdCls = 'py-2.5 pr-5 align-top';
+export const linkCls = 'font-medium underline decoration-scarlet decoration-2 underline-offset-4 hover:bg-blush';
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 /** "3 min ago", "2 days ago". */

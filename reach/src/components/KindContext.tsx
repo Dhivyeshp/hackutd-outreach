@@ -59,14 +59,14 @@ export function KindBoundary({ keep, children }: { keep: boolean; children: Reac
 export function KindSwitch() {
   const { kind, setKind } = useKind();
   return (
-    <div role="group" aria-label="Which list" className="inline-flex rounded border border-white/30 p-0.5">
+    <div role="group" aria-label="Which list" className="flex rounded-lg bg-white/10 p-0.5">
       {KINDS.map((k) => (
         <button
           key={k}
           type="button"
           aria-pressed={kind === k}
           onClick={() => setKind(k)}
-          className={`rounded-sm px-2.5 py-1 text-sm ${kind === k ? 'bg-white font-semibold text-brand' : 'text-white/85 hover:text-white'}`}
+          className={`flex-1 rounded-md px-3 py-1 text-sm ${kind === k ? 'bg-white font-semibold text-ink' : 'text-white/70 hover:text-white'}`}
         >
           {KIND_LABEL[k]}
         </button>

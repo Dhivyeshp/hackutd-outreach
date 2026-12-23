@@ -1,19 +1,23 @@
 @import 'tailwindcss';
 
+/* HackUTD Brand Guidelines, March 2026. Soft black, soft white and scarlet lead; purple, orange and amber support. */
 @theme {
-  --font-sans: var(--font-public-sans), system-ui, sans-serif;
+  --font-sans: var(--font-dm-sans), system-ui, sans-serif;
+  /* Satoshi isn't on Google Fonts. The guide names DM Sans as the stand-in, so Satoshi shows only where it's installed. */
+  --font-display: 'Satoshi', var(--font-dm-sans), system-ui, sans-serif;
 
-  --color-ink: #1b1f1d;
-  --color-muted: #5c6560;
-  --color-line: #d9dedb;
-  --color-wash: #f3f5f4;
-  --color-brand: #154734; /* UT Dallas green */
-  --color-brand-dark: #0d3325;
-  --color-flame: #b84a00; /* UT Dallas orange, darkened to read as text */
+  --color-ink: #1a1a1a;
+  --color-muted: #666;
+  --color-line: #e4e4e4;
+  --color-wash: #f2f2f2;
+  --color-scarlet: #ff005e;
+  --color-blush: #fff0f5;
 
   /* Chart marks: version A and version B. */
-  --color-va: #1a7a55;
-  --color-vb: #d9620a;
+  --color-va: #6c17fe;
+  --color-vb: #ff005e;
+
+  --background-image-brand: linear-gradient(90deg, #ffa21f 0%, #ffa21f 8%, #ff7a1b 32%, #ff005e 46%, #ff005e 86%, #6c17fe 100%);
 }
 
 html {
@@ -24,28 +28,54 @@ body {
   background: #fff;
   color: var(--color-ink);
   font-family: var(--font-sans);
+  font-weight: 500;
+}
+
+h1,
+h2 {
+  font-family: var(--font-display);
+  letter-spacing: -0.04em;
+}
+
+input[type='checkbox'] {
+  accent-color: var(--color-scarlet);
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-brand);
+  outline: 2px solid var(--color-scarlet);
   outline-offset: 1px;
 }
 
-/* The contact sheet: cells look like a spreadsheet and become inputs in place. */
+/* The contact table: plain cells that become inputs in place. */
 .sheet th,
 .sheet td {
-  border-right: 1px solid var(--color-line);
   border-bottom: 1px solid var(--color-line);
+}
+.sheet th {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: #fff;
 }
 .sheet .cell {
   width: 100%;
-  height: 32px;
+  height: 36px;
   padding: 0 8px;
   background: transparent;
   text-overflow: ellipsis;
+  border-radius: 4px;
+}
+.sheet .cell:hover {
+  background: var(--color-wash);
 }
 .sheet .cell:focus {
   background: #fff;
-  outline: 2px solid var(--color-brand);
+  outline: 2px solid var(--color-scarlet);
   outline-offset: -2px;
+}
+/* A dropdown that reads as plain text or a tag until you use it. */
+.sheet select {
+  appearance: none;
+  field-sizing: content;
+  cursor: pointer;
 }

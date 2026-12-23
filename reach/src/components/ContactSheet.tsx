@@ -8,7 +8,7 @@ import { STAGE_LABEL, STAGES, type Stage } from '@/lib/stage';
 import { useKind } from './KindContext';
 import { SendDialog } from './SendDialog';
 import { PageTitle } from './Shell';
-import { Button, Notice, Status, inputCls, linkCls, plural, type Tone } from './ui';
+import { Avatar, Button, Notice, Status, Tabs, inputCls, linkCls, plural, tagCls, type Tone } from './ui';
 
 interface Row {
   id: string;
@@ -38,13 +38,13 @@ interface Data {
 type Edit = Partial<Pick<Row, 'stage' | 'name' | 'notes' | 'lastFollowUp' | 'nextFollowUp' | 'assignedToId'>>;
 
 /** Same idea as the coloured dropdowns in the Google Sheet. */
-const STAGE_FILL: Record<Stage, string> = {
-  NEW: '',
-  REACHED_OUT: 'bg-sky-100',
-  INTERESTED: 'bg-amber-100',
-  CONFIRMED: 'bg-emerald-200',
-  GHOSTED: 'bg-zinc-200',
-  REJECTED: 'bg-red-100',
+const STAGE_TAG: Record<Stage, string> = {
+  NEW: 'rounded px-1.5 py-0.5 text-[13px] text-muted',
+  REACHED_OUT: tagCls('blue'),
+  INTERESTED: tagCls('amber'),
+  CONFIRMED: tagCls('green'),
+  GHOSTED: tagCls('slate'),
+  REJECTED: tagCls('red'),
 };
 const EMAIL_STATE: Record<string, { label: string; tone: Tone }> = {
   QUEUED: { label: 'Waiting to send', tone: 'amber' },
@@ -154,7 +154,7 @@ export function ContactSheet() {
       <PageTitle
         actions={
           isAdmin && (
-            <Link href="/admin/import" className="inline-flex h-9 items-center rounded border border-line px-3.5 text-sm font-medium hover:bg-wash">
+            <Link href="/admin/import" className="inline-flex h-9 items-center rounded-md border border-line px-3.5 text-sm font-medium hover:bg-wash">
               Import from Google Sheets
             </Link>
           )
@@ -163,16 +163,14 @@ export function ContactSheet() {
         {KIND_ADJ[kind]} contacts
       </PageTitle>
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <Tabs
+        label="Status"
+        value={stage}
+        onChange={(v) => { setStage(v); setPage(0); }}
+        items={[{ value: '' as const, label: 'All', count: grandTotal }, ...STAGES.map((v) => ({ value: v, label: STAGE_LABEL[v], count: data.stages[v] ?? 0 }))]}
+      />
+      <div className="my-3 flex flex-wrap items-center gap-2">
         <input className={`${inputCls} max-w-64`} type="search" placeholder={sponsor ? 'Search company, email, notes' : 'Search name, university, notes'} aria-label="Search contacts" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select className={`${inputCls} !w-auto`} aria-label="Status" value={stage} onChange={(e) => { setStage(e.target.value as Stage | ''); setPage(0); }}>
-          <option value="">Any status ({grandTotal.toLocaleString()})</option>
-          {STAGES.map((s) => (
-            <option key={s} value={s}>
-              {STAGE_LABEL[s]} ({(data.stages[s] ?? 0).toLocaleString()})
-            </option>
-          ))}
-        </select>
         {isAdmin && (
           <select className={`${inputCls} !w-auto`} aria-label="POC" value={owner} onChange={(e) => { setOwner(e.target.value); setPage(0); }}>
             <option value="">Any POC</option>
@@ -193,45 +191,27 @@ export function ContactSheet() {
 
       {msg && <div className="mb-3"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
 
-      {picked.size > 0 && (
-        <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center gap-3 rounded bg-ink px-3.5 py-2 text-sm text-white">
-          <span className="font-semibold tabular-nums">{picked.size} selected</span>
-          <Button className="!bg-white !text-ink hover:!bg-wash" onClick={() => setSending(true)}>
-            Email {picked.size === 1 ? 'this contact' : `these ${picked.size}`}
-          </Button>
-          {isAdmin && (
-            <select className="h-9 rounded border border-white/30 bg-ink px-2" aria-label="Give selected to" value="" onChange={(e) => save([...picked], { assignedToId: e.target.value === 'none' ? null : e.target.value })}>
-              <option value="" disabled>Change POC to…</option>
-              {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              <option value="none">No POC</option>
-            </select>
-          )}
-          <button type="button" className="ml-auto underline underline-offset-2" onClick={() => setPicked(new Set())}>
-            Clear
-          </button>
-        </div>
-      )}
-
-      <div className="overflow-x-auto border-l border-t border-line">
-        <table className="sheet w-full min-w-[1180px] table-fixed border-separate border-spacing-0 text-sm">
+      <div className="overflow-auto border-t border-line md:max-h-[calc(100dvh-19rem)] md:min-h-80">
+        <table className="sheet w-full min-w-[1240px] table-fixed border-separate border-spacing-0 text-sm">
           <colgroup>
-            <col className="w-9" /><col className="w-44" /><col className="w-36" /><col className="w-60" /><col className="w-40" /><col className="w-36" /><col className="w-36" /><col className="w-28" /><col className="w-28" /><col />
+            <col className="w-9" /><col className="w-40" /><col className="w-32" /><col className="w-56" /><col className="w-40" /><col className="w-36" /><col className="w-36" /><col className="w-28" /><col className="w-28" /><col />
           </colgroup>
-          <thead className="bg-wash text-left text-xs">
-            <tr className="h-8">
+          <thead className="text-left text-xs text-muted">
+            <tr className="h-9">
               <th className="text-center">
                 <input type="checkbox" aria-label="Select this page" checked={allOnPage} onChange={(e) => toggle(rows.map((r) => r.id), e.target.checked)} />
               </th>
               {[sponsor ? 'Company' : 'University', 'Contact', 'Email', 'POC', 'Status', 'Email sent?', 'Last follow-up', 'Next follow-up', 'Notes'].map((h) => (
-                <th key={h} className="px-2 font-semibold">{h}</th>
+                <th key={h} className="px-2 font-medium">{h}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => {
               const mail = EMAIL_STATE[r.status];
+              const poc = people.find((p) => p.id === r.assignedToId)?.name ?? r.pocName;
               return (
-                <tr key={r.id} className={picked.has(r.id) ? 'bg-emerald-50' : 'hover:bg-wash/60'}>
+                <tr key={r.id} className={picked.has(r.id) ? 'bg-blush' : 'hover:bg-wash'}>
                   <td className="text-center">
                     <input type="checkbox" aria-label={`Select ${r.email}`} checked={picked.has(r.id)} onChange={(e) => toggle([r.id], e.target.checked)} />
                   </td>
@@ -239,17 +219,20 @@ export function ContactSheet() {
                   <td>{cell(r, 'name', 'Contact name')}</td>
                   <td className="truncate px-2" title={r.email}>{r.email}</td>
                   <td>
-                    {isAdmin && EDITABLE.has(r.status) ? (
-                      <select className="cell" aria-label={`POC for ${r.email}`} value={r.assignedToId ?? ''} onChange={(e) => save([r.id], { assignedToId: e.target.value || null })}>
-                        <option value="">{r.pocName ? `${r.pocName} (not on SPARK)` : 'No POC'}</option>
-                        {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                      </select>
-                    ) : (
-                      <span className="block truncate px-2">{people.find((p) => p.id === r.assignedToId)?.name ?? (r.pocName || 'No POC')}</span>
-                    )}
+                    <span className="flex items-center pl-2">
+                      {poc ? <Avatar name={poc} small /> : <span aria-hidden className="size-5 shrink-0 rounded-full border border-dashed border-zinc-400" />}
+                      {isAdmin && EDITABLE.has(r.status) ? (
+                        <select className="cell" aria-label={`POC for ${r.email}`} value={r.assignedToId ?? ''} onChange={(e) => save([r.id], { assignedToId: e.target.value || null })}>
+                          <option value="">{r.pocName ? `${r.pocName} (not on SPARK)` : 'No POC'}</option>
+                          {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        </select>
+                      ) : (
+                        <span className="block truncate px-2">{poc || 'No POC'}</span>
+                      )}
+                    </span>
                   </td>
-                  <td className={STAGE_FILL[r.stage]}>
-                    <select className="cell" aria-label={`Status for ${r.email}`} value={r.stage} onChange={(e) => save([r.id], { stage: e.target.value as Stage })}>
+                  <td className="px-2">
+                    <select className={STAGE_TAG[r.stage]} aria-label={`Status for ${r.email}`} value={r.stage} onChange={(e) => save([r.id], { stage: e.target.value as Stage })}>
                       {STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
                     </select>
                   </td>
@@ -263,7 +246,7 @@ export function ContactSheet() {
           </tbody>
         </table>
         {!rows.length && (
-          <p className="border-b border-r border-line p-6 text-sm text-muted">
+          <p className="py-10 text-center text-sm text-muted">
             {grandTotal || q || owner ? 'No contacts match these filters.' : isAdmin ? <>No {KIND_LABEL[kind].toLowerCase()} yet. <Link className={linkCls} href="/admin/import">Paste your Google Sheet</Link> to get started.</> : 'No contacts assigned to you yet. An admin can assign some.'}
           </p>
         )}
@@ -279,6 +262,25 @@ export function ContactSheet() {
           </span>
         )}
       </div>
+
+      {picked.size > 0 && (
+        <div className="sticky bottom-4 z-20 mx-auto mt-3 flex w-fit max-w-full flex-wrap items-center gap-3 rounded-lg bg-ink px-4 py-2.5 shadow-lg text-sm text-white">
+          <span className="font-semibold tabular-nums">{picked.size} selected</span>
+          <Button className="!bg-white !text-ink hover:!bg-wash" onClick={() => setSending(true)}>
+            Email {picked.size === 1 ? 'this contact' : `these ${picked.size}`}
+          </Button>
+          {isAdmin && (
+            <select className="h-9 rounded-md border border-white/30 bg-ink px-2" aria-label="Give selected to" value="" onChange={(e) => save([...picked], { assignedToId: e.target.value === 'none' ? null : e.target.value })}>
+              <option value="" disabled>Change POC to…</option>
+              {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              <option value="none">No POC</option>
+            </select>
+          )}
+          <button type="button" className="underline underline-offset-2" onClick={() => setPicked(new Set())}>
+            Clear
+          </button>
+        </div>
+      )}
 
       {sending && (
         <SendDialog

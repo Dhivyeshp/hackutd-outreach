@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/client-api';
 import { KIND_ADJ, type Kind } from '@/lib/kind';
 import { STAGE_LABEL, type Stage } from '@/lib/stage';
@@ -9,7 +9,7 @@ import { EmailPreview } from './EmailPreview';
 import { useKind } from './KindContext';
 import { PageTitle } from './Shell';
 import { ConnectGmailButton } from './SignInButton';
-import { Button, Figures, Notice, Section, Status, ago, linkCls, plural } from './ui';
+import { Button, Notice, Section, Status, ago, linkCls, plural } from './ui';
 
 interface Data {
   user: { name: string; email: string; role: string; gmailConnected: boolean; paused: boolean; pausedReason: string | null; pausedKinds: Kind[] };
@@ -71,8 +71,18 @@ export function OrganizerPanel() {
   const ownPause = user.paused && user.pausedReason === 'manual';
   const state = user.paused ? `Paused${user.pausedReason ? `: ${user.pausedReason}` : ''}` : kindPaused ? 'Paused by you' : stats.queued ? `Sending, ${stats.queued} to go` : 'Nothing queued';
 
+  const delivered = stats.sent - stats.bounced;
+  const facts: [string, ReactNode][] = [
+    ['Sending', <Status key="s" tone={user.paused || kindPaused ? 'amber' : stats.queued ? 'green' : 'slate'}>{state}</Status>],
+    ['Ready to email', plural(data.ready, 'contact')],
+    ['Sent', <>{stats.sent.toLocaleString()} <span className="text-muted">({stats.sentLast24h} in the last 24 hours)</span></>],
+    ['Replied', <>{stats.replied.toLocaleString()} {delivered > 0 && <span className="text-muted">({((stats.replied / delivered) * 100).toFixed(1)}% of delivered)</span>}</>],
+    ["Didn't arrive", <>{stats.bounced} bounced, {stats.errors} failed <Link className={`${linkCls} ml-2`} href="/activity">See every email</Link></>],
+    ['Left today', plural(limits.remaining, 'email')],
+  ];
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-10">
       <div>
         <PageTitle
           actions={
@@ -83,7 +93,7 @@ export function OrganizerPanel() {
                 ) : (
                   <Button variant="secondary" disabled={busy || user.paused} onClick={() => act('pause')}>Pause my {list} emails</Button>
                 )}
-                <Link href="/contacts" className="inline-flex h-9 items-center rounded bg-brand px-3.5 text-sm font-medium text-white hover:bg-brand-dark">Choose who to email</Link>
+                <Link href="/contacts" className="inline-flex h-9 items-center rounded-md bg-ink px-3.5 text-sm font-medium text-white hover:bg-[#3a3a3a]">Choose who to email</Link>
               </>
             )
           }
@@ -104,30 +114,22 @@ export function OrganizerPanel() {
         </div>
       </div>
 
-      <div>
-        <Figures
-          items={[
-            { label: 'Ready to email', value: data.ready },
-            { label: 'Sent', value: stats.sent, hint: `${stats.sentLast24h} in the last 24 hours` },
-            { label: 'Replied', value: stats.replied, hint: stats.sent - stats.bounced > 0 ? `${((stats.replied / (stats.sent - stats.bounced)) * 100).toFixed(1)}% of delivered` : undefined },
-            { label: 'Bounced', value: stats.bounced },
-            { label: 'Failed', value: stats.errors },
-            { label: 'Can still send today', value: limits.remaining },
-          ]}
-        />
-        <p className="mt-4 flex flex-wrap items-center gap-x-4 text-sm">
-          <Status tone={user.paused || kindPaused ? 'amber' : stats.queued ? 'green' : 'slate'}>{state}</Status>
-          <Link className={linkCls} href="/activity">See every email and whether it arrived</Link>
-        </p>
-      </div>
+      <dl className="grid grid-cols-[9.5rem_minmax(0,1fr)] items-baseline gap-y-2.5 text-sm">
+        {facts.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-muted">{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
 
       {toSort.length > 0 && (
         <Section title={`${plural(toSort.length, 'reply', 'replies')} to sort`} aside="Say how each one went. The A/B results use it.">
-          <ul className="divide-y divide-line text-sm">
+          <ul className="divide-y divide-line border-y border-line text-sm">
             {toSort.map((c) => {
               const who = c.company || c.name || c.email;
               return (
-                <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2">
+                <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
                   <span className="font-medium">{who}</span>
                   <span className="text-muted">{c.email}{c.repliedAt && `, replied ${ago(c.repliedAt)}`}</span>
                   {c.gmailThreadId && <a className={linkCls} target="_blank" rel="noreferrer" href={`https://mail.google.com/mail/u/?authuser=${encodeURIComponent(user.email)}#all/${c.gmailThreadId}`}>Read it</a>}
@@ -143,10 +145,10 @@ export function OrganizerPanel() {
 
       <Section title="Next email" aside={<Link href="/review" className={linkCls}>Review drafts one by one</Link>}>
         {preview ? (
-          <div className="max-w-3xl space-y-3">
+          <div className="space-y-3">
             <div className="text-sm">
-              <div className="text-muted">To {preview.to}</div>
               <div className="font-semibold">{preview.subject}</div>
+              <div className="text-muted">To {preview.to}</div>
             </div>
             <EmailPreview html={preview.html} text={preview.text} isHtmlTemplate={preview.isHtmlTemplate} height={460} />
           </div>

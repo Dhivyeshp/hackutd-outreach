@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AbResults, type AbData } from '@/components/AbResults';
 import { useKind } from '@/components/KindContext';
 import { PageTitle } from '@/components/Shell';
-import { Button, Figures, Notice, Section, Status, ago, tdCls, thCls } from '@/components/ui';
+import { Button, Figures, Notice, Person, Section, Status, ago, tdCls, thCls } from '@/components/ui';
 import { api } from '@/lib/client-api';
 import { KIND_ADJ } from '@/lib/kind';
 
@@ -63,7 +63,7 @@ export default function ResultsPage() {
   const replied = sum((s) => s.replied);
 
   return (
-    <div className="space-y-9">
+    <div className="space-y-12">
       <div>
         <PageTitle actions={!data.global.paused && <Button variant="danger" onClick={() => window.confirm('Stop all sending, for everyone, until an admin resumes it?') && act('pause_all')}>Pause everyone</Button>}>
           {KIND_ADJ[kind]} results
@@ -111,7 +111,7 @@ export default function ResultsPage() {
             <tbody className="divide-y divide-line">
               {data.organizers.map(({ stats: s, ...o }) => (
                 <tr key={o.id} className="tabular-nums">
-                  <td className={tdCls} title={o.email}>{o.name}</td>
+                  <td className={tdCls} title={o.email}><Person name={o.name || o.email} /></td>
                   <td className={tdCls}>{s.assigned}</td>
                   <td className={tdCls}>{s.pending}</td>
                   <td className={tdCls}>{s.sent}</td>
