@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { PageTitle } from '@/components/Shell';
-import { Button, Notice, Section, Tabs, areaCls, inputCls } from '@/components/ui';
+import { Loading, Button, Notice, Section, Tabs, areaCls, inputCls } from '@/components/ui';
 import { KIND_ADJ } from '@/lib/kind';
 import { api } from '@/lib/client-api';
 import { EmailPreview } from '@/components/EmailPreview';
@@ -85,7 +85,7 @@ export default function TemplatePage() {
     }
   }
 
-  if (!c) return error ? <Notice tone="red">{error}</Notice> : <p className="text-muted">Loading…</p>;
+  if (!c) return error ? <Notice tone="red">{error}</Notice> : <Loading what="page" />;
   const set = <K extends keyof Campaign>(k: K, v: Campaign[K]) => setC({ ...c, [k]: v });
   const f = FIELDS[version];
   const subject = (c[f.subject] as string | null) ?? '';

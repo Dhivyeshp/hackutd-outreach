@@ -9,7 +9,7 @@ import { EmailPreview } from './EmailPreview';
 import { useKind } from './KindContext';
 import { PageTitle } from './Shell';
 import { ConnectGmailButton } from './SignInButton';
-import { Button, Notice, Section, Status, ago, linkCls, plural } from './ui';
+import { Loading, Button, Notice, Section, Status, ago, linkCls, plural } from './ui';
 
 interface Data {
   user: { name: string; email: string; role: string; gmailConnected: boolean; paused: boolean; pausedReason: string | null; pausedKinds: Kind[] };
@@ -65,7 +65,7 @@ export function OrganizerPanel() {
       return `${who} marked ${STAGE_LABEL[stage].toLowerCase()}.`;
     });
 
-  if (!data) return msg ? <Notice tone="red">{msg.text}</Notice> : <p className="text-muted">Loading…</p>;
+  if (!data) return msg ? <Notice tone="red">{msg.text}</Notice> : <Loading what="page" />;
   const { user, stats, limits, preview, toSort } = data;
   const kindPaused = user.pausedKinds.includes(kind);
   const ownPause = user.paused && user.pausedReason === 'manual';
@@ -93,7 +93,7 @@ export function OrganizerPanel() {
                 ) : (
                   <Button variant="secondary" disabled={busy || user.paused} onClick={() => act('pause')}>Pause my {list} emails</Button>
                 )}
-                <Link href="/contacts" className="inline-flex h-9 items-center rounded-md bg-ink px-3.5 text-sm font-medium text-white hover:bg-[#3a3a3a]">Choose who to email</Link>
+                <Link href="/contacts" className="inline-flex h-9 items-center rounded-md bg-ink px-3.5 text-sm font-medium text-white transition active:scale-[0.97] hover:bg-[#3a3a3a]">Choose who to email</Link>
               </>
             )
           }

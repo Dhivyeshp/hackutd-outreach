@@ -5,7 +5,7 @@ import { api } from '@/lib/client-api';
 import type { DeliveryState, JobHealth } from '@/lib/delivery';
 import { useKind } from './KindContext';
 import { PageTitle } from './Shell';
-import { Button, Notice, Person, Section, Status, Tabs, ago, linkCls, plural, tdCls, thCls, type Tone } from './ui';
+import { Loading, Button, Notice, Person, Section, Status, Tabs, ago, linkCls, plural, tdCls, thCls, type Tone } from './ui';
 
 type View = 'all' | 'waiting' | 'sent' | 'replied' | 'problems';
 interface Job {
@@ -89,7 +89,7 @@ export function ActivityLog() {
     }
   }
 
-  if (!data) return msg ? <Notice tone="red">{msg.text}</Notice> : <p className="text-muted">Loading sent mail…</p>;
+  if (!data) return msg ? <Notice tone="red">{msg.text}</Notice> : <Loading what="sent mail" />;
   const retryable = data.rows.filter((r) => r.canRetry).map((r) => r.id);
   const present = [...new Set(data.rows.map((r) => r.state))];
 

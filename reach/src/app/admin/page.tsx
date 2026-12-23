@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AbResults, type AbData } from '@/components/AbResults';
 import { useKind } from '@/components/KindContext';
 import { PageTitle } from '@/components/Shell';
-import { Button, Figures, Notice, Person, Section, Status, ago, tdCls, thCls } from '@/components/ui';
+import { Loading, Button, Figures, Notice, Person, Section, Status, ago, tdCls, thCls } from '@/components/ui';
 import { api } from '@/lib/client-api';
 import { KIND_ADJ } from '@/lib/kind';
 
@@ -56,7 +56,7 @@ export default function ResultsPage() {
     }
   }
 
-  if (!data) return error ? <Notice tone="red">{error}</Notice> : <p className="text-muted">Loading results…</p>;
+  if (!data) return error ? <Notice tone="red">{error}</Notice> : <Loading what="results" />;
   const sum = (f: (s: OrgStats) => number) => data.organizers.reduce((a, o) => a + f(o.stats), 0);
   const sent = sum((s) => s.sent);
   const bounced = sum((s) => s.bounced);

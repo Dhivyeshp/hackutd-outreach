@@ -7,7 +7,7 @@ import { EmailPreview } from './EmailPreview';
 import { KIND_LABEL } from '@/lib/kind';
 import { useKind } from './KindContext';
 import { PageTitle } from './Shell';
-import { Button, Notice, Tabs } from './ui';
+import { Loading, Button, Notice, Tabs } from './ui';
 
 type View = 'drafts' | 'queued';
 type Decision = 'approve' | 'skip' | 'hold';
@@ -63,7 +63,7 @@ export function DraftReview() {
     }
   }
 
-  if (!page) return error ? <Notice tone="red">{error}</Notice> : <p className="text-muted">Loading drafts…</p>;
+  if (!page) return error ? <Notice tone="red">{error}</Notice> : <Loading what="drafts" />;
 
   const queuedView = view === 'queued';
   const kindWord = KIND_LABEL[kind].toLowerCase();

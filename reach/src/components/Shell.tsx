@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { signOut } from 'next-auth/react';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Brand } from './Brand';
 import { Icon, type IconName } from './Icon';
 import { KindBoundary, KindProvider, KindSwitch } from './KindContext';
@@ -27,8 +27,15 @@ const ADMIN: NavItem[] = [
 /** Pages built around a wide table or two columns. */
 const WIDE = new Set(['/contacts', '/activity', '/admin/template', '/admin/organizers']);
 
+/** Every page brings its own Shell, so this keeps the opening animation to real page loads, not every click. */
+let opened = false;
+
 export function Shell({ user, children }: { user: { name: string; email: string; role: string }; children: ReactNode }) {
   const pathname = usePathname();
+  const [opening] = useState(() => !opened);
+  useEffect(() => {
+    opened = true;
+  }, []);
   const isAdmin = user.role === 'ADMIN';
   // Import lives under Contacts, review under Home.
   const current = pathname === '/admin/import' ? '/contacts' : pathname === '/review' ? '/' : pathname;
@@ -40,7 +47,7 @@ export function Shell({ user, children }: { user: { name: string; email: string;
       key={item.href}
       href={item.href}
       aria-current={current === item.href ? 'page' : undefined}
-      className={`flex items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 py-2 text-sm ${current === item.href ? 'bg-white/12 font-semibold text-white [&_svg]:text-scarlet' : 'text-white/70 hover:bg-white/8 hover:text-white'}`}
+      className={`flex items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 py-2 text-sm transition-colors duration-150 ${current === item.href ? 'bg-white/12 font-semibold text-white [&_svg]:text-scarlet' : 'text-white/70 hover:bg-white/8 hover:text-white'}`}
     >
       <Icon name={item.icon} />
       {item.label}
@@ -56,7 +63,7 @@ export function Shell({ user, children }: { user: { name: string; email: string;
     <KindProvider>
       <div className="md:flex">
         <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col bg-ink p-3 text-white md:flex">
-          <div className="px-2 pb-2 pt-3"><Brand on="dark" /></div>
+          <div className="px-2 pb-2 pt-3"><Brand on="dark" animate={opening} /></div>
           {/* Team is one list for everyone, so the switch hides there without moving the links. */}
           <div className={`mt-4 ${isTeam ? 'invisible' : ''}`}><KindSwitch /></div>
           <nav aria-label="Main" className="mt-4 space-y-0.5">{EVERYONE.map(link)}</nav>
@@ -76,15 +83,15 @@ export function Shell({ user, children }: { user: { name: string; email: string;
         </aside>
 
         <header className="bg-ink px-4 pt-4 text-white md:hidden">
-          <div className="flex items-center justify-between"><Brand on="dark" />{signOutButton}</div>
+          <div className="flex items-center justify-between"><Brand on="dark" animate={opening} />{signOutButton}</div>
           {!isTeam && <div className="mt-3"><KindSwitch /></div>}
           <nav aria-label="Main" className="-mx-4 mt-2 flex gap-1 overflow-x-auto px-4 pb-2">{(isAdmin ? [...EVERYONE, ...ADMIN] : EVERYONE).map(link)}</nav>
         </header>
 
         <main className="min-w-0 flex-1">
-          <div aria-hidden className="h-1 bg-brand" />
+          <div aria-hidden className={`h-1 bg-brand ${opening ? 'sweep' : ''}`} />
           <div className="px-4 py-6 md:px-10 md:py-9">
-          <div className={`mx-auto w-full ${wide ? 'max-w-[1600px]' : 'max-w-5xl'}`}>
+          <div className={`page-in mx-auto w-full ${wide ? 'max-w-[1600px]' : 'max-w-5xl'}`}>
             <KindBoundary keep={pathname === '/admin/import'}>{children}</KindBoundary>
           </div>
           </div>
