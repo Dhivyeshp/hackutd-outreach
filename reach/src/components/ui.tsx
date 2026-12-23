@@ -6,7 +6,7 @@ export function Section({ title, aside, children, className = '' }: { title?: st
     <section className={className}>
       {title && (
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h2 className="text-xl font-bold">{title}</h2>
+          <h2 className="text-lg font-bold">{title}</h2>
           {aside && <div className="text-sm text-muted">{aside}</div>}
         </div>
       )}
@@ -27,7 +27,7 @@ export function Button({ variant = 'primary', className = '', ...props }: Button
     <button
       type="button"
       {...props}
-      className={`inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-3.5 text-sm font-medium transition duration-150 enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 ${variants[variant]} ${className}`}
+      className={`inline-flex h-9 items-center justify-center whitespace-nowrap rounded-[3px] px-3.5 text-sm font-medium transition duration-150 enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 ${variants[variant]} ${className}`}
     />
   );
 }
@@ -55,33 +55,16 @@ const tags = {
   blue: 'bg-[#d3e5ef] text-[#183347]',
 };
 export type Tone = keyof typeof tags;
-export const tagCls = (tone: Tone) => `rounded px-1.5 py-0.5 text-[13px] ${tags[tone]}`;
+export const tagCls = (tone: Tone) => `rounded-[2px] px-1.5 py-0.5 text-[13px] ${tags[tone]}`;
 
 /** Status as a soft coloured tag. */
 export function Status({ tone = 'slate', children }: { tone?: Tone; children: ReactNode }) {
   return <span className={`inline-block whitespace-nowrap ${tagCls(tone)}`}>{children}</span>;
 }
 
-const FACES = ['bg-[#cfe3d6] text-[#1c3829]', 'bg-[#fadec9] text-[#49290e]', 'bg-[#d3e5ef] text-[#183347]', 'bg-[#e8deee] text-[#412454]', 'bg-[#f5e0e9] text-[#4c2337]'];
-
-/** Initials in a circle. The colour is picked from the name, so a person looks the same everywhere. */
-export function Avatar({ name, small = false }: { name: string; small?: boolean }) {
-  const hash = [...name].reduce((a, c) => a + c.charCodeAt(0), 0);
-  const initials = name.split(/[\s.@]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
-  return (
-    <span aria-hidden className={`grid shrink-0 place-items-center rounded-full font-semibold ${small ? 'size-5 text-[9px]' : 'size-7 text-[11px]'} ${FACES[hash % FACES.length]}`}>
-      {initials}
-    </span>
-  );
-}
-
+/** Someone's name in a table cell. */
 export function Person({ name }: { name: string }) {
-  return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap">
-      <Avatar name={name} small />
-      {name}
-    </span>
-  );
+  return <span className="whitespace-nowrap">{name}</span>;
 }
 
 /** The HackUTD comet while a page loads. It waits a moment, so fast loads never flash it. */
@@ -102,7 +85,7 @@ export function Notice({ tone = 'amber', children }: { tone?: 'amber' | 'red' | 
     green: 'bg-[#edf3ec]',
   }[tone];
   return (
-    <div role={tone === 'red' ? 'alert' : 'status'} className={`rounded-md px-4 py-3 text-sm ${cls}`}>
+    <div role={tone === 'red' ? 'alert' : 'status'} className={`rounded-[3px] px-4 py-3 text-sm ${cls}`}>
       {children}
     </div>
   );
@@ -129,8 +112,8 @@ export function Tabs<T extends string>({ value, onChange, items, label }: { valu
   );
 }
 
-export const inputCls = 'h-9 w-full rounded-md border border-line bg-white px-2.5 text-sm text-ink placeholder:text-zinc-400 focus:border-scarlet';
-export const areaCls = 'w-full rounded-md border border-line bg-white p-2.5 text-sm text-ink placeholder:text-zinc-400 focus:border-scarlet';
+export const inputCls = 'h-9 w-full rounded-[3px] border border-line bg-white px-2.5 text-sm text-ink placeholder:text-zinc-400 focus:border-scarlet';
+export const areaCls = 'w-full rounded-[3px] border border-line bg-white p-2.5 text-sm text-ink placeholder:text-zinc-400 focus:border-scarlet';
 export const thCls = 'whitespace-nowrap py-2 pr-5 text-left text-xs font-medium text-muted';
 export const tdCls = 'py-2.5 pr-5 align-top';
 export const linkCls = 'font-medium underline decoration-scarlet decoration-2 underline-offset-4 hover:bg-blush';

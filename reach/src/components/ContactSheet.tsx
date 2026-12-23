@@ -1,14 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { api } from '@/lib/client-api';
 import { KIND_ADJ, KIND_LABEL } from '@/lib/kind';
 import { STAGE_LABEL, STAGES, type Stage } from '@/lib/stage';
+import { ContactBoard, type Card } from './ContactBoard';
 import { useKind } from './KindContext';
 import { SendDialog } from './SendDialog';
-import { PageTitle } from './Shell';
-import { Loading, Avatar, Button, Notice, Status, Tabs, inputCls, linkCls, plural, tagCls, type Tone } from './ui';
+import { Loading, Button, Notice, linkCls, plural, type Tone } from './ui';
 
 interface Row {
   id: string;
@@ -37,15 +37,46 @@ interface Data {
 }
 type Edit = Partial<Pick<Row, 'stage' | 'name' | 'notes' | 'lastFollowUp' | 'nextFollowUp' | 'assignedToId'>>;
 
-/** Same idea as the coloured dropdowns in the Google Sheet. */
-const STAGE_TAG: Record<Stage, string> = {
-  NEW: 'rounded px-1.5 py-0.5 text-[13px] text-muted',
-  REACHED_OUT: tagCls('blue'),
-  INTERESTED: tagCls('amber'),
-  CONFIRMED: tagCls('green'),
-  GHOSTED: tagCls('slate'),
-  REJECTED: tagCls('red'),
+/** Whole cells take the status colour, like the dropdown column in the Google Sheet. */
+const STAGE_FILL: Record<Stage, string> = {
+  NEW: 'text-muted',
+  REACHED_OUT: 'bg-[#e2d5ff] text-[#3b0a94]',
+  INTERESTED: 'bg-[#ffe3b8] text-[#5a3500]',
+  CONFIRMED: 'bg-[#bfe8c9] text-[#0f4a22]',
+  GHOSTED: 'bg-[#e6e6e6] text-[#444]',
+  REJECTED: 'bg-[#ffd0e0] text-[#8a0033]',
 };
+type View = 'sheet' | 'board';
+const VIEW_KEY = 'spark.contacts';
+/** Remembered in this browser. Only runs in the browser: the page waits for the saved team before it renders. */
+const savedView = (): View => {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'board' ? 'board' : 'sheet';
+  } catch {
+    return 'sheet';
+  }
+};
+
+/** Up, down and Enter move between rows and Esc undoes, as in a spreadsheet. */
+function moveInSheet(e: KeyboardEvent<HTMLElement>) {
+  const el = e.target;
+  if (!(el instanceof HTMLInputElement) || !el.classList.contains('cell')) return;
+  if (e.key === 'Escape') {
+    el.value = el.defaultValue;
+    el.blur();
+    return;
+  }
+  const down = e.key === 'ArrowDown' || (e.key === 'Enter' && !e.shiftKey);
+  if (!down && e.key !== 'ArrowUp' && e.key !== 'Enter') return;
+  e.preventDefault();
+  const td = el.closest('td')!;
+  const row = td.parentElement as HTMLTableRowElement;
+  const next = (down ? row.nextElementSibling : row.previousElementSibling) as HTMLTableRowElement | null;
+  const target = next?.cells[td.cellIndex].querySelector('input');
+  if (target) target.focus();
+  else el.blur();
+}
+
 const EMAIL_STATE: Record<string, { label: string; tone: Tone }> = {
   IN_REVIEW: { label: 'Waiting for approval', tone: 'amber' },
   QUEUED: { label: 'Waiting to send', tone: 'amber' },
@@ -69,6 +100,7 @@ export function ContactSheet() {
   const [stage, setStage] = useState<Stage | ''>('');
   const [owner, setOwner] = useState('');
   const [page, setPage] = useState(0);
+  const [view, setView] = useState<View>(savedView);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [count, setCount] = useState('50');
   const [msg, setMsg] = useState<{ tone: 'green' | 'red' | 'amber'; text: string } | null>(null);
@@ -80,14 +112,15 @@ export function ContactSheet() {
   const load = useCallback(async () => {
     const mine = ++latest.current;
     const params = filters();
-    params.set('page', String(page));
+    if (view === 'board') params.set('board', '1');
+    else params.set('page', String(page));
     try {
       const d = await api<Data>(`/api/contacts?${params}`);
       if (mine === latest.current) setData(d);
     } catch (e) {
       setMsg({ tone: 'red', text: (e as Error).message });
     }
-  }, [filters, page]);
+  }, [filters, page, view]);
 
   useEffect(() => void load(), [load]);
   useEffect(() => {
@@ -106,6 +139,30 @@ export function ContactSheet() {
       setMsg({ tone: 'red', text: (e as Error).message });
     }
     await load();
+  }
+
+  function show(next: View, only: Stage | '' = '') {
+    setView(next);
+    setStage(only);
+    setPage(0);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      /* storage unavailable: it just won't be remembered */
+    }
+  }
+  /** The card lands right away; the reload after saving puts it back if the server said no. */
+  function move(id: string, to: Stage) {
+    setData((d) => {
+      const from = d?.rows.find((r) => r.id === id)?.stage;
+      if (!d || !from || from === to) return d;
+      return {
+        ...d,
+        rows: d.rows.map((r) => (r.id === id ? { ...r, stage: to } : r)),
+        stages: { ...d.stages, [from]: (d.stages[from] ?? 1) - 1, [to]: (d.stages[to] ?? 0) + 1 },
+      };
+    });
+    void save([id], { stage: to });
   }
 
   async function pick() {
@@ -145,99 +202,114 @@ export function ContactSheet() {
       aria-label={`${label} for ${r.email}`}
       title={r[field]}
       defaultValue={r[field]}
-      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
       onBlur={(e) => e.target.value.trim() !== r[field] && save([r.id], { [field]: e.target.value.trim() })}
     />
   );
 
-  return (
-    <div>
-      <PageTitle
-        actions={
-          isLead && (
-            <Link href="/admin/import" className="inline-flex h-9 items-center rounded-md border border-line px-3.5 text-sm font-medium hover:bg-wash">
-              Import from Google Sheets
-            </Link>
-          )
-        }
-      >
-        {KIND_ADJ[kind]} contacts
-      </PageTitle>
+  const pocOf = (r: Pick<Card, 'assignedToId' | 'pocName'>) => people.find((p) => p.id === r.assignedToId)?.name ?? r.pocName;
+  const bare = 'h-8 rounded-[3px] border border-zinc-300 bg-white px-2';
 
-      <Tabs
-        label="Status"
-        value={stage}
-        onChange={(v) => { setStage(v); setPage(0); }}
-        items={[{ value: '' as const, label: 'All', count: grandTotal }, ...STAGES.map((v) => ({ value: v, label: STAGE_LABEL[v], count: data.stages[v] ?? 0 }))]}
-      />
-      <div className="my-3 flex flex-wrap items-center gap-2">
-        <input className={`${inputCls} max-w-64`} type="search" placeholder={sponsor ? 'Search company, email, notes' : 'Search name, university, notes'} aria-label="Search contacts" value={search} onChange={(e) => setSearch(e.target.value)} />
+  return (
+    <div className="flex min-h-0 flex-1 flex-col text-sm">
+      <h1 className="sr-only">{KIND_ADJ[kind]} contacts</h1>
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-zinc-300 bg-wash px-4 py-1.5">
+        <div role="group" aria-label="View" className="flex gap-3">
+          {(['sheet', 'board'] as const).map((v) => (
+            <button key={v} type="button" aria-pressed={view === v} onClick={() => show(v)} className={`py-1 ${view === v ? 'font-bold underline decoration-scarlet decoration-2 underline-offset-4' : 'text-muted hover:text-ink'}`}>
+              {v === 'sheet' ? 'Sheet' : 'Board'}
+            </button>
+          ))}
+        </div>
+        <input className={`${bare} w-52`} type="search" placeholder={sponsor ? 'Search company, notes' : 'Search name, notes'} aria-label="Search contacts" value={search} onChange={(e) => setSearch(e.target.value)} />
         {isLead && (
-          <select className={`${inputCls} !w-auto`} aria-label="POC" value={owner} onChange={(e) => { setOwner(e.target.value); setPage(0); }}>
+          <select className={bare} aria-label="POC" value={owner} onChange={(e) => { setOwner(e.target.value); setPage(0); }}>
             <option value="">Any POC</option>
             <option value="none">No POC</option>
-            {people.map((p) => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
+            {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         )}
-        <form className="ml-auto flex items-center gap-2 text-sm" onSubmit={(e) => { e.preventDefault(); void pick(); }}>
-          <label htmlFor="pick">Pick</label>
-          <input id="pick" list="pick-sizes" inputMode="numeric" className={`${inputCls} !w-20`} value={count} onChange={(e) => setCount(e.target.value.replace(/\D/g, ''))} />
-          <datalist id="pick-sizes">{PICKS.map((n) => <option key={n} value={n} />)}</datalist>
-          <span>not contacted yet</span>
-          <Button type="submit" variant="secondary">Select</Button>
-        </form>
+        {view === 'sheet' && (
+          <select className={bare} aria-label="Status" value={stage} onChange={(e) => { setStage(e.target.value as Stage | ''); setPage(0); }}>
+            <option value="">Any status ({grandTotal.toLocaleString()})</option>
+            {STAGES.map((v) => <option key={v} value={v}>{STAGE_LABEL[v]} ({(data.stages[v] ?? 0).toLocaleString()})</option>)}
+          </select>
+        )}
+        {picked.size > 0 ? (
+          <div className="ml-auto flex flex-wrap items-center gap-3">
+            <button type="button" className="text-muted underline underline-offset-4 hover:text-ink" onClick={() => setPicked(new Set())}>Clear</button>
+            {isLead && (
+              <select className={bare} aria-label="Give selected to" value="" onChange={(e) => save([...picked], { assignedToId: e.target.value === 'none' ? null : e.target.value })}>
+                <option value="" disabled>Change POC to…</option>
+                {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                <option value="none">No POC</option>
+              </select>
+            )}
+            <span className="font-bold tabular-nums">{picked.size} picked</span>
+            <Button className="!h-8" onClick={() => setSending(true)}>Email {picked.size}</Button>
+          </div>
+        ) : (
+          <form className="ml-auto flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void pick(); }}>
+            <label htmlFor="pick">Pick</label>
+            <input id="pick" list="pick-sizes" inputMode="numeric" className={`${bare} w-16`} value={count} onChange={(e) => setCount(e.target.value.replace(/\D/g, ''))} />
+            <datalist id="pick-sizes">{PICKS.map((n) => <option key={n} value={n} />)}</datalist>
+            <span>not contacted yet</span>
+            <Button type="submit" variant="secondary" className="!h-8">Pick</Button>
+            {isLead && <Link href="/admin/import" className="ml-3 font-medium underline underline-offset-4">Import a sheet</Link>}
+          </form>
+        )}
       </div>
 
-      {msg && <div className="mb-3"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
 
-      <div className="overflow-auto border-t border-line md:max-h-[calc(100dvh-19rem)] md:min-h-80">
-        <table className="sheet w-full min-w-[1240px] table-fixed border-separate border-spacing-0 text-sm">
+      {view === 'board' ? (
+        <ContactBoard cards={rows} counts={data.stages} pocName={pocOf} picked={picked} onPick={(id, on) => toggle([id], on)} onMove={move} onSeeAll={(s) => show('sheet', s)} />
+      ) : (
+      <div className="min-h-0 flex-1 overflow-auto">
+        <table onKeyDown={moveInSheet} className="sheet w-full min-w-[1330px] table-fixed border-separate border-spacing-0 text-[13px]">
           <colgroup>
-            <col className="w-9" /><col className="w-40" /><col className="w-32" /><col className="w-56" /><col className="w-40" /><col className="w-36" /><col className="w-36" /><col className="w-28" /><col className="w-28" /><col />
+            <col className="w-14" /><col className="w-44" /><col className="w-36" /><col className="w-60" /><col className="w-36" /><col className="w-32" /><col className="w-36" /><col className="w-28" /><col className="w-28" /><col />
           </colgroup>
-          <thead className="text-left text-xs text-muted">
-            <tr className="h-9">
+          <thead className="text-left text-xs">
+            <tr>
               <th className="text-center">
                 <input type="checkbox" aria-label="Select this page" checked={allOnPage} onChange={(e) => toggle(rows.map((r) => r.id), e.target.checked)} />
               </th>
               {[sponsor ? 'Company' : 'University', 'Contact', 'Email', 'POC', 'Status', 'Email sent?', 'Last follow-up', 'Next follow-up', 'Notes'].map((h) => (
-                <th key={h} className="px-2 font-medium">{h}</th>
+                <th key={h} className="px-2 font-semibold">{h}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => {
+            {rows.map((r, i) => {
               const mail = EMAIL_STATE[r.status];
-              const poc = people.find((p) => p.id === r.assignedToId)?.name ?? r.pocName;
+              const poc = pocOf(r);
               return (
-                <tr key={r.id} className={picked.has(r.id) ? 'bg-blush' : 'hover:bg-wash'}>
-                  <td className="text-center">
-                    <input type="checkbox" aria-label={`Select ${r.email}`} checked={picked.has(r.id)} onChange={(e) => toggle([r.id], e.target.checked)} />
+                <tr key={r.id} className={picked.has(r.id) ? 'picked' : ''}>
+                  <td className="num">
+                    <label className="flex h-8 cursor-pointer items-center justify-center gap-1.5">
+                      <input type="checkbox" aria-label={`Select ${r.email}`} checked={picked.has(r.id)} onChange={(e) => toggle([r.id], e.target.checked)} />
+                      <span aria-hidden className="w-5 text-left tabular-nums">{page * data.pageSize + i + 1}</span>
+                    </label>
                   </td>
-                  <td className="truncate px-2 font-medium" title={sponsor ? r.company : r.uni}>{sponsor ? r.company : r.uni}</td>
+                  <td className="truncate px-2 font-semibold" title={sponsor ? r.company : r.uni}>{sponsor ? r.company : r.uni}</td>
                   <td>{cell(r, 'name', 'Contact name')}</td>
                   <td className="truncate px-2" title={r.email}>{r.email}</td>
                   <td>
-                    <span className="flex items-center pl-2">
-                      {poc ? <Avatar name={poc} small /> : <span aria-hidden className="size-5 shrink-0 rounded-full border border-dashed border-zinc-400" />}
-                      {isLead && EDITABLE.has(r.status) ? (
-                        <select className="cell" aria-label={`POC for ${r.email}`} value={r.assignedToId ?? ''} onChange={(e) => save([r.id], { assignedToId: e.target.value || null })}>
-                          <option value="">{r.pocName ? `${r.pocName} (not on SPARK)` : 'No POC'}</option>
-                          {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                        </select>
-                      ) : (
-                        <span className="block truncate px-2">{poc || 'No POC'}</span>
-                      )}
-                    </span>
+                    {isLead && EDITABLE.has(r.status) ? (
+                      <select className="cell" aria-label={`POC for ${r.email}`} value={r.assignedToId ?? ''} onChange={(e) => save([r.id], { assignedToId: e.target.value || null })}>
+                        <option value="">{r.pocName ? `${r.pocName} (not on SPARK)` : 'No POC'}</option>
+                        {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    ) : (
+                      <span className="block truncate px-2">{poc || 'No POC'}</span>
+                    )}
                   </td>
-                  <td className="px-2">
-                    <select className={STAGE_TAG[r.stage]} aria-label={`Status for ${r.email}`} value={r.stage} onChange={(e) => save([r.id], { stage: e.target.value as Stage })}>
+                  <td className={STAGE_FILL[r.stage]}>
+                    <select className="cell" aria-label={`Status for ${r.email}`} value={r.stage} onChange={(e) => save([r.id], { stage: e.target.value as Stage })}>
                       {STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
                     </select>
                   </td>
-                  <td className="px-2" title={r.errorNote ?? undefined}>{mail && <Status tone={mail.tone}>{mail.label}</Status>}</td>
+                  <td className={`truncate px-2 ${mail?.tone === 'red' ? 'font-semibold text-red-700' : ''}`} title={r.errorNote ?? undefined}>{mail?.label}</td>
                   <td>{cell(r, 'lastFollowUp', 'Last follow-up')}</td>
                   <td>{cell(r, 'nextFollowUp', 'Next follow-up')}</td>
                   <td>{cell(r, 'notes', 'Notes')}</td>
@@ -247,39 +319,23 @@ export function ContactSheet() {
           </tbody>
         </table>
         {!rows.length && (
-          <p className="py-10 text-center text-sm text-muted">
+          <p className="p-6 text-muted">
             {grandTotal || q || owner ? 'No contacts match these filters.' : isLead ? <>No {KIND_LABEL[kind].toLowerCase()} yet. <Link className={linkCls} href="/admin/import">Paste your Google Sheet</Link> to get started.</> : 'No contacts assigned to you yet. Your team lead can assign some.'}
           </p>
         )}
       </div>
+      )}
 
-      <div className="mt-3 flex items-center gap-3 text-sm text-muted">
-        <span>{plural(data.total, 'contact')}</span>
-        {pages > 1 && (
-          <span className="ml-auto flex items-center gap-2">
-            <Button variant="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
-            Page {page + 1} of {pages}
-            <Button variant="secondary" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</Button>
-          </span>
-        )}
-      </div>
-
-      {picked.size > 0 && (
-        <div className="sticky bottom-4 z-20 mx-auto mt-3 flex w-fit max-w-full flex-wrap items-center gap-3 rounded-lg bg-ink px-4 py-2.5 shadow-lg text-sm text-white">
-          <span className="font-semibold tabular-nums">{picked.size} selected</span>
-          <Button className="!bg-white !text-ink hover:!bg-wash" onClick={() => setSending(true)}>
-            Email {picked.size === 1 ? 'this contact' : `these ${picked.size}`}
-          </Button>
-          {isLead && (
-            <select className="h-9 rounded-md border border-white/30 bg-ink px-2" aria-label="Give selected to" value="" onChange={(e) => save([...picked], { assignedToId: e.target.value === 'none' ? null : e.target.value })}>
-              <option value="" disabled>Change POC to…</option>
-              {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              <option value="none">No POC</option>
-            </select>
+      {view === 'sheet' && (
+        <div className="flex shrink-0 items-center gap-4 border-t border-zinc-300 px-4 py-1 text-[13px] text-muted">
+          <span>{plural(data.total, 'row')}</span>
+          {pages > 1 && (
+            <span className="ml-auto flex items-center gap-3">
+              <button type="button" className="underline underline-offset-4 disabled:no-underline disabled:opacity-40" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
+              Page {page + 1} of {pages}
+              <button type="button" className="underline underline-offset-4 disabled:no-underline disabled:opacity-40" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</button>
+            </span>
           )}
-          <button type="button" className="underline underline-offset-2" onClick={() => setPicked(new Set())}>
-            Clear
-          </button>
         </div>
       )}
 

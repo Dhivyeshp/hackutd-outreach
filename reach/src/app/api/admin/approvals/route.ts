@@ -6,7 +6,7 @@ import { requireUser } from '@/lib/auth';
 import { composeEmail } from '@/lib/compose';
 import { prisma } from '@/lib/db';
 import { getCampaign, runSendTick } from '@/lib/engine';
-import { handle, ok, parseBody } from '@/lib/http';
+import { handle, HttpError, ok, parseBody } from '@/lib/http';
 import { parseKind, type Kind } from '@/lib/kind';
 import { assertAnyLead, assertLead, ledKinds } from '@/lib/roles';
 import { senderOf } from '@/lib/sender';
@@ -24,7 +24,7 @@ const waitingByKind = async (led: Kind[]) => {
   return { FACULTY: n('FACULTY'), SPONSOR: n('SPONSOR') };
 };
 
-/** Requests waiting for a yes, what was decided lately, and where every POC stands. `?count=1` is just the menu badge. */
+/** Requests waiting for a yes, what was decided lately, and where every POC stands. `?count=1` is just the menu badge, `?email=id` one email as it will be sent. */
 export const GET = handle(async (req: Request) => {
   const user = await requireUser();
   assertAnyLead(user);
@@ -32,6 +32,20 @@ export const GET = handle(async (req: Request) => {
   if (params.get('count')) return ok({ waiting: await waitingByKind(ledKinds(user)) });
   const kind = parseKind(params.get('kind'));
   assertLead(user, kind);
+  const open = params.get('email');
+  if (open) {
+    const [c, campaign] = await Promise.all([prisma.contact.findFirst({ where: { id: open, kind, status: 'IN_REVIEW' }, include: { assignedTo: true } }), getCampaign(kind)]);
+    if (!c?.assignedTo) throw new HttpError(404, 'This email is no longer waiting');
+    const variant = variantFor(campaign, c.id, c.variant);
+    return ok({
+      variant: abActive(campaign) ? variant : null,
+      to: c.email,
+      from: c.assignedTo.email,
+      poc: c.assignedTo.name || c.assignedTo.email,
+      contact: { name: c.name, title: c.title, department: c.department, industry: c.industry, website: c.website, location: c.location, lastFollowUp: c.lastFollowUp, nextFollowUp: c.nextFollowUp },
+      ...composeEmail(contentFor(campaign, variant), c, senderOf(c.assignedTo)),
+    });
+  }
   const quietSince = new Date(Date.now() - QUIET_DAYS * 86_400_000);
   const person = { select: { name: true, email: true } };
 
@@ -41,7 +55,7 @@ export const GET = handle(async (req: Request) => {
     prisma.batch.findMany({
       where: { kind, approval: 'WAITING', contacts: { some: { status: 'IN_REVIEW' } } },
       orderBy: { createdAt: 'asc' },
-      include: { createdBy: person, contacts: { where: { status: 'IN_REVIEW' }, orderBy: [{ company: 'asc' }, { email: 'asc' }], include: { assignedTo: true } } },
+      include: { createdBy: person, contacts: { where: { status: 'IN_REVIEW' }, orderBy: [{ company: 'asc' }, { email: 'asc' }], select: { id: true, company: true, uni: true, name: true, email: true, notes: true, stage: true } } },
     }),
     prisma.batch.findMany({ where: { kind, decidedAt: { not: null } }, orderBy: { decidedAt: 'desc' }, take: 10, include: { createdBy: person, decidedBy: person } }),
     prisma.user.findMany({ where: { disabled: false }, orderBy: { name: 'asc' }, select: { id: true, name: true, email: true, gmailConnected: true } }),
@@ -60,10 +74,6 @@ export const GET = handle(async (req: Request) => {
       by: b.createdBy?.name || b.createdBy?.email || 'Someone who left',
       createdAt: b.createdAt,
       contacts: b.contacts.map((c) => ({ id: c.id, org: c.company || c.uni, name: c.name, email: c.email, notes: c.notes, stage: c.stage })),
-      previews: (['A', 'B'] as const).flatMap((v) => {
-        const c = b.contacts.find((x) => x.assignedTo && variantFor(campaign, x.id, x.variant) === v);
-        return c ? [{ variant: abActive(campaign) ? v : null, to: c.email, from: c.assignedTo!.email, ...composeEmail(contentFor(campaign, v), c, senderOf(c.assignedTo!)) }] : [];
-      }),
     })),
     decided: decided.map((b) => ({
       id: b.id, name: b.name, by: b.createdBy?.name || b.createdBy?.email || '', decidedBy: b.decidedBy?.name || b.decidedBy?.email || '',

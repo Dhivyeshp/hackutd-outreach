@@ -71,6 +71,8 @@ export const GET = handle(async (req: Request) => {
         id: c.id,
         to: c.email,
         name: c.name,
+        org: c.company || c.uni,
+        notes: c.notes,
         inReview: c.status === 'IN_REVIEW',
         // Which A/B version this contact gets; null when no test is running.
         variant: abActive(campaign) ? variant : null,
