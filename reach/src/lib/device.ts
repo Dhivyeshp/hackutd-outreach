@@ -1,0 +1,111 @@
+import { useSyncExternalStore } from 'react';
+import { api } from './client-api';
+
+/** Chrome and Edge hand this over when the site can be installed. TypeScript doesn't know it yet. */
+interface InstallEvent extends Event {
+  prompt: () => Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+export type Alerts = 'unknown' | 'unsupported' | 'blocked' | 'off' | 'on';
+interface State {
+  /** Running in its own window already. */
+  installed: boolean;
+  offer: InstallEvent | null;
+  alerts: Alerts;
+}
+
+const BEFORE: State = { installed: false, offer: null, alerts: 'unknown' };
+let state = BEFORE;
+const listeners = new Set<() => void>();
+const set = (next: Partial<State>) => {
+  state = { ...state, ...next };
+  listeners.forEach((l) => l());
+};
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+};
+/** What this browser can do and has turned on. */
+export const useDevice = () => useSyncExternalStore(subscribe, () => state, () => BEFORE);
+
+if (typeof window !== 'undefined') {
+  const own = matchMedia('(display-mode: standalone)');
+  state = { ...state, installed: own.matches };
+  own.addEventListener('change', () => set({ installed: own.matches }));
+  // Can fire before anything is on screen, so it is caught as soon as this file loads.
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    set({ offer: e as InstallEvent });
+  });
+  window.addEventListener('appinstalled', () => set({ offer: null }));
+}
+
+/** True when the browser showed its own install window, false when the person has to do it from a menu. */
+export async function install(): Promise<boolean> {
+  const { offer } = state;
+  if (!offer) return false;
+  // Each offer works once. The browser sends another if they say no.
+  set({ offer: null });
+  await offer.prompt();
+  return true;
+}
+
+/** How to install when the browser has no button for it. */
+export function installSteps(agent: string, touch = 0): string {
+  if (/iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && touch > 1)) return 'Tap Share, then Add to Home Screen.';
+  if (/Edg\//.test(agent)) return 'Open the ••• menu at the top right, then Apps, then Install this site as an app.';
+  if (/Android/.test(agent)) return 'Open the ⋮ menu, then Add to Home screen.';
+  if (/Chrome\//.test(agent)) return 'Open the ⋮ menu at the top right, then Cast, save and share, then Install page as app. If it says Open in SPARK, you already have it.';
+  if (/Macintosh/.test(agent) && /Safari\//.test(agent)) return 'In the menu bar at the top of the screen, choose File, then Add to Dock.';
+  return "This browser can't install apps. Open SPARK in Chrome or Edge and try again.";
+}
+
+const able = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const register = async () => {
+  await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
+  return navigator.serviceWorker.ready;
+};
+const tell = (sub: PushSubscription, hello = false) => {
+  const { endpoint, keys } = sub.toJSON();
+  return api('/api/push', { body: { endpoint, keys, hello } });
+};
+
+/** On opening the app: see where things stand, and make sure the server still has this browser under whoever is signed in. */
+export async function checkAlerts(): Promise<void> {
+  if (!able()) return set({ alerts: 'unsupported' });
+  if (Notification.permission === 'denied') return set({ alerts: 'blocked' });
+  try {
+    const sub = Notification.permission === 'granted' ? await (await register()).pushManager.getSubscription() : null;
+    if (sub) await tell(sub);
+    set({ alerts: sub ? 'on' : 'off' });
+  } catch {
+    set({ alerts: 'off' });
+  }
+}
+
+export async function turnOn(): Promise<void> {
+  // Asked first: some browsers only allow the question straight after a click.
+  const answer = await Notification.requestPermission();
+  if (answer !== 'granted') return set({ alerts: answer === 'denied' ? 'blocked' : 'off' });
+  const reg = await register();
+  const { key } = await api<{ key: string }>('/api/push');
+  // One left over from another copy of SPARK would be signed with the wrong key.
+  await (await reg.pushManager.getSubscription())?.unsubscribe();
+  await tell(await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), true);
+  set({ alerts: 'on' });
+}
+
+/** Also on signing out, so the next person at this computer doesn't get someone else's replies. */
+export async function turnOff(): Promise<void> {
+  if (!able()) return;
+  const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+  if (sub) {
+    await api('/api/push', { method: 'DELETE', body: { endpoint: sub.endpoint } }).catch(() => {});
+    await sub.unsubscribe();
+  }
+  set({ alerts: 'off' });
+}
+
+/** The number on the app's icon. */
+export function badge(n: number): void {
+  if ('setAppBadge' in navigator) void (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
+}

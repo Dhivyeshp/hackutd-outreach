@@ -83,6 +83,7 @@ model User {
   decided  Batch[]   @relation("decided")
   comments Comment[]
   notices  Notice[]
+  devices  PushDevice[]
 }
 
 /// One "send to these N people" action. Its emails go out from each contact's own POC.
@@ -259,4 +260,17 @@ model Alert {
   level     String
   message   String
   resolved  Boolean  @default(false)
+}
+
+/// A browser that asked for notifications. Someone can have several, such as a laptop and a phone.
+model PushDevice {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }

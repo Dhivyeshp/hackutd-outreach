@@ -23,6 +23,7 @@ Next.js (App Router) · TypeScript · Tailwind · Prisma + Neon Postgres · Auth
 - [Pauses and safety](#pauses-and-safety)
 - [Data model](#data-model)
 - [Screens](#screens)
+- [Install and notifications](#install-and-notifications)
 - [Local setup](#local-setup)
 - [Google Cloud setup](#google-cloud-setup)
 - [Deploy (Vercel)](#deploy-vercel)
@@ -201,6 +202,18 @@ Two separate things. **Status** is the relationship, like the sheet's Status col
 | Bounced / Failed | It did not arrive, with the reason |
 
 If **Sent mail** shows a red scheduler warning, cron-job.org has stopped calling SPARK.
+
+## Install and notifications
+
+SPARK installs from the browser like an app: **Install app** is on the landing page and in the menu. Chrome and Edge show their own install window, other browsers get a line saying where to click. The installed app is the live site in its own window, so it is always up to date.
+
+Notifications are turned on per browser, from the inbox or the menu, and arrive with SPARK closed as long as the browser may run in the background. People hear about:
+
+- a reply from one of their contacts, once the inbox check (`/api/cron/track`) finds it. Four or more at once arrive as one
+- a tag, or a new message in a team chat they are part of
+- emails waiting for approval (leads and admins), and the answer (whoever asked)
+
+There is nothing to set up: the key pair browsers ask for is worked out from `ENCRYPTION_KEY`. Change that and everyone has to turn notifications on again. Signing out turns them off for that browser. On an iPhone they only work after adding SPARK to the Home Screen.
 
 ## Local setup
 
