@@ -100,12 +100,12 @@ export function Keys({ items }: { items: [string, string][] }) {
     </span>
   );
 }
-const Key = ({ children }: { children: ReactNode }) => <kbd className="rounded-[3px] border border-b-2 border-zinc-400 px-1.5 font-sans text-xs font-semibold">{children}</kbd>;
+const Key = ({ children }: { children: ReactNode }) => <kbd className="rounded-[4px] bg-black/[0.06] px-1.5 py-0.5 font-sans text-[11px] font-medium">{children}</kbd>;
 
 export function KeyButton({ k, children, onClick, disabled }: { k: string; children: ReactNode; onClick: () => void; disabled?: boolean }) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} className="flex items-center gap-1.5 font-medium hover:underline disabled:opacity-40 disabled:no-underline">
-      <kbd aria-hidden className="hidden rounded-[3px] border border-b-2 border-zinc-400 px-1.5 font-sans text-xs font-semibold md:inline">{k}</kbd>
+    <button type="button" onClick={onClick} disabled={disabled} className="flex items-center gap-1.5 hover:underline disabled:opacity-40 disabled:no-underline">
+      <kbd aria-hidden className="hidden rounded-[4px] bg-black/[0.06] px-1.5 py-0.5 font-sans text-[11px] font-medium md:inline">{k}</kbd>
       {children}
     </button>
   );

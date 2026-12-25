@@ -43,7 +43,7 @@ Next.js (App Router) · TypeScript · Tailwind · Prisma + Supabase Postgres · 
 - The first emails of a send go out straight away. The cron below sends the rest.
 - A cron hits `/api/cron/send` every 5 minutes. Each organizer inside their 8am-7pm window sends a small batch (up to 200/hour, 8-16s random gaps, so about 17 per run).
 - A cron hits `/api/cron/track` every 30 minutes to detect replies, bounces and opt-outs.
-- The **Marketing | Industry** switch at the bottom of the sidebar picks whose list you are looking at: Marketing runs the faculty emails, Industry runs sponsorships. Your choice is remembered in your browser.
+- The **Marketing | Industry** switch at the bottom left (M and I, for people on both teams) picks whose list you are looking at: Marketing runs the faculty emails, Industry runs sponsorships. Your choice is remembered in your browser.
 - No open or click tracking. Every email gets a "reply STOP" line and the mailing address from the template.
 
 ## Architecture
@@ -319,11 +319,12 @@ Rows with no usable `best_email` are counted as "missing or bad emails" and skip
 
 **Approve what POCs send (leads):** the lead gives companies to POCs (the sheet's Assigned to column, or the POC column on Contacts). A POC picks who to email and asks to send, and the request waits under **Approvals**. There the lead sees the companies and the exact email, unticks anyone who should be left out, adds a note, and approves or sends it all back. Approved emails go out from the POC's own Gmail; the POC reads the answer in their inbox. The same page shows where every POC stands: assigned, not contacted, reached out, quiet for 7+ days, interested, confirmed. A lead's own sends for their team skip this step, so a lead can also email everyone's contacts directly from Contacts. To let POCs send without approval, untick the rule under Template > Sending rules (one setting per team).
 
-**Work through the inbox (POCs):** the sidebar has New email, Search, Inbox, Sent and Contacts, plus the lead pages for leads. The inbox has four tabs: Replies, Follow-ups, New and Team chat. Open a contact to see the whole Gmail thread, with the reply box under it and team chat beside it.
+**Work through the inbox (POCs):** the icons on the left are the menu, New email and Search. The menu has Inbox, Sent and Contacts, plus the lead pages for leads; a red dot means something needs approval. The inbox has four tabs: Replies, Follow-ups, New and Team chat. Open a contact to see the whole Gmail thread, with the reply box under it and team chat beside it.
 
 | Keys | Where | What |
 |---|---|---|
 | J / K, Enter, left / right | lists | move, open, change tab |
+| G then I, S or P | anywhere | go to Inbox, Sent or Contacts (leads also have A, R, T; admins O) |
 | C, / or Cmd/Ctrl+K | anywhere | new email, search |
 | R, Cmd/Ctrl+Enter, Z | conversation | reply, send, undo send |
 | E, H, M, Esc | conversation | no reply needed, put off a follow-up, team chat, back |

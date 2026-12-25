@@ -6,7 +6,7 @@ import { handle, ok } from '@/lib/http';
 import { getGlobalPause } from '@/lib/settings';
 import { allOrganizerStats, remainingForUser } from '@/lib/stats';
 
-const WHO = { id: true, email: true, name: true, company: true, uni: true } as const;
+const WHO = { id: true, email: true, name: true, company: true, uni: true, title: true, stage: true, notes: true } as const;
 /** The inbox shows the first ones; the counts are for all of them. */
 const SHOW = 25;
 

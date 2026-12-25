@@ -9,7 +9,7 @@ import { Compose } from './Compose';
 import { KindBoundary, KindProvider, useInboxCount, useKind, useWaiting } from './KindContext';
 import { useKeys } from './Mailbox';
 import { Toast } from './Toast';
-import { TEAM } from '@/lib/kind';
+import { TEAM, type Kind } from '@/lib/kind';
 import { forgetDrafts } from '@/lib/outbox';
 import type { ShellUser } from '@/lib/shell-user';
 
@@ -18,25 +18,24 @@ interface NavItem {
   href: string;
   label: string;
   icon: Icon;
+  /** Press G, then this. */
+  k: string;
 }
 const EVERYONE: NavItem[] = [
-  { href: '/', label: 'Inbox', icon: 'inbox' },
-  { href: '/activity', label: 'Sent', icon: 'sent' },
-  { href: '/contacts', label: 'Contacts', icon: 'people' },
+  { href: '/', label: 'Inbox', k: 'I', icon: 'inbox' },
+  { href: '/activity', label: 'Sent', k: 'S', icon: 'sent' },
+  { href: '/contacts', label: 'Contacts', k: 'P', icon: 'people' },
 ];
 const LEAD: NavItem[] = [
-  { href: '/admin/approvals', label: 'Approvals', icon: 'approve' },
-  { href: '/admin', label: 'Results', icon: 'results' },
-  { href: '/admin/template', label: 'Template', icon: 'template' },
-  { href: '/admin/organizers', label: 'Team', icon: 'team' },
+  { href: '/admin/approvals', label: 'Approvals', k: 'A', icon: 'approve' },
+  { href: '/admin', label: 'Results', k: 'R', icon: 'results' },
+  { href: '/admin/template', label: 'Template', k: 'T', icon: 'template' },
+  { href: '/admin/organizers', label: 'Team', k: 'O', icon: 'team' },
 ];
 /** Pages that fill the window and scroll inside: the inboxes, the sheet and the board. */
 const FULL = new Set(['/', '/activity', '/contacts', '/admin/approvals', '/review']);
 /** Pages built around a wide table or two columns. */
 const WIDE = new Set(['/admin/template', '/admin/organizers']);
-
-/** Every page brings its own Shell, so this keeps the opening animation to real page loads, not every click. */
-let opened = false;
 
 export function Shell({ user, children }: { user: ShellUser; children: ReactNode }) {
   return (
@@ -49,10 +48,6 @@ export function Shell({ user, children }: { user: ShellUser; children: ReactNode
 function Frame({ children }: { children: ReactNode }) {
   const { kind, setKind, user } = useKind();
   const pathname = usePathname();
-  const [opening] = useState(() => !opened);
-  useEffect(() => {
-    opened = true;
-  }, []);
   const isLead = user.leads.includes(kind);
   const leadPages = isLead ? LEAD.filter((i) => user.isAdmin || i.href !== '/admin/organizers') : [];
   // The server refuses the data either way; this is so the page says why instead of showing errors.
@@ -60,14 +55,14 @@ function Frame({ children }: { children: ReactNode }) {
     pathname === '/admin/organizers' && !user.isAdmin
       ? 'Only admins can manage the team. Ask one to invite someone or change a role.'
       : pathname.startsWith('/admin') && !isLead
-        ? `You don't lead ${TEAM[kind].name}, so there is nothing to manage here. Pick your own team's tab.`
+        ? `You don't lead ${TEAM[kind].name}, so there is nothing to manage here. Switch to your own team.`
         : null;
   const waiting = useWaiting(user.leads.length > 0);
-  const toApprove = waiting.FACULTY + waiting.SPONSOR;
   // Import lives under Contacts, review and conversations under Inbox.
   const onContact = pathname.startsWith('/c/');
   const current = pathname === '/admin/import' ? '/contacts' : pathname === '/review' || onContact ? '/' : pathname;
   const inbox = useInboxCount();
+  const menuCount = waiting.FACULTY + waiting.SPONSOR;
   const router = useRouter();
   const [composing, setComposing] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
@@ -77,6 +72,32 @@ function Frame({ children }: { children: ReactNode }) {
   };
   useKeys({ c: composing ? undefined : compose, '/': openSearch });
 
+  // G then a letter goes to a page. Caught first, so the letter doesn't also do what it does on this screen.
+  const pages = [...EVERYONE, ...leadPages];
+  const goTo = useRef<(k: string) => boolean>(() => false);
+  useEffect(() => {
+    goTo.current = (k) => {
+      const page = pages.find((p) => p.k.toLowerCase() === k);
+      if (page) router.push(page.href);
+      return !!page;
+    };
+  });
+  useEffect(() => {
+    let since = 0;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input:not([type=checkbox]), textarea, select, dialog')) return;
+      const k = e.key.toLowerCase();
+      const waitingForLetter = Date.now() - since < 1200;
+      since = 0;
+      if (waitingForLetter && goTo.current(k)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      } else if (k === 'g') since = Date.now();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
   const full = (FULL.has(pathname) || onContact) && !offLimits;
   const body = (
     <KindBoundary keep={pathname === '/admin/import'}>
@@ -84,29 +105,29 @@ function Frame({ children }: { children: ReactNode }) {
     </KindBoundary>
   );
 
+  // One contact belongs to one team, so switching leaves it for the other team's inbox.
+  const pickTeam = (k: Kind) => {
+    setKind(k);
+    if (onContact) router.push('/');
+  };
   const link = (item: NavItem) => {
     const n = item.href === '/' ? inbox : item.href === '/admin/approvals' ? waiting[kind] : 0;
     return (
-      <Link key={item.href} href={item.href} onClick={() => drawer.current?.close()} aria-current={current === item.href ? 'page' : undefined} className={`flex items-center gap-3 rounded-[6px] px-3 py-1.5 ${current === item.href ? 'bg-[#ffdce9] font-bold' : 'hover:bg-black/5'}`}>
+      <Link key={item.href} href={item.href} onClick={() => drawer.current?.close()} aria-current={current === item.href ? 'page' : undefined} className={`flex items-center gap-3 rounded-[6px] px-3 py-1.5 ${current === item.href ? 'bg-black/[0.06] font-bold' : 'hover:bg-black/[0.04]'}`}>
         <Glyph name={item.icon} />
         {item.label}
-        {n > 0 && <span className="ml-auto text-xs font-bold tabular-nums" aria-label={`${n} waiting`}>{n}</span>}
+        {n > 0 && <span className="text-xs tabular-nums text-muted" aria-label={`${n} waiting`}>{n}</span>}
+        <Kbd>G {item.k}</Kbd>
       </Link>
     );
   };
   const side = (
-    <div className="flex h-full flex-col overflow-y-auto px-3 pb-3 text-[15px]">
+    <div className="flex h-full flex-col overflow-y-auto px-3 pb-4 text-sm">
       {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG, nothing to optimise */}
-      <img src="/brand/hackutd-on-light.svg" alt="HackUTD" width={98} height={28} className={`mx-3 mb-4 mt-4 shrink-0 self-start ${opening ? 'comet' : ''}`} />
-      <button type="button" onClick={compose} className="flex h-11 shrink-0 items-center gap-3 rounded-[6px] bg-ink px-3 font-bold text-white transition hover:bg-[#3a3a3a] active:scale-[0.98]">
-        <Glyph name="write" /> New email <Kbd dark>C</Kbd>
-      </button>
-      <button type="button" onClick={() => { drawer.current?.close(); openSearch(); }} className="mt-2 flex shrink-0 items-center gap-3 rounded-[6px] px-3 py-1.5 hover:bg-black/5">
-        <Glyph name="search" /> Search <Kbd>⌘K</Kbd>
-      </button>
-      <nav aria-label="Main" className="mt-3 space-y-0.5">
+      <img src="/brand/hackutd-on-light.svg" alt="HackUTD" width={98} height={28} className={`mx-3 mb-5 mt-5 shrink-0 self-start`} />
+      <nav aria-label="Main" className="space-y-0.5">
         {EVERYONE.map(link)}
-        {leadPages.length > 0 && <p className="px-3 pb-1 pt-5 text-sm text-muted">Leading {TEAM[kind].name}</p>}
+        {leadPages.length > 0 && <p className="px-3 pb-1 pt-5 text-xs text-muted">Leading {TEAM[kind].name}</p>}
         {leadPages.map(link)}
       </nav>
       <div className="mt-auto space-y-3 pt-6 text-sm">
@@ -118,8 +139,7 @@ function Frame({ children }: { children: ReactNode }) {
                 type="button"
                 aria-pressed={kind === k}
                 title={TEAM[k].does}
-                // One contact belongs to one team, so switching leaves it for the other team's inbox.
-                onClick={() => { setKind(k); if (onContact) router.push('/'); }}
+                onClick={() => pickTeam(k)}
                 className={`rounded-[5px] py-1 ${kind === k ? 'bg-white font-bold shadow-sm' : 'text-[#555] hover:text-ink'}`}
               >
                 {TEAM[k].name}
@@ -138,7 +158,6 @@ function Frame({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex h-dvh flex-col">
-      <div aria-hidden className={`h-[3px] shrink-0 bg-brand ${opening ? 'sweep' : ''}`} />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2 md:hidden">
           <button type="button" aria-label="Menu" className="p-1.5" onClick={() => drawer.current?.showModal()}><Glyph name="menu" /></button>
@@ -146,8 +165,22 @@ function Frame({ children }: { children: ReactNode }) {
           <button type="button" className="ml-auto p-1.5" aria-label="Search" onClick={openSearch}><Glyph name="search" /></button>
           <button type="button" className="p-1.5" aria-label="New email" onClick={compose}><Glyph name="write" /></button>
         </header>
-        <aside className="hidden w-[212px] shrink-0 bg-[#f6f6f6] md:block">{side}</aside>
-        <dialog ref={drawer} aria-label="Menu" onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()} className="m-0 h-dvh max-h-none w-64 bg-[#f6f6f6] p-0 text-ink backdrop:bg-black/40">{side}</dialog>
+        {/* All that stays on screen: the menu, search, a new email, and which team's mail this is. */}
+        <div className="hidden w-14 shrink-0 flex-col items-center gap-1 py-3.5 md:flex">
+          <RailButton label={menuCount ? `Menu, ${menuCount} to approve` : 'Menu'} icon="menu" dot={menuCount > 0} onClick={() => drawer.current?.showModal()} />
+          <RailButton label="New email" hint="C" icon="write" onClick={compose} />
+          <RailButton label="Search" hint="⌘K" icon="search" onClick={openSearch} />
+          {user.teams.length > 1 && (
+            <div role="group" aria-label="Team" className="mt-auto space-y-1.5">
+              {user.teams.map((k) => (
+                <button key={k} type="button" aria-label={TEAM[k].name} aria-pressed={kind === k} title={`${TEAM[k].name}, ${TEAM[k].does.toLowerCase()}`} onClick={() => pickTeam(k)} className={`flex size-8 items-center justify-center rounded-[8px] text-xs font-bold ${kind === k ? 'bg-ink text-white' : 'bg-black/[0.06] text-muted hover:text-ink'}`}>
+                  {TEAM[k].name[0]}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <dialog ref={drawer} aria-label="Menu" onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()} className="m-0 h-dvh max-h-none w-64 bg-white p-0 text-ink shadow-2xl backdrop:bg-black/20">{side}</dialog>
         {full ? (
           <main className="flex min-h-0 min-w-0 flex-1 flex-col">{body}</main>
         ) : (
@@ -156,14 +189,23 @@ function Frame({ children }: { children: ReactNode }) {
           </main>
         )}
       </div>
-      <CommandMenu pages={[...EVERYONE, ...leadPages]} />
+      <CommandMenu pages={pages} />
       {composing && <Compose key={kind} onClose={() => setComposing(false)} />}
       <Toast />
     </div>
   );
 }
 
-const Kbd = ({ children, dark = false }: { children: ReactNode; dark?: boolean }) => <kbd aria-hidden className={`ml-auto hidden rounded-[3px] px-1.5 py-0.5 font-sans text-xs font-semibold md:inline ${dark ? 'bg-white/15' : 'bg-black/[0.07] text-[#555]'}`}>{children}</kbd>;
+function RailButton({ label, hint, icon, dot, onClick }: { label: string; hint?: string; icon: Icon; dot?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" aria-label={label} title={hint ? `${label} (${hint})` : label} onClick={onClick} className="relative flex size-9 items-center justify-center rounded-[8px] text-[#55555c] hover:bg-black/[0.05] hover:text-ink">
+      <Glyph name={icon} />
+      {dot && <span aria-hidden className="absolute right-1 top-1 size-2 rounded-full bg-scarlet ring-2 ring-white" />}
+    </button>
+  );
+}
+
+const Kbd = ({ children }: { children: ReactNode }) => <kbd aria-hidden className="ml-auto hidden font-sans text-[11px] text-muted md:inline">{children}</kbd>;
 
 const PATHS: Record<Icon, string> = {
   inbox: 'M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6z',
@@ -184,7 +226,7 @@ const Glyph = ({ name }: { name: Icon }) => (
 export function PageTitle({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-bold leading-none">{children}</h1>
+      <h1 className="text-xl font-bold leading-none">{children}</h1>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
   );

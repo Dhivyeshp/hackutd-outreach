@@ -72,11 +72,11 @@ export function Compose({ onClose }: { onClose: () => void }) {
         if (e.key === 'Escape') onClose();
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ids.length) setChecking(true);
       }}
-      className="rise fixed bottom-0 right-0 z-30 w-full rounded-t-[8px] border border-zinc-300 bg-white text-sm shadow-2xl sm:right-8 sm:w-[30rem]"
+      className="rise fixed bottom-0 right-0 z-30 w-full rounded-t-[10px] border border-zinc-300 bg-white text-sm shadow-2xl sm:right-8 sm:w-[30rem]"
     >
-      <div className="flex items-center justify-between rounded-t-[7px] bg-ink px-5 py-3 text-white">
-        <h2 className="text-base font-bold !tracking-[-0.02em]">New email</h2>
-        <button type="button" className="text-white/70 hover:text-white" onClick={onClose}>Close</button>
+      <div className="flex items-center justify-between rounded-t-[7px] px-5 pb-1 pt-4">
+        <h2 className="text-[15px] font-bold">New email</h2>
+        <button type="button" className="text-muted hover:text-ink" onClick={onClose}>Close</button>
       </div>
       <div className="relative border-b border-line px-5 py-3">
         <div className="flex max-h-32 flex-wrap items-center gap-1.5 overflow-y-auto">
@@ -88,7 +88,7 @@ export function Compose({ onClose }: { onClose: () => void }) {
             </span>
           ))}
           {bulk.length > 0 && (
-            <span className="flex items-center gap-1.5 rounded-full bg-blush py-1 pl-3 pr-2">
+            <span className="flex items-center gap-1.5 rounded-full bg-wash py-1 pl-3 pr-2">
               {plural(bulk.length, 'contact')} not emailed yet
               <button type="button" aria-label="Remove them" className="text-muted hover:text-ink" onClick={() => setBulk([])}>×</button>
             </span>
@@ -122,7 +122,7 @@ export function Compose({ onClose }: { onClose: () => void }) {
         {options.length > 0 && (
           <ul role="listbox" id="compose-people" aria-label="Contacts" className="absolute inset-x-5 top-full z-10 border border-line bg-white py-1 shadow-lg">
             {options.map((p, i) => (
-              <li key={p.id} id={`to-${p.id}`} role="option" aria-selected={i === at} onMouseDown={(e) => { e.preventDefault(); add(p); }} className={`flex cursor-pointer gap-3 px-3 py-1.5 ${i === at ? 'bg-blush' : 'hover:bg-wash'}`}>
+              <li key={p.id} id={`to-${p.id}`} role="option" aria-selected={i === at} onMouseDown={(e) => { e.preventDefault(); add(p); }} className={`flex cursor-pointer gap-3 px-3 py-1.5 ${i === at ? 'bg-[#f3f3f5]' : 'hover:bg-wash'}`}>
                 <span className="shrink-0">{nameOf(p)}</span>
                 <span className="truncate text-muted">{p.email}</span>
               </li>

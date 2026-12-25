@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/client-api';
 import type { DeliveryState, JobHealth } from '@/lib/delivery';
+import type { Stage } from '@/lib/stage';
 import { useKind } from './KindContext';
 import { MailRows, MailTabs } from './MailList';
 import { Loading, Button, Notice, Person, Status, ago, linkCls, plural, tdCls, thCls, type Tone } from './ui';
@@ -17,7 +18,7 @@ interface Data {
   counts: Record<Exclude<View, 'sends'>, number>;
   batches: { id: string; name: string; by: string; createdAt: string; approval: 'WAITING' | 'APPROVED' | 'REJECTED'; approvedBy: string | null; total: number; waiting: number; replied: number; problems: number }[];
   rows: {
-    id: string; email: string; name: string; org: string; sender: string; variant: string | null; state: DeliveryState;
+    id: string; email: string; name: string; org: string; title: string; stage: Stage; notes: string; sender: string; variant: string | null; state: DeliveryState;
     sentAt: string | null; repliedAt: string | null; bouncedAt: string | null; detail: string | null; canRetry: boolean; gmailUrl: string | null;
   }[];
 }
@@ -111,7 +112,7 @@ export function ActivityLog() {
           </Button>
         }
       />
-      <div className="shrink-0 space-y-2 px-4 pb-3 text-sm empty:hidden md:px-8">
+      <div className="shrink-0 space-y-2 px-4 pb-3 text-sm empty:hidden md:px-6">
         <JobNotice jobs={data.jobs} />
         {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
         {showing && <p>Only {showing}. <button type="button" className={linkCls} onClick={() => setBatch('')}>Show all sends</button></p>}
@@ -123,7 +124,7 @@ export function ActivityLog() {
       </div>
       <div role="tabpanel" aria-label={TABS.find((t) => t.id === view)?.label} className="min-h-0 flex-1 overflow-y-auto">
         {view === 'sends' ? (
-          <div className="px-4 md:px-8">
+          <div className="px-4 md:px-6">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="border-b border-line"><tr>{['Send', 'Started by', 'Approved by', 'Emails', 'Still waiting', 'Replied', 'Problems', ''].map((h, i) => <th key={i} className={thCls}>{h}</th>)}</tr></thead>
@@ -161,13 +162,14 @@ export function ActivityLog() {
               rows={data.rows.map((r) => ({
                 id: r.id,
                 who: r.org || r.name || r.email,
+                about: { org: r.org, name: r.name, email: r.email, title: r.title, stage: r.stage, notes: r.notes, poc: r.sender },
                 unread: r.state === 'replied',
                 what: (
                   <>
-                    <span title={STATE[r.state].means} className={`font-semibold ${TONE[STATE[r.state].tone]}`}>{STATE[r.state].label}</span>
-                    <span className="ml-3 font-medium text-muted">
+                    <span title={STATE[r.state].means} className={`${TONE[STATE[r.state].tone]}`}>{STATE[r.state].label}</span>
+                    <span className="ml-3 font-normal text-muted">
                       {r.detail ?? (r.state === 'waiting' ? 'goes out on the next run' : r.state === 'replied' && r.repliedAt ? ago(r.repliedAt) : r.email)}
-                      {senders && r.sender && `, from ${r.sender}`}
+                      {senders && r.sender && <span className="xl:hidden">, from {r.sender}</span>}
                       {r.variant && `, version ${r.variant}`}
                     </span>
                   </>
@@ -175,8 +177,8 @@ export function ActivityLog() {
                 when: r.sentAt ? ago(r.sentAt) : '',
               }))}
             />
-            {!data.rows.length && <p className="px-4 py-6 text-sm text-muted md:px-8">{view === 'problems' ? 'No bounces or failures.' : 'Nothing here yet. Press New email to start.'}</p>}
-            {data.rows.length === 200 && <p className="px-4 py-3 text-sm text-muted md:px-8">Showing the latest 200.</p>}
+            {!data.rows.length && <p className="px-4 py-6 text-sm text-muted md:px-6">{view === 'problems' ? 'No bounces or failures.' : 'Nothing here yet. Press New email to start.'}</p>}
+            {data.rows.length === 200 && <p className="px-4 py-3 text-sm text-muted md:px-6">Showing the latest 200.</p>}
           </>
         )}
       </div>

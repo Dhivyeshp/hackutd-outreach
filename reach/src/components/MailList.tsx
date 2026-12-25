@@ -4,13 +4,41 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type ReactNode } from 'react';
 import { draftOf } from '@/lib/outbox';
+import { STAGE_LABEL, type Stage } from '@/lib/stage';
 import { useKeys } from './Mailbox';
+
+export interface Contact {
+  org: string;
+  name: string;
+  email: string;
+  title?: string;
+  stage: Stage;
+  notes: string;
+  poc?: string | null;
+}
+
+/** Who you're looking at, down the right side. */
+export function ContactCard({ org, name, email, title, stage, notes, poc }: Contact) {
+  const heading = name || org || email;
+  return (
+    <div className="text-[13px] leading-relaxed">
+      <p className="text-[15px] font-bold">{heading}</p>
+      {email !== heading && <p className="break-words text-muted">{email}</p>}
+      {(title || (org && org !== heading)) && <p className="mt-3">{[title, org !== heading && org].filter(Boolean).join(', ')}</p>}
+      <p className="mt-3">{STAGE_LABEL[stage]}</p>
+      {poc && <p className="text-muted">POC {poc}</p>}
+      {notes && <p className="mt-3 line-clamp-6 whitespace-pre-wrap break-words">{notes}</p>}
+    </div>
+  );
+}
 
 export interface MailRow {
   id: string;
   who: string;
   what: ReactNode;
   when: string;
+  /** Shown beside the list while this row is current. */
+  about?: Contact;
   /** Waiting on this person, so it stands out like an unread email. */
   unread?: boolean;
 }
@@ -26,12 +54,12 @@ export function MailTabs<T extends string>({ label, items, value, onChange, acti
   const turn = (by: number) => onChange(items[(at + by + items.length) % items.length].id);
   useKeys({ arrowright: () => turn(1), arrowleft: () => turn(-1) });
   return (
-    <div className="flex shrink-0 items-center gap-x-6 px-4 pb-3 pt-5 md:px-8">
+    <div className="flex shrink-0 items-center gap-x-6 px-4 pb-4 pt-5 text-[15px] md:px-6">
       <div role="tablist" aria-label={label} className="flex min-w-0 flex-1 gap-6 overflow-x-auto">
         {items.map((s) => (
-          <button key={s.id} type="button" role="tab" aria-selected={s.id === value} onClick={() => onChange(s.id)} className={`whitespace-nowrap font-display text-xl tracking-[-0.03em] ${s.id === value ? 'font-bold' : 'text-[#767676] hover:text-ink'}`}>
+          <button key={s.id} type="button" role="tab" aria-selected={s.id === value} onClick={() => onChange(s.id)} className={`whitespace-nowrap ${s.id === value ? 'font-bold' : 'text-muted hover:text-ink'}`}>
             {s.label}
-            {!!s.total && <span className={`ml-1.5 text-sm tabular-nums tracking-normal ${s.id === value ? 'text-scarlet' : ''}`}>{s.total}</span>}
+            {!!s.total && <span className={`ml-1.5 text-xs font-normal tabular-nums text-muted`}>{s.total}</span>}
           </button>
         ))}
       </div>
@@ -57,31 +85,34 @@ export function MailRows({ rows, actionsFor }: { rows: MailRow[]; actionsFor?: (
   useKeys({ j: () => move(1), arrowdown: () => move(1), k: () => move(-1), arrowup: () => move(-1), enter: go, o: go, ...Object.fromEntries(actions.map((a) => [a.k.toLowerCase(), a.run])) });
 
   return (
-    <ul>
-      {rows.map((r, i) => {
-        const on = i === at;
-        return (
-          <li key={r.id} data-current={on || undefined} onMouseMove={() => !on && setCursor(i)} className={`flex items-center border-b border-[#efefef] ${on ? 'bg-blush shadow-[inset_3px_0_var(--color-scarlet)]' : ''}`}>
-            <Link ref={on ? row : undefined} href={`/c/${r.id}`} className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 px-4 py-2.5 text-[15px] outline-none sm:grid-cols-[12rem_minmax(0,1fr)_auto] md:pl-8">
-              <span className={`truncate ${r.unread ? 'font-bold' : ''}`}>{r.who}</span>
-              <span className={`truncate max-sm:order-last max-sm:col-span-2 ${r.unread ? '' : 'text-muted'}`}>
-                {draftOf(r.id) && <span className="mr-2 text-[#b80045]">Draft</span>}
-                {r.what}
-              </span>
-              <span className={`text-sm tabular-nums text-muted md:pr-4 ${on && actions.length ? 'sm:hidden' : ''}`}>{r.when}</span>
-            </Link>
-            {on && actions.length > 0 && (
-              <span className="hidden shrink-0 gap-4 pr-8 text-sm sm:flex">
-                {actions.map((a) => (
-                  <button key={a.k} type="button" onClick={a.run} className="font-medium hover:underline">
-                    {a.label} <kbd aria-hidden className="ml-0.5 rounded-[3px] bg-white px-1.5 py-0.5 font-sans text-xs font-semibold">{a.k}</kbd>
-                  </button>
-                ))}
-              </span>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+    <div className="flex items-start">
+      <ul className="min-w-0 flex-1">
+        {rows.map((r, i) => {
+          const on = i === at;
+          return (
+            <li key={r.id} data-current={on || undefined} onMouseMove={() => !on && setCursor(i)} className={`flex items-center ${on ? 'bg-[#f3f3f5] shadow-[inset_2px_0_var(--color-scarlet)]' : ''}`}>
+              <Link ref={on ? row : undefined} href={`/c/${r.id}`} className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 px-4 py-2.5 text-sm outline-none sm:grid-cols-[11rem_minmax(0,1fr)_auto] md:pl-6">
+                <span className={`truncate ${r.unread ? 'font-bold' : ''}`}>{r.who}</span>
+                <span className={`truncate max-sm:order-last max-sm:col-span-2 ${r.unread ? '' : 'text-muted'}`}>
+                  {draftOf(r.id) && <span className="mr-2 text-[#b80045]">Draft</span>}
+                  {r.what}
+                </span>
+                <span className={`text-xs tabular-nums text-muted md:pr-2 ${on && actions.length ? 'sm:hidden' : ''}`}>{r.when}</span>
+              </Link>
+              {on && actions.length > 0 && (
+                <span className="hidden shrink-0 gap-4 pr-6 text-xs sm:flex">
+                  {actions.map((a) => (
+                    <button key={a.k} type="button" onClick={a.run} className="font-medium hover:underline">
+                      {a.label} <kbd aria-hidden className="ml-0.5 rounded-[3px] bg-white px-1.5 py-0.5 font-sans text-xs font-semibold">{a.k}</kbd>
+                    </button>
+                  ))}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {current?.about && <aside aria-label="Contact" className="sticky top-0 hidden w-[300px] shrink-0 px-7 pb-6 pt-1 xl:block"><ContactCard {...current.about} /></aside>}
+    </div>
   );
 }

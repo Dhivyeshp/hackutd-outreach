@@ -27,7 +27,7 @@ export function Button({ variant = 'primary', className = '', ...props }: Button
     <button
       type="button"
       {...props}
-      className={`inline-flex h-9 items-center justify-center whitespace-nowrap rounded-[3px] px-3.5 text-sm font-medium transition duration-150 enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 ${variants[variant]} ${className}`}
+      className={`inline-flex h-9 items-center justify-center whitespace-nowrap rounded-[5px] px-3.5 text-sm font-medium transition duration-150 enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 ${variants[variant]} ${className}`}
     />
   );
 }
@@ -39,7 +39,7 @@ export function Figures({ items }: { items: { label: string; value: ReactNode; h
       {items.map((i) => (
         <div key={i.label}>
           <dt className="text-sm text-muted">{i.label}</dt>
-          <dd className="mt-0.5 font-display text-4xl font-medium tracking-[-0.04em]">{typeof i.value === 'number' ? i.value.toLocaleString() : i.value}</dd>
+          <dd className="mt-0.5 font-display text-3xl font-medium tracking-[-0.02em]">{typeof i.value === 'number' ? i.value.toLocaleString() : i.value}</dd>
           {i.hint && <dd className="text-xs text-muted">{i.hint}</dd>}
         </div>
       ))}

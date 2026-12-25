@@ -5,7 +5,7 @@ import { Notice } from './ui';
 /** What someone sees before they sign in. The companies and people in the pictures are made up. */
 export function LoginScreen({ denied }: { denied: boolean }) {
   return (
-    <div className="overflow-x-clip bg-white">
+    <div className="brand-type overflow-x-clip bg-white">
       <header className="sticky top-0 z-20 bg-[#f0f0f0]/95">
         <div className="mx-auto flex max-w-6xl items-center gap-8 px-5 py-4 text-sm">
           {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG, nothing to optimise */}
