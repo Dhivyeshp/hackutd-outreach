@@ -219,7 +219,7 @@ const PATHS: Record<Icon, string> = {
   search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 21 21',
   menu: 'M3 6h18M3 12h18M3 18h18',
 };
-const Glyph = ({ name }: { name: Icon }) => (
+export const Glyph = ({ name }: { name: Icon }) => (
   <svg aria-hidden viewBox="0 0 24 24" width={18} height={18} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round" className="shrink-0"><path d={PATHS[name]} /></svg>
 );
 

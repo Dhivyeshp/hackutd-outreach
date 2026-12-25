@@ -2,7 +2,7 @@
 
 /* HackUTD Brand Guidelines, March 2026. Soft black, soft white and scarlet lead; purple, orange and amber support. */
 @theme {
-  /* The app is set in Inter: it stays easy to read at mail sizes. The landing page keeps the brand's own type (.brand-type). */
+  /* Inter everywhere: it stays easy to read at mail sizes. */
   --font-sans: var(--font-inter), system-ui, sans-serif;
   --font-display: var(--font-inter), system-ui, sans-serif;
   --font-weight-bold: 600;
@@ -38,15 +38,17 @@ h2 {
   letter-spacing: -0.02em;
 }
 
-/* HackUTD's type. Satoshi isn't on Google Fonts and the guide names DM Sans as the stand-in, so Satoshi shows only where it's installed. */
-.brand-type {
-  --font-display: 'Satoshi', var(--font-dm-sans), system-ui, sans-serif;
-  --font-weight-bold: 700;
-  font-family: var(--font-dm-sans), system-ui, sans-serif;
+/* Big, calm headlines on the landing page: large rather than heavy. */
+.landing-title {
   font-weight: 500;
+  line-height: 1.06;
+  letter-spacing: -0.035em;
 }
-.brand-type :is(h1, h2) {
-  letter-spacing: -0.04em;
+
+/* Colour running through a few words. */
+.shine {
+  background-image: linear-gradient(90deg, #6c17fe, #e00053, #d9480f, #6c17fe);
+  background-size: 200% 100%;
 }
 
 input[type='checkbox'] {
@@ -135,6 +137,12 @@ input[type='checkbox'] {
   .drift {
     animation: fade 0.9s ease-out backwards, drift 18s ease-in-out infinite alternate;
   }
+  .dashes {
+    animation: dashes 1.4s linear infinite;
+  }
+  .shine {
+    animation: shine 3s linear infinite;
+  }
   .dot-in {
     animation: fade 0.3s ease-out 0.7s backwards;
   }
@@ -155,6 +163,12 @@ input[type='checkbox'] {
   0% { opacity: 0; transform: translate(-16px, -16px); }
   45%, 65% { opacity: 1; transform: none; }
   100% { opacity: 0; transform: translate(12px, 12px); }
+}
+@keyframes dashes {
+  to { stroke-dashoffset: -28; }
+}
+@keyframes shine {
+  to { background-position: -200% 0; }
 }
 @keyframes sweep {
   from { transform: scaleX(0); }
