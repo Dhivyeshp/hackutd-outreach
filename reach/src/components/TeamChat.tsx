@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 're
 import { flushSync } from 'react-dom';
 import { splitTags, tagBeingTyped, type Taggable } from '@/lib/chat';
 import { api } from '@/lib/client-api';
+import { poll } from '@/lib/poll';
 import { announceInbox } from './KindContext';
 import { Button, ago, areaCls } from './ui';
 
@@ -37,8 +38,8 @@ export function TeamChat({ contactId }: { contactId: string }) {
   useEffect(() => {
     void load();
     // Reading marks messages as read, so don't do it behind someone's back in a hidden tab.
-    const t = setInterval(() => document.visibilityState === 'visible' && void load(), 10_000);
-    return () => clearInterval(t);
+    const stop = poll(load, 10_000);
+    return stop;
   }, [load]);
   const count = chat?.comments.length ?? 0;
   useEffect(() => {

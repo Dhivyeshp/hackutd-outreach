@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/client-api';
+import { poll } from '@/lib/poll';
 import type { DeliveryState, JobHealth } from '@/lib/delivery';
+import { SEND_EVERY_MIN, TRACK_EVERY_MIN } from '@/lib/scheduler';
 import type { Stage } from '@/lib/stage';
 import { useKind } from './KindContext';
 import { MailRows, MailTabs } from './MailList';
@@ -45,13 +47,13 @@ function JobNotice({ jobs }: { jobs: Data['jobs'] }) {
       {send.health !== 'ok' && (
         <p>
           <strong>The scheduled sender {send.health === 'never' ? 'has never run' : `stopped running (last ran ${ago(send.lastRun)})`}.</strong> Only the first few emails of a send go out until it&apos;s fixed. Check the
-          cron-job.org job that calls <code>/api/cron/send</code> every 5 minutes.
+          cron-job.org job that calls <code>/api/cron/send</code> every {SEND_EVERY_MIN} minutes.
         </p>
       )}
       {track.health !== 'ok' && (
         <p>
           <strong>Replies and bounces {track.health === 'never' ? 'have never been checked on schedule' : `were last checked ${ago(track.lastRun)}`}.</strong> Statuses below may be out of date. Check the job that calls{' '}
-          <code>/api/cron/track</code> every 30 minutes.
+          <code>/api/cron/track</code> every {TRACK_EVERY_MIN} minutes.
         </p>
       )}
     </Notice>
@@ -75,8 +77,8 @@ export function ActivityLog() {
   }, [kind, view, batch]);
   useEffect(() => {
     void load();
-    const t = setInterval(load, 10_000);
-    return () => clearInterval(t);
+    const stop = poll(load, 10_000);
+    return stop;
   }, [load]);
 
   async function act<T>(body: object, done: (r: T) => string) {

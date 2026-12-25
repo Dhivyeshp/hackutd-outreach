@@ -1,3 +1,4 @@
+import { minutesIntoDay } from './scheduler';
 /** Plain-language delivery state for one email. Pure, so the wording is tested and shared by every screen. */
 export type DeliveryState = 'review' | 'waiting' | 'sending' | 'accepted' | 'delivered' | 'replied' | 'bounced' | 'failed' | 'opted_out';
 
@@ -64,5 +65,8 @@ export type JobHealth = 'ok' | 'late' | 'never';
 /** The scheduler lives outside this app (cron-job.org), so a job that stops calling is the first thing to rule out. */
 export function jobHealth(lastRun: Date | null, everyMinutes: number, now = new Date()): JobHealth {
   if (!lastRun) return 'never';
-  return now.getTime() - lastRun.getTime() > everyMinutes * 3 * 60_000 ? 'late' : 'ok';
+  const quiet = (now.getTime() - lastRun.getTime()) / 60_000;
+  // Nights are off, so a gap only counts from this morning unless it is a whole day.
+  const today = minutesIntoDay(now);
+  return quiet > 24 * 60 || (today !== null && Math.min(quiet, today) > everyMinutes * 3) ? 'late' : 'ok';
 }

@@ -12,14 +12,14 @@ HackUTD organizers send personalized outreach emails to their assigned contacts 
 | Default verification | `unknown` (sent only if you allow it) | `valid` |
 | Template row | `default` | `sponsor` |
 
-Next.js (App Router) · TypeScript · Tailwind · Prisma + Supabase Postgres · Auth.js (Google) · Gmail API · Vercel
+Next.js (App Router) · TypeScript · Tailwind · Prisma + Neon Postgres · Auth.js (Google) · Gmail API · Vercel
 
 ## Contents
 
 - [How it works](#how-it-works)
 - [Architecture](#architecture)
 - [A contact's life](#a-contacts-life)
-- [What happens every 5 minutes](#what-happens-every-5-minutes)
+- [What happens every 15 minutes](#what-happens-every-15-minutes)
 - [Pauses and safety](#pauses-and-safety)
 - [Data model](#data-model)
 - [Screens](#screens)
@@ -41,8 +41,8 @@ Next.js (App Router) · TypeScript · Tailwind · Prisma + Supabase Postgres · 
 - **Team leads** run one team: they import, assign, edit the template, approve and see results for Marketing or Industry only. **Admins** run both teams and the Team page, where roles are set.
 - On **Contacts**, tick people or type a number like 50 and press **Select**, then **Email these 50**. Each email goes out from that contact's POC. A lead can send for everyone on their team; an organizer can send only to their own contacts.
 - The first emails of a send go out straight away. The cron below sends the rest.
-- A cron hits `/api/cron/send` every 5 minutes. Each organizer inside their 8am-7pm window sends a small batch (up to 200/hour, 8-16s random gaps, so about 17 per run).
-- A cron hits `/api/cron/track` every 30 minutes to detect replies, bounces and opt-outs.
+- A cron hits `/api/cron/send` every 15 minutes from 8am to 7pm. Each organizer inside their 8am-7pm window sends a small batch (8-16s random gaps, about 22 per run, so roughly 90 an hour each).
+- A cron hits `/api/cron/track` every 30 minutes from 8am to 7pm to detect replies, bounces and opt-outs.
 - The **Marketing | Industry** switch at the bottom left (M and I, for people on both teams) picks whose list you are looking at: Marketing runs the faculty emails, Industry runs sponsorships. Your choice is remembered in your browser.
 - No open or click tracking. Every email gets a "reply STOP" line and the mailing address from the template.
 
@@ -58,10 +58,10 @@ flowchart LR
       SEND["/api/cron/send"]
       TRACK["/api/cron/track"]
     end
-    CRON[cron-job.org] -- "every 5 min, Bearer CRON_SECRET" --> SEND
+    CRON[cron-job.org] -- "every 15 min, Bearer CRON_SECRET" --> SEND
     CRON -- "every 30 min" --> TRACK
     UI -- "session cookie" --> API
-    API --> DB[(Supabase Postgres)]
+    API --> DB[(Neon Postgres)]
     SEND --> DB
     TRACK --> DB
     SEND -- "gmail.send as the organizer" --> GMAIL[Gmail API]
@@ -92,7 +92,7 @@ stateDiagram-v2
 
 The `QUEUED -> SENDING` step is a single conditional update, so two overlapping runs can never send the same contact twice. Contacts stuck in `SENDING` are never retried automatically, because they may have been delivered.
 
-## What happens every 5 minutes
+## What happens every 15 minutes
 
 ```mermaid
 flowchart TD
@@ -225,8 +225,8 @@ If a dev server is running, stop it before `npx prisma generate`, or Windows wil
 
 | Name | Purpose |
 |------|---------|
-| `DATABASE_URL` | Supabase **pooled** connection (port 6543), add `?pgbouncer=true&connection_limit=5` |
-| `DIRECT_URL` | Supabase **direct** connection (port 5432), used by migrations |
+| `DATABASE_URL` | Neon **pooled** connection (host has `-pooler`), with `&pgbouncer=true&connection_limit=5&connect_timeout=15` added |
+| `DIRECT_URL` | Neon **direct** connection (no `-pooler`), used by migrations |
 | `NEXTAUTH_URL` | `http://localhost:3000` locally, your Vercel URL in prod |
 | `NEXTAUTH_SECRET` | Session signing secret |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth web client |
@@ -263,23 +263,25 @@ vercel env add DATABASE_URL production      # repeat for each variable
 vercel --prod
 ```
 
-`postinstall` runs `prisma generate`. Run `npx prisma migrate deploy` against Supabase (with `DIRECT_URL` set) **before** pushing code that needs a new column. Migrations are additive, so the old code keeps working while the new one deploys.
+`postinstall` runs `prisma generate`. Run `npx prisma migrate deploy` against Neon (with `DIRECT_URL` set) **before** pushing code that needs a new column. Migrations are additive, so the old code keeps working while the new one deploys.
 
 ### Crons
 
-Vercel **Hobby** only allows daily crons, so use a free external scheduler such as [cron-job.org](https://cron-job.org). Create two `POST` jobs with the header `Authorization: Bearer <CRON_SECRET>`:
+Vercel **Hobby** only allows daily crons, so use a free external scheduler such as [cron-job.org](https://cron-job.org). Set the job's time zone to America/Chicago and create two `POST` jobs with the header `Authorization: Bearer <CRON_SECRET>`:
 
 | URL | Schedule |
 |-----|----------|
-| `https://YOUR-APP.vercel.app/api/cron/send` | every 5 minutes |
-| `https://YOUR-APP.vercel.app/api/cron/track` | every 30 minutes |
+| `https://YOUR-APP.vercel.app/api/cron/send` | every 15 minutes, 8am-6:45pm Central |
+| `https://YOUR-APP.vercel.app/api/cron/track` | every 30 minutes, 8am-6:30pm Central |
+
+**Why not all day:** Neon's free plan includes 100 compute hours a month, which is about 400 hours awake at the smallest size, and it stays up for 5 minutes after every visit. A job every 5 minutes around the clock would use about 183. The schedule above uses roughly 40 and leaves the rest for people. Set the compute's maximum size to 0.25 CU in Neon so it can't scale up. Open tabs also stop refreshing when hidden or left alone for 10 minutes.
 
 On **Vercel Pro** you can instead add `crons` to `vercel.json` (Vercel sends `Authorization: Bearer $CRON_SECRET` automatically when `CRON_SECRET` is set):
 
 ```json
 { "crons": [
-  { "path": "/api/cron/send",  "schedule": "*/5 * * * *" },
-  { "path": "/api/cron/track", "schedule": "*/30 * * * *" }
+  { "path": "/api/cron/send",  "schedule": "*/15 13-23,0 * * *" },
+  { "path": "/api/cron/track", "schedule": "*/30 13-23,0 * * *" }
 ] }
 ```
 

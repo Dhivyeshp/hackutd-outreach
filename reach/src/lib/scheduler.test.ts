@@ -29,11 +29,11 @@ describe('gapMs', () => {
 
 describe('batchSize', () => {
   const base = { cap: 1000, remainingDaily: 1000, sentLastHour: 0, perMinuteRemaining: 30, queued: 500 };
-  it('paces 200/hr in 5 min ticks (17 per run)', () => {
-    expect(batchSize(base)).toBe(17);
+  it('paces 200/hr in 15 min ticks (50 per run, before the time budget)', () => {
+    expect(batchSize({ ...base, perMinuteRemaining: 100 })).toBe(50);
   });
   it('never paces above the daily cap', () => {
-    expect(batchSize({ ...base, cap: 100, remainingDaily: 100 })).toBe(9);
+    expect(batchSize({ ...base, cap: 100, remainingDaily: 100 })).toBe(25);
   });
   it('stops when the hourly budget is used', () => {
     expect(batchSize({ ...base, sentLastHour: 200 })).toBe(0);

@@ -2,10 +2,13 @@ const WINDOW_START_HOUR = 8;
 const WINDOW_END_HOUR = 19;
 /** Each organizer sends at most this many emails an hour (the daily cap still applies on top). */
 export const HOURLY_TARGET = 200;
-// 17 sends per 5-minute run need 16 gaps, which at 8-16s fits well inside the 265s tick budget.
+// A run stops at the 265s tick budget, about 22 sends at these gaps, so a 15-minute schedule sends roughly 90 an hour each.
 export const GAP_MIN_MS = 8_000;
 export const GAP_MAX_MS = 16_000;
-const TICKS_PER_HOUR = 12; // cron every 5 minutes
+/** How often each scheduled job runs. Every wake keeps the database up a while, so the free plan sets the pace. */
+export const SEND_EVERY_MIN = 15;
+export const TRACK_EVERY_MIN = 30;
+const TICKS_PER_HOUR = 60 / SEND_EVERY_MIN;
 export const DEFAULT_TZ = 'America/Chicago';
 
 function localHour(now: Date, timeZone: string): number {
@@ -24,6 +27,12 @@ function localHour(now: Date, timeZone: string): number {
 export function inSendWindow(now: Date, timeZone: string): boolean {
   const h = localHour(now, timeZone);
   return h >= WINDOW_START_HOUR && h < WINDOW_END_HOUR;
+}
+
+/** Minutes since the sending day began, or null outside it. The jobs only run then. */
+export function minutesIntoDay(now: Date, timeZone = DEFAULT_TZ): number | null {
+  if (!inSendWindow(now, timeZone)) return null;
+  return (localHour(now, timeZone) - WINDOW_START_HOUR) * 60 + now.getUTCMinutes();
 }
 
 /** Random 8-16s gap between sends. */

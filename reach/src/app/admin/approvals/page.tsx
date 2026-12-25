@@ -6,6 +6,7 @@ import { announceWaiting, useKind } from '@/components/KindContext';
 import { Facts, KeyButton, Letter, Mailbox, useKeys } from '@/components/Mailbox';
 import { Button, Loading, Notice, Person, Status, Tabs, ago, inputCls, linkCls, plural, tdCls, thCls } from '@/components/ui';
 import { api } from '@/lib/client-api';
+import { poll } from '@/lib/poll';
 import { KINDS, TEAM, type Kind } from '@/lib/kind';
 import { STAGE_LABEL, type Stage } from '@/lib/stage';
 
@@ -51,8 +52,8 @@ export default function ApprovalsPage() {
   }, [kind]);
   useEffect(() => {
     void load();
-    const t = setInterval(load, 20_000);
-    return () => clearInterval(t);
+    const stop = poll(load, 20_000);
+    return stop;
   }, [load]);
 
   const mail = (data?.requests ?? []).flatMap((r) => r.contacts.map((c) => ({ r, c })));

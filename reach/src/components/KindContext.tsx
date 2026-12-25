@@ -2,6 +2,7 @@
 
 import { createContext, Fragment, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '@/lib/client-api';
+import { poll } from '@/lib/poll';
 import type { Kind } from '@/lib/kind';
 import type { ShellUser } from '@/lib/shell-user';
 
@@ -77,10 +78,10 @@ export function useWaiting(isLead: boolean): Record<Kind, number> {
     const check = () => api<{ waiting: Record<Kind, number> }>('/api/admin/approvals?count=1').then((d) => setWaiting(d.waiting), () => {});
     window.addEventListener(WAITING_EVENT, heard);
     void check();
-    const t = setInterval(check, 60_000);
+    const stop = poll(check, 60_000);
     return () => {
       window.removeEventListener(WAITING_EVENT, heard);
-      clearInterval(t);
+      stop();
     };
   }, [isLead]);
   return waiting;
@@ -100,11 +101,11 @@ export function useInboxCount(): number {
     const check = () => api<{ waiting: number }>(`/api/notices?kind=${kind}`).then((d) => !stale && setCount(d.waiting), () => {});
     void check();
     window.addEventListener(INBOX_EVENT, check);
-    const t = setInterval(check, 30_000);
+    const stop = poll(check, 30_000);
     return () => {
       stale = true;
       window.removeEventListener(INBOX_EVENT, check);
-      clearInterval(t);
+      stop();
     };
   }, [kind, ready]);
   return count;
