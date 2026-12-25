@@ -1,35 +1,23 @@
 'use client';
 
 import { signIn, signOut } from 'next-auth/react';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { api } from '@/lib/client-api';
-import { Button, Notice, linkCls } from './ui';
-
-function Card({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <main className="grid min-h-dvh place-items-center bg-[#f2f2f0] px-5">
-      <div className="rise w-full max-w-sm rounded-2xl bg-white p-8 text-center">
-        {/* eslint-disable-next-line @next/next/no-img-element -- a small static icon */}
-        <img src="/icons/192.png" alt="" width={56} height={56} className="mx-auto" />
-        <h1 className="mt-5 text-xl font-bold">{title}</h1>
-        {children}
-      </div>
-    </main>
-  );
-}
+import { Scene, sceneButton, sceneLink } from './Scene';
+import { Notice } from './ui';
 
 /** Shown in the browser when the desktop app needs someone signed in. */
 export function OpenApp({ challenge, who }: { challenge: string | null; who: string | null }) {
   const [state, setState] = useState<'ready' | 'busy' | 'sent'>('ready');
   const [error, setError] = useState('');
-  if (!challenge) return <Card title="Start from the SPARK app"><p className="mt-3 text-sm text-muted">Open SPARK on your computer and choose Sign in with Google there.</p></Card>;
+  if (!challenge) return <Scene title="Start from the SPARK app"><p className="mt-3 text-sm text-white/85">Open SPARK on your computer and choose Sign in with Google there.</p></Scene>;
   const back = `/desktop/login?challenge=${challenge}`;
   if (!who) {
     return (
-      <Card title="Sign in to SPARK">
-        <p className="mb-6 mt-3 text-sm text-muted">Then you&apos;ll go back to the app.</p>
-        <Button onClick={() => signIn('google', { callbackUrl: back })}>Sign in with Google</Button>
-      </Card>
+      <Scene title="Sign in to SPARK">
+        <p className="mb-6 mt-3 text-sm text-white/85">Then you&apos;ll go back to the app.</p>
+        <button type="button" className={sceneButton} onClick={() => signIn('google', { callbackUrl: back })}>Sign in with Google</button>
+      </Scene>
     );
   }
   const open = async () => {
@@ -45,22 +33,22 @@ export function OpenApp({ challenge, who }: { challenge: string | null; who: str
     }
   };
   return (
-    <Card title={state === 'sent' ? 'Back to the app' : 'Continue in the SPARK app'}>
-      <p className="mb-6 mt-3 text-sm text-muted">{state === 'sent' ? 'You can close this tab. If nothing opened, try again.' : `Signed in as ${who}`}</p>
+    <Scene title={state === 'sent' ? 'Opening SPARK…' : 'Continue in the app'}>
+      <p className="mb-6 mt-3 text-sm text-white/85">{state === 'sent' ? 'You can close this tab. If nothing opened, try again.' : `Signed in as ${who}`}</p>
       {error && <div className="mb-4 text-left"><Notice tone="red">{error}</Notice></div>}
-      <Button disabled={state === 'busy'} onClick={open}>{state === 'sent' ? 'Try again' : 'Open SPARK'}</Button>
-      <p className="mt-5 text-sm"><button type="button" className={linkCls} onClick={() => signOut({ callbackUrl: back })}>Use another account</button></p>
-    </Card>
+      <button type="button" className={sceneButton} disabled={state === 'busy'} onClick={open}>{state === 'sent' ? 'Try again' : 'Open SPARK'}</button>
+      <p className="mt-5 text-sm"><button type="button" className={sceneLink} onClick={() => signOut({ callbackUrl: back })}>Use another account</button></p>
+    </Scene>
   );
 }
 
 /** Shown in the browser when someone in the desktop app chooses Connect Gmail. */
 export function ConnectFromApp({ who, connected }: { who: string | null; connected: boolean }) {
-  if (connected) return <Card title="Gmail is connected"><p className="mt-3 text-sm text-muted">Close this tab and go back to SPARK.</p></Card>;
+  if (connected) return <Scene title="Gmail is connected"><p className="mt-3 text-sm text-white/85">Close this tab and go back to SPARK.</p></Scene>;
   return (
-    <Card title="Connect Gmail">
-      <p className="mb-6 mt-3 text-sm text-muted">{who ? `For ${who}. Pick the same account on the next page.` : 'Pick the account you use in SPARK.'}</p>
-      <Button onClick={() => signIn('gmail', { callbackUrl: '/desktop/gmail?done=1' })}>Continue with Google</Button>
-    </Card>
+    <Scene title="Connect Gmail">
+      <p className="mb-6 mt-3 text-sm text-white/85">{who ? `For ${who}. Pick the same account on the next page.` : 'Pick the account you use in SPARK.'}</p>
+      <button type="button" className={sceneButton} onClick={() => signIn('gmail', { callbackUrl: '/desktop/gmail?done=1' })}>Continue with Google</button>
+    </Scene>
   );
 }
