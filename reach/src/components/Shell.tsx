@@ -180,7 +180,7 @@ function Frame({ children }: { children: ReactNode }) {
             </div>
           )}
         </div>
-        <dialog ref={drawer} aria-label="Menu" onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()} className="m-0 h-dvh max-h-none w-64 bg-white p-0 text-ink shadow-2xl backdrop:bg-black/20">{side}</dialog>
+        <dialog ref={drawer} aria-label="Menu" onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()} className="drawer m-0 h-dvh max-h-none w-64 bg-white p-0 text-ink shadow-2xl backdrop:bg-black/20">{side}</dialog>
         {full ? (
           <main className="flex min-h-0 min-w-0 flex-1 flex-col">{body}</main>
         ) : (

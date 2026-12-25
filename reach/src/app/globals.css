@@ -137,6 +137,40 @@ input[type='checkbox'] {
   .drift {
     animation: fade 0.9s ease-out backwards, drift 18s ease-in-out infinite alternate;
   }
+  /* In the app: quick enough that nobody waits for it. */
+  .rows > * {
+    animation: rise-small 0.22s ease-out backwards;
+  }
+  .rows > :nth-child(2) { animation-delay: 0.02s; }
+  .rows > :nth-child(3) { animation-delay: 0.04s; }
+  .rows > :nth-child(4) { animation-delay: 0.06s; }
+  .rows > :nth-child(5) { animation-delay: 0.08s; }
+  .rows > :nth-child(6) { animation-delay: 0.1s; }
+  .rows > :nth-child(n + 7) { animation-delay: 0.12s; }
+  .drawer[open] {
+    animation: drawer 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  .palette[open] {
+    animation: pop 0.16s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+
+  /* On the landing page: tied to scrolling. Browsers without scroll timelines just show everything in place. */
+  @supports (animation-timeline: view()) {
+    .reveal,
+    .grow {
+      animation: reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 90%;
+    }
+    .grow {
+      animation-name: grow;
+    }
+  }
+  .press {
+    transition: transform 0.15s ease-out;
+  }
+  .press:hover { transform: translateY(-2px); }
+  .press:active { transform: scale(0.97); }
   .dashes {
     animation: dashes 1.4s linear infinite;
   }
@@ -163,6 +197,18 @@ input[type='checkbox'] {
   0% { opacity: 0; transform: translate(-16px, -16px); }
   45%, 65% { opacity: 1; transform: none; }
   100% { opacity: 0; transform: translate(12px, 12px); }
+}
+@keyframes rise-small {
+  from { opacity: 0; transform: translateY(5px); }
+}
+@keyframes drawer {
+  from { transform: translateX(-100%); }
+}
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(48px); }
+}
+@keyframes grow {
+  from { transform: translateY(40px) scale(0.86); }
 }
 @keyframes dashes {
   to { stroke-dashoffset: -28; }

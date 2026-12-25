@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { ApproveDemo, Backdrop, ChatDemo, DraftDemo, InboxDemo, ResultsDemo } from './LandingDemos';
+import { ApproveDemo, Backdrop, ChatDemo, DraftDemo, InboxDemo, ResultsDemo, SendingDemo } from './LandingDemos';
 import { LogInLink, SignInButton } from './SignInButton';
 import { Notice } from './ui';
 
+const HEADLINE = 'Email 50 sponsors. Forget none of them.'.split(' ');
 const LINKS = [['Replies', '#replies'], ['Team chat', '#chat'], ['Approvals', '#approvals'], ['Results', '#results']];
 
 /** What someone sees before they sign in. */
@@ -22,22 +23,22 @@ export function LoginScreen({ denied }: { denied: boolean }) {
 
       <main>
         <section className="mx-auto max-w-6xl px-5 pt-14 text-center md:pt-20">
-          <h1 className="landing-title rise mx-auto max-w-4xl text-[clamp(2.75rem,7vw,5.25rem)] text-balance">Email 50 sponsors. Forget none of them.</h1>
-          <p className="rise mx-auto mt-6 max-w-xl text-lg leading-relaxed text-[#55555c] text-pretty [animation-delay:0.08s]">SPARK is how HackUTD writes to sponsors and professors: from your own Gmail, with your team right beside you.</p>
-          <div className="rise mx-auto mt-9 max-w-md [animation-delay:0.16s]">
+          <h1 className="landing-title mx-auto max-w-4xl text-[clamp(2.75rem,7vw,5.25rem)] text-balance">{HEADLINE.map((word, i) => <span key={i}><span className="rise inline-block" style={{ animationDelay: `${i * 0.07}s` }}>{word}</span> </span>)}</h1>
+          <p className="rise mx-auto mt-6 max-w-xl text-lg leading-relaxed text-[#55555c] text-pretty [animation-delay:0.4s]">SPARK is how HackUTD writes to sponsors and professors: from your own Gmail, with your team right beside you.</p>
+          <div className="rise mx-auto mt-9 max-w-md [animation-delay:0.5s]">
             {denied && <div className="mb-5 text-left"><Notice tone="red">That sign-in didn&apos;t work. Use the @acmutd.co account you were invited with. If you did, ask an admin to check your invite.</Notice></div>}
             <SignInButton />
             <p className="mt-4 text-sm text-[#55555c]">For invited @acmutd.co accounts.</p>
           </div>
-          <div className="rise mt-12 md:mt-16 [animation-delay:0.24s]"><DraftDemo /></div>
+          <div className="rise mt-12 md:mt-16 [animation-delay:0.6s]"><DraftDemo /></div>
         </section>
 
         <section id="replies" className="mx-auto mt-24 max-w-6xl scroll-mt-24 px-5 md:mt-36">
-          <div className="mx-auto mb-10 max-w-3xl text-center">
+          <div className="reveal mx-auto mb-10 max-w-3xl text-center">
             <h2 className="landing-title text-[clamp(2.25rem,5vw,3.75rem)] text-balance">Your whole day on one short list</h2>
             <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-[#55555c] text-pretty">Who wrote back, who has gone quiet, and who hasn&apos;t heard from you yet. After five days without an answer, the follow-up is already written. You read it and press send.</p>
           </div>
-          <InboxDemo />
+          <div className="grow"><InboxDemo /></div>
         </section>
 
         <div className="mx-auto mt-24 grid max-w-6xl gap-5 px-5 md:mt-36 md:grid-cols-2">
@@ -45,17 +46,27 @@ export function LoginScreen({ denied }: { denied: boolean }) {
           <Card id="approvals" title="Leads read it before a sponsor does" demo={<ApproveDemo />}>The team lead opens each first email exactly as it will arrive and leaves out any that aren&apos;t ready. The rest go out one at a time, from each POC&apos;s own address.</Card>
         </div>
 
+        <section className="mx-auto mt-5 max-w-6xl px-5">
+          <div className="reveal grid items-center gap-10 rounded-2xl bg-ink p-7 text-white md:grid-cols-2 md:gap-16 md:rounded-3xl md:p-14">
+            <div>
+              <h2 className="landing-title text-[clamp(1.75rem,3.6vw,2.75rem)] text-balance">Fifty emails, one at a time</h2>
+              <p className="mt-4 text-[17px] leading-relaxed text-white/75 text-pretty">Each one is its own email from a POC&apos;s Gmail, sent a few seconds apart. Watch them go, and see who writes back.</p>
+            </div>
+            <div aria-hidden><SendingDemo /></div>
+          </div>
+        </section>
+
         <section id="results" className="mx-auto grid my-24 max-w-6xl scroll-mt-28 items-center gap-12 px-5 md:my-36 md:grid-cols-2 md:gap-20">
-          <div>
+          <div className="reveal">
             <h2 className="landing-title text-[clamp(2.25rem,5vw,3.75rem)] text-balance">Find out which email gets answers</h2>
             <p className="mt-5 text-lg leading-relaxed text-[#55555c] text-pretty">Write two versions and SPARK splits your contacts between them. It counts replies, and tells you when the difference is big enough to trust.</p>
           </div>
-          <div aria-hidden><ResultsDemo /></div>
+          <div aria-hidden className="reveal"><ResultsDemo /></div>
         </section>
 
         <section className="mx-auto max-w-6xl px-5">
-          <div className="relative isolate overflow-hidden rounded-2xl px-4 pb-16 text-center md:rounded-3xl md:px-[16%] md:pb-28">
-            <Backdrop still />
+          <div className="grow relative isolate overflow-hidden rounded-2xl px-4 pb-16 text-center md:rounded-3xl md:px-[16%] md:pb-28">
+            <Backdrop />
             <div className="rounded-b-xl bg-white px-6 pb-14 pt-16 md:rounded-b-2xl md:pb-20 md:pt-24">
               <h2 className="landing-title text-[clamp(2.25rem,5vw,3.75rem)] text-balance">Your sponsors are waiting</h2>
               <div className="mt-9"><SignInButton /></div>
@@ -72,7 +83,7 @@ export function LoginScreen({ denied }: { denied: boolean }) {
 }
 
 const Card = ({ id, title, children, demo }: { id: string; title: string; children: ReactNode; demo: ReactNode }) => (
-  <section id={id} className="flex scroll-mt-20 flex-col overflow-hidden rounded-2xl bg-[#e6e6e4] md:rounded-3xl">
+  <section id={id} className="reveal flex scroll-mt-20 flex-col overflow-hidden rounded-2xl bg-[#e6e6e4] md:rounded-3xl">
     <div className="p-7 md:p-10">
       <h2 className="landing-title text-[clamp(1.75rem,3vw,2.25rem)] text-balance">{title}</h2>
       <p className="mt-4 text-[17px] leading-relaxed text-[#4a4a50] text-pretty">{children}</p>
