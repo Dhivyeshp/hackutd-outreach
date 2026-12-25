@@ -1,0 +1,162 @@
+import type { Contact, User } from '@prisma/client';
+import { textToHtml, appendFooter, renderTemplate } from './template';
+import { prisma } from './db';
+import { getCampaign, pauseEveryone, pauseUser } from './engine';
+import { followUpDue } from './follow-up';
+import { GmailClient, GmailError } from './gmail';
+import { addressOf, attachmentNames, headerValue, readableText } from './gmail-parse';
+import { HttpError } from './http';
+import { buildMime, toBase64Url } from './mime';
+import { stripQuoted } from './reply';
+import { senderOf } from './sender';
+import { addQuota, getGlobalPause } from './settings';
+import { remainingForUser } from './stats';
+import { isAutomatic, isFrom, openThread, receivedAt } from './tracker';
+
+export interface Email {
+  id: string;
+  mine: boolean;
+  from: string;
+  at: Date;
+  text: string;
+  attachments: string[];
+  automatic: boolean;
+}
+type Raw = Awaited<ReturnType<typeof openThread>>[number];
+type Threaded = Contact & { assignedTo: User | null };
+
+const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+function toEmail(m: Raw, poc: User): Email {
+  const full = readableText(m.payload).trim();
+  return {
+    id: m.id ?? '',
+    mine: isFrom(m, poc),
+    from: headerValue(m.payload, 'From'),
+    at: receivedAt(m.internalDate),
+    text: stripQuoted(full).replace(/\n{3,}/g, '\n\n').trim() || full,
+    attachments: attachmentNames(m.payload),
+    automatic: isAutomatic(m),
+  };
+}
+
+const gmailProblem = (e: GmailError) =>
+  new HttpError(e.kind === 'rate_limit' ? 429 : 502, e.kind === 'auth' ? "This POC's Gmail needs to be connected again on Home" : `Gmail said: ${e.message}`, `E_GMAIL_${e.kind.toUpperCase()}`);
+
+/** Run something against the POC's Gmail, count its quota, and turn Gmail's errors into something readable. */
+async function withGmail<T>(poc: User, work: (gmail: GmailClient) => Promise<T>): Promise<T> {
+  const gmail = GmailClient.forRefreshToken(poc.encryptedRefreshToken!);
+  try {
+    return await work(gmail);
+  } catch (e) {
+    throw e instanceof GmailError ? gmailProblem(e) : e;
+  } finally {
+    await addQuota(gmail.units);
+  }
+}
+
+/** The whole conversation, read from the POC's Gmail. Only this one thread, never the rest of the inbox. */
+export async function readConversation(c: Threaded): Promise<Email[]> {
+  const poc = c.assignedTo;
+  if (!c.gmailThreadId) return [];
+  if (!poc?.encryptedRefreshToken || !poc.gmailConnected) throw new HttpError(409, `${poc?.name || 'The POC'} has to connect Gmail before these emails can be shown`, 'E_GMAIL_NOT_CONNECTED');
+  const thread = { id: c.id, gmailThreadId: c.gmailThreadId };
+  return (await withGmail(poc, (gmail) => openThread(poc, thread, gmail))).map((m) => toEmail(m, poc));
+}
+
+/** After ten minutes an unconfirmed send that still isn't in the thread clearly never left. */
+const CLAIM_MS = 10 * 60_000;
+
+/** One send per state of the conversation, so a double click or two open tabs can't write twice. */
+async function claim(key: string, userId: string): Promise<boolean> {
+  await prisma.processedMessage.deleteMany({ where: { id: key, createdAt: { lt: new Date(Date.now() - CLAIM_MS) } } });
+  const res = await prisma.processedMessage.createMany({ data: [{ id: key, userId }], skipDuplicates: true });
+  return res.count === 1;
+}
+
+/**
+ * Answer someone, or follow up when they went quiet. Goes out right away, from the POC's own inbox, in the same
+ * conversation. `lastId` is the newest email the POC was looking at: if another has come in since, nothing is sent.
+ */
+export async function writeBack(user: User, contactId: string, type: 'reply' | 'followup', text: string, lastId: string): Promise<{ to: string }> {
+  if (!user.gmailConnected || !user.encryptedRefreshToken) throw new HttpError(400, 'Connect Gmail first', 'E_GMAIL_NOT_CONNECTED');
+  const before = await prisma.contact.findFirst({ where: { id: contactId, assignedToId: user.id } });
+  if (!before) throw new HttpError(403, "Only this contact's POC can write to them, because it goes out from their inbox");
+  if (!before.gmailThreadId) throw new HttpError(409, 'They have not been emailed from SPARK yet');
+  const threadId = before.gmailThreadId;
+  if ((await getGlobalPause()).paused) throw new HttpError(409, 'All sending is paused. An admin can resume it on the Results page', 'E_PAUSED');
+  if (user.paused || user.pausedKinds.includes(before.kind)) throw new HttpError(409, `Your sending is paused${user.pausedReason && user.pausedReason !== 'manual' ? `: ${user.pausedReason}` : ''}. Resume it on Home first`, 'E_PAUSED');
+  if ((await remainingForUser(user)).remaining < 1) throw new HttpError(409, "You've reached today's email limit", 'E_DAILY_LIMIT');
+
+  return withGmail(user, async (gmail) => {
+    const messages = await openThread(user, { id: contactId, gmailThreadId: threadId }, gmail);
+    const last = messages.at(-1);
+    if (!last?.id || last.id !== lastId) throw new HttpError(409, 'A new email came in since you opened this. Have a look before you send', 'E_CHANGED');
+    // openThread may just have found a reply, an opt-out or a bounce.
+    const c = await prisma.contact.findUniqueOrThrow({ where: { id: contactId } });
+    if (c.status === 'OPTED_OUT') throw new HttpError(409, 'They asked not to be emailed again');
+    if (c.status === 'BOUNCED') throw new HttpError(409, 'This address bounced, so nothing would arrive');
+
+    const human = messages.filter((m) => !isFrom(m, user) && !isAutomatic(m)).at(-1);
+    let to = c.email;
+    if (type === 'reply') {
+      if (c.status !== 'REPLIED' || !human) throw new HttpError(409, "They haven't replied yet");
+      to = addressOf(headerValue(human.payload, 'From'));
+    } else {
+      const due = followUpDue(c);
+      if (!due) throw new HttpError(409, c.status === 'REPLIED' ? 'They wrote back, so this needs a reply and not a follow-up' : 'No follow-up is due here');
+      if (due > new Date()) throw new HttpError(409, 'It is too soon for another follow-up');
+    }
+
+    const campaign = await getCampaign(c.kind);
+    const body = type === 'followup' && campaign.footer ? appendFooter(text, campaign.mailingAddress) : text.trimEnd();
+    const first = oneLine(headerValue(messages[0].payload, 'Subject'));
+    const messageId = oneLine(headerValue(last.payload, 'Message-ID'));
+    const raw = toBase64Url(
+      buildMime({
+        fromName: user.name || user.email,
+        fromEmail: user.email,
+        to,
+        subject: /^re:/i.test(first) ? first : `Re: ${first}`,
+        text: body,
+        html: textToHtml(body),
+        ...(messageId ? { inReplyTo: messageId, references: oneLine(`${headerValue(last.payload, 'References')} ${messageId}`) } : {}),
+      }),
+    );
+
+    const key = `out:${contactId}:${last.id}`;
+    if (!(await claim(key, user.id))) throw new HttpError(409, 'This is already being sent. If it is not in your Sent folder in ten minutes, try again', 'E_ALREADY_SENDING');
+    try {
+      await gmail.send(raw, threadId);
+    } catch (e) {
+      const kind = e instanceof GmailError ? e.kind : 'other';
+      // Gmail may have taken it. Keep the claim, so it can't go out twice.
+      if (kind === 'ambiguous') throw new HttpError(502, 'Lost contact with Gmail while sending. Check your Sent folder before trying again', 'E_GMAIL_AMBIGUOUS');
+      await prisma.processedMessage.deleteMany({ where: { id: key } });
+      if (kind === 'auth') {
+        await prisma.user.update({ where: { id: user.id }, data: { gmailConnected: false } });
+        await pauseUser(user, 'gmail auth expired');
+      }
+      if (kind === 'suspicious') await pauseEveryone(`Gmail flagged ${user.email}: ${(e as Error).message}`, 'gmail');
+      throw e;
+    }
+
+    const now = new Date();
+    await prisma.$transaction([
+      prisma.contact.update({
+        where: { id: contactId },
+        data:
+          type === 'reply'
+            ? { answeredAt: now }
+            : { followUps: { increment: 1 }, followedUpAt: now, snoozedUntil: null, lastFollowUp: now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: user.timezone }) },
+      }),
+      prisma.sendLog.create({ data: { userId: user.id, contactId, sentAt: now, quotaUnits: 100, result: 'ok' } }),
+    ]);
+    return { to };
+  });
+}
+
+/** The lead's follow-up text, filled in for this contact. */
+export async function followUpText(c: Contact, poc: User): Promise<string> {
+  return renderTemplate((await getCampaign(c.kind)).followUpBody, c, senderOf(poc)).trimEnd();
+}

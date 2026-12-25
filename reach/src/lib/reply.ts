@@ -4,7 +4,9 @@ const OUTLOOK_HEADER = /^\s*(from|sent|de|von):\s.*(@|\d{4})/i;
 /** Drop quoted history and our own footer so we only judge what the recipient actually typed. */
 export function stripQuoted(text: string): string {
   const out: string[] = [];
-  for (const line of text.replace(/\r\n/g, '\n').split('\n')) {
+  // Mail apps wrap a long "On Mon, Dec 22 ... <kim@acmutd.co>\nwrote:" onto a second line.
+  const unwrapped = text.replace(/\r\n/g, '\n').replace(/^([ \t]*On .+)\n(.{0,80}wrote:[ \t]*)$/gim, '$1 $2');
+  for (const line of unwrapped.split('\n')) {
     if (/^\s*On .+wrote:\s*$/i.test(line) || /^\s*-{2,}\s*Original Message/i.test(line)) break;
     if (/^\s*_{5,}\s*$/.test(line) || OUTLOOK_HEADER.test(line)) break;
     if (/^\s*>/.test(line) || FOOTER_LINE.test(line)) continue;

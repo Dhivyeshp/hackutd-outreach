@@ -23,6 +23,8 @@ export function useKeys(keys: Record<string, (() => void) | undefined>) {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || el.closest('input:not([type=checkbox]), textarea, select, dialog')) return;
+      // Enter on a focused link or button already does something.
+      if (e.key === 'Enter' && el.closest('a, button')) return;
       const run = latest.current[e.key.toLowerCase()];
       if (!run) return;
       e.preventDefault();
@@ -87,6 +89,18 @@ export function Mailbox({ label, items, openId, onOpen, side, actions, children 
     </div>
   );
 }
+
+/** What the keys on this screen do. Hidden on phones, which have none. */
+export function Keys({ items }: { items: [string, string][] }) {
+  return (
+    <span className="hidden gap-4 lg:flex">
+      {items.map(([k, does]) => (
+        <span key={k} className="flex items-center gap-1.5"><Key>{k}</Key>{does}</span>
+      ))}
+    </span>
+  );
+}
+const Key = ({ children }: { children: ReactNode }) => <kbd className="rounded-[3px] border border-b-2 border-zinc-400 px-1.5 font-sans text-xs font-semibold">{children}</kbd>;
 
 export function KeyButton({ k, children, onClick, disabled }: { k: string; children: ReactNode; onClick: () => void; disabled?: boolean }) {
   return (

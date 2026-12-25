@@ -1,9 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { announceWaiting, useKind } from '@/components/KindContext';
 import { Facts, KeyButton, Letter, Mailbox, useKeys } from '@/components/Mailbox';
-import { Button, Loading, Notice, Person, Status, Tabs, ago, inputCls, plural, tdCls, thCls } from '@/components/ui';
+import { Button, Loading, Notice, Person, Status, Tabs, ago, inputCls, linkCls, plural, tdCls, thCls } from '@/components/ui';
 import { api } from '@/lib/client-api';
 import { KINDS, TEAM, type Kind } from '@/lib/kind';
 import { STAGE_LABEL, type Stage } from '@/lib/stage';
@@ -126,6 +127,7 @@ export default function ApprovalsPage() {
           openId={open.c.id}
           onOpen={setOpen}
           side={
+            <>
             <Facts
               title={open.c.org || open.c.name || open.c.email}
               items={[
@@ -134,6 +136,8 @@ export default function ApprovalsPage() {
                 ['Last follow-up', email?.contact.lastFollowUp], ['Next follow-up', email?.contact.nextFollowUp], ['Notes', open.c.notes], ['A/B version', email?.variant],
               ]}
             />
+              <Link href={`/c/${open.c.id}`} className={`${linkCls} mt-5 inline-block text-sm`}>Open team chat</Link>
+            </>
           }
           actions={
             <>

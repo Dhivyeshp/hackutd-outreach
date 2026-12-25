@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertAnyLead, assertLead, canLead, teamsFor, visibleTo } from './roles';
+import { assertAnyLead, assertLead, canLead, teamsFor, openTo, visibleTo } from './roles';
 
 const admin = { id: 'a', role: 'ADMIN', leads: [] };
 const industry = { id: 'i', role: 'ORGANIZER', leads: ['SPONSOR' as const] };
@@ -23,5 +23,12 @@ describe('team leads', () => {
     expect(teamsFor(industry, ['FACULTY'])).toEqual(['FACULTY', 'SPONSOR']);
     expect(teamsFor(poc, ['SPONSOR'])).toEqual(['SPONSOR']);
     expect(teamsFor(poc, [])).toEqual(['FACULTY', 'SPONSOR']);
+  });
+});
+
+describe('openTo', () => {
+  it('never restricts an admin, and adds tagged contacts for everyone else', () => {
+    expect(openTo({ id: 'a', role: 'ADMIN', leads: [] })).toEqual({});
+    expect(openTo({ id: 'p', role: 'ORGANIZER', leads: [] }).OR).toContainEqual({ notices: { some: { userId: 'p', tagged: true } } });
   });
 });

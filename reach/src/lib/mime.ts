@@ -7,6 +7,9 @@ export interface MimeInput {
   subject: string;
   text: string;
   html: string;
+  /** Message-ID of the email this answers. Makes it land in the same conversation, for them as well as for us. */
+  inReplyTo?: string;
+  references?: string;
 }
 
 const CRLF = '\r\n';
@@ -20,7 +23,7 @@ function wrap64(s: string): string {
 
 /** Build a single-recipient multipart/alternative RFC 2822 message (never Cc/Bcc). */
 export function buildMime(m: MimeInput): string {
-  for (const v of [m.fromName, m.fromEmail, m.to, m.subject]) {
+  for (const v of [m.fromName, m.fromEmail, m.to, m.subject, m.inReplyTo ?? '', m.references ?? '']) {
     if (hasNewline(v)) throw new Error('Header injection rejected');
   }
   if (/[,;\s]/.test(m.to.trim())) throw new Error('Exactly one recipient is allowed');
@@ -34,7 +37,7 @@ export function buildMime(m: MimeInput): string {
     `From: ${display} <${m.fromEmail}>`,
     `To: ${m.to.trim()}`,
     `Subject: ${isAscii(m.subject) ? m.subject : encodedWord(m.subject)}`,
-    `List-Unsubscribe: <mailto:${m.fromEmail}?subject=unsubscribe>`,
+    m.inReplyTo ? `In-Reply-To: ${m.inReplyTo}${CRLF}References: ${m.references || m.inReplyTo}` : `List-Unsubscribe: <mailto:${m.fromEmail}?subject=unsubscribe>`,
     'MIME-Version: 1.0',
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
     '',

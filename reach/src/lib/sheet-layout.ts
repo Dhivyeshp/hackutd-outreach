@@ -44,10 +44,13 @@ const PHONE = /(?:\+?\d{1,2}[\s.-]?)?\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g;
 const MAX_CELL = 70;
 export const MAX_LINES = 1500;
 
+/** Nothing sent to an AI needs a real address or phone number. */
+export const hideContactDetails = (s: string) => s.replace(EMAIL, '[email]').replace(PHONE, '[phone]');
+
 /** The sheet as the AI sees it: numbered filled cells, long text cut, and addresses and phone numbers hidden. */
 export function describeGrid(grid: Grid): string {
   const cell = (c: string) => {
-    const s = c.replace(EMAIL, '[email]').replace(PHONE, '[phone]').replace(/\s+/g, ' ');
+    const s = hideContactDetails(c).replace(/\s+/g, ' ');
     return s.length > MAX_CELL ? `${s.slice(0, MAX_CELL)}…` : s;
   };
   const lines = grid.slice(0, MAX_LINES).flatMap((row, r) => {

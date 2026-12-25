@@ -26,6 +26,7 @@ interface Row {
   sentAt: string | null;
   assignedToId: string | null;
   errorNote: string | null;
+  _count: { comments: number };
 }
 interface Data {
   rows: Row[];
@@ -291,7 +292,10 @@ export function ContactSheet() {
                       <span aria-hidden className="w-5 text-left tabular-nums">{page * data.pageSize + i + 1}</span>
                     </label>
                   </td>
-                  <td className="truncate px-2 font-semibold" title={sponsor ? r.company : r.uni}>{sponsor ? r.company : r.uni}</td>
+                  <td className="truncate px-2 font-semibold" title={sponsor ? r.company : r.uni}>
+                    <Link href={`/c/${r.id}`} className="hover:underline">{(sponsor ? r.company : r.uni) || 'Open'}</Link>
+                    {r._count.comments > 0 && <span className="ml-1.5 text-xs font-medium text-muted">{plural(r._count.comments, 'comment')}</span>}
+                  </td>
                   <td>{cell(r, 'name', 'Contact name')}</td>
                   <td className="truncate px-2" title={r.email}>{r.email}</td>
                   <td>

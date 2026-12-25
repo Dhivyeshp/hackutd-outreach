@@ -53,32 +53,34 @@ enum Stage {
 }
 
 model User {
-  id                    String    @id @default(cuid())
-  email                 String    @unique
-  name                  String    @default("")
-  role                  Role      @default(ORGANIZER)
-  timezone              String    @default("America/Chicago")
-  gmailConnected        Boolean   @default(false)
+  id                    String        @id @default(cuid())
+  email                 String        @unique
+  name                  String        @default("")
+  role                  Role          @default(ORGANIZER)
+  timezone              String        @default("America/Chicago")
+  gmailConnected        Boolean       @default(false)
   encryptedRefreshToken String?
-  dailyCap              Int       @default(1000)
-  rampEnabled           Boolean   @default(false)
-  paused                Boolean   @default(false)
+  dailyCap              Int           @default(1000)
+  rampEnabled           Boolean       @default(false)
+  paused                Boolean       @default(false)
   pausedReason          String?
   pausedUntil           DateTime?
   firstSendAt           DateTime?
   bounceCheckSince      DateTime?
-  pausedByAdmin         Boolean   @default(false)
-  disabled              Boolean   @default(false)
+  pausedByAdmin         Boolean       @default(false)
+  disabled              Boolean       @default(false)
   pausedKinds           ContactKind[] @default([])
   /// Teams this person leads (FACULTY = Marketing, SPONSOR = Industry). Admins lead both without being listed.
   leads                 ContactKind[] @default([])
-  senderTitle           String    @default("Organizer")
-  createdAt             DateTime  @default(now())
+  senderTitle           String        @default("Organizer")
+  createdAt             DateTime      @default(now())
 
   contacts Contact[]
   sendLogs SendLog[]
-  batches  Batch[] @relation("asked")
-  decided  Batch[] @relation("decided")
+  batches  Batch[]   @relation("asked")
+  decided  Batch[]   @relation("decided")
+  comments Comment[]
+  notices  Notice[]
 }
 
 /// One "send to these N people" action. Its emails go out from each contact's own POC.
@@ -136,7 +138,17 @@ model Contact {
   notes          String        @default("")
   lastFollowUp   String        @default("")
   nextFollowUp   String        @default("")
+  /// The first reply, which the A/B results use. Later ones only move lastReplyAt.
   repliedAt      DateTime?
+  lastReplyAt    DateTime?
+  /// Start of the latest reply, shown on Home.
+  lastReply      String        @default("")
+  /// When the POC wrote back. Cleared again by the next reply.
+  answeredAt     DateTime?
+  followUps      Int           @default(0)
+  followedUpAt   DateTime?
+  /// "Not now" on a follow-up: leave it off Home until then.
+  snoozedUntil   DateTime?
   bouncedAt      DateTime?
   batchId        String?
   batch          Batch?        @relation(fields: [batchId], references: [id], onDelete: SetNull)
@@ -144,6 +156,8 @@ model Contact {
   updatedAt      DateTime      @updatedAt
 
   sendLogs SendLog[]
+  comments Comment[]
+  notices  Notice[]
 
   @@index([assignedToId, status])
   @@index([status, sentAt])
@@ -153,26 +167,59 @@ model Contact {
 }
 
 model Campaign {
-  id             String  @id @default("default")
-  subject        String  @default("Partnering with HackUTD")
-  body           String  @default("Hi {{first_name}},\n\nI'm {{sender_name}} from HackUTD, UT Dallas's student hackathon. We'd love to have {{uni}} students and faculty involved.\n\nWould you be open to a quick chat?\n\nThanks,\n{{sender_name}}")
-  active         Boolean @default(true)
-  htmlBody       String?
-  mailingAddress String  @default("HackUTD, The University of Texas at Dallas, 800 W Campbell Rd, Richardson, TX 75080")
-  allowNonValid  Boolean @default(false)
-  maxPerOrganizer Int    @default(1300)
+  id              String    @id @default("default")
+  subject         String    @default("Partnering with HackUTD")
+  body            String    @default("Hi {{first_name}},\n\nI'm {{sender_name}} from HackUTD, UT Dallas's student hackathon. We'd love to have {{uni}} students and faculty involved.\n\nWould you be open to a quick chat?\n\nThanks,\n{{sender_name}}")
+  active          Boolean   @default(true)
+  htmlBody        String?
+  mailingAddress  String    @default("HackUTD, The University of Texas at Dallas, 800 W Campbell Rd, Richardson, TX 75080")
+  allowNonValid   Boolean   @default(false)
+  maxPerOrganizer Int       @default(1300)
+  /// What a follow-up starts from. The POC can change it before sending.
+  followUpBody    String    @default("{{greeting}},\n\nI wanted to follow up on my last email about HackUTD. Is this something you'd be open to, or is there someone better for me to talk to?\n\nThanks,\n{{sender_name}}")
   // A/B test: version A is the fields above, version B is below. B with no htmlBody is a plain-text email.
   // Add the STOP line and mailing address to outgoing emails. On by default.
-  footer         Boolean @default(true)
+  footer          Boolean   @default(true)
   // A POC's send waits for an admin to approve it. Admins' own sends go straight out.
-  needsApproval  Boolean @default(true)
-  abEnabled      Boolean @default(false)
-  abPercentB     Int     @default(50)
-  bSubject       String?
-  bBody          String?
-  bHtmlBody      String?
+  needsApproval   Boolean   @default(true)
+  abEnabled       Boolean   @default(false)
+  abPercentB      Int       @default(50)
+  bSubject        String?
+  bBody           String?
+  bHtmlBody       String?
   // Results count only emails sent after this, so an edited or restarted test does not mix with old data.
-  abStartedAt    DateTime?
+  abStartedAt     DateTime?
+}
+
+/// Team chat about one contact. Never sent to the contact.
+model Comment {
+  id        String   @id @default(cuid())
+  contactId String
+  contact   Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  authorId  String?
+  author    User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  body      String
+  createdAt DateTime @default(now())
+  notices   Notice[]
+
+  @@index([contactId, createdAt])
+}
+
+/// One person to tell about one chat message. Being tagged also lets them open that contact.
+model Notice {
+  id        String    @id @default(cuid())
+  commentId String
+  comment   Comment   @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  contactId String
+  contact   Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tagged    Boolean
+  readAt    DateTime?
+
+  @@unique([commentId, userId])
+  @@index([userId, readAt])
+  @@index([contactId, userId])
 }
 
 model SendLog {
