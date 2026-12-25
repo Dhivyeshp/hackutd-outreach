@@ -7,7 +7,7 @@ import { getGlobalPause } from '@/lib/settings';
 import { allOrganizerStats, remainingForUser } from '@/lib/stats';
 
 const WHO = { id: true, email: true, name: true, company: true, uni: true } as const;
-/** Home shows the first ones; the counts are for all of them. */
+/** The inbox shows the first ones; the counts are for all of them. */
 const SHOW = 25;
 
 export const GET = handle(async (req: Request) => {

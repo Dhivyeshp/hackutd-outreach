@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 're
 import { flushSync } from 'react-dom';
 import { splitTags, tagBeingTyped, type Taggable } from '@/lib/chat';
 import { api } from '@/lib/client-api';
-import { announceRead } from './KindContext';
+import { announceInbox } from './KindContext';
 import { Button, ago, areaCls } from './ui';
 
 interface Message {
@@ -29,7 +29,7 @@ export function TeamChat({ contactId }: { contactId: string }) {
   const load = useCallback(async () => {
     try {
       setChat(await api(url));
-      announceRead();
+      announceInbox();
     } catch (e) {
       setError((e as Error).message);
     }

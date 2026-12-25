@@ -41,7 +41,7 @@ function toEmail(m: Raw, poc: User): Email {
 }
 
 const gmailProblem = (e: GmailError) =>
-  new HttpError(e.kind === 'rate_limit' ? 429 : 502, e.kind === 'auth' ? "This POC's Gmail needs to be connected again on Home" : `Gmail said: ${e.message}`, `E_GMAIL_${e.kind.toUpperCase()}`);
+  new HttpError(e.kind === 'rate_limit' ? 429 : 502, e.kind === 'auth' ? "This POC's Gmail needs to be connected again from the Inbox" : `Gmail said: ${e.message}`, `E_GMAIL_${e.kind.toUpperCase()}`);
 
 /** Run something against the POC's Gmail, count its quota, and turn Gmail's errors into something readable. */
 async function withGmail<T>(poc: User, work: (gmail: GmailClient) => Promise<T>): Promise<T> {
@@ -85,7 +85,7 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
   if (!before.gmailThreadId) throw new HttpError(409, 'They have not been emailed from SPARK yet');
   const threadId = before.gmailThreadId;
   if ((await getGlobalPause()).paused) throw new HttpError(409, 'All sending is paused. An admin can resume it on the Results page', 'E_PAUSED');
-  if (user.paused || user.pausedKinds.includes(before.kind)) throw new HttpError(409, `Your sending is paused${user.pausedReason && user.pausedReason !== 'manual' ? `: ${user.pausedReason}` : ''}. Resume it on Home first`, 'E_PAUSED');
+  if (user.paused || user.pausedKinds.includes(before.kind)) throw new HttpError(409, `Your sending is paused${user.pausedReason && user.pausedReason !== 'manual' ? `: ${user.pausedReason}` : ''}. Resume it from the Inbox first`, 'E_PAUSED');
   if ((await remainingForUser(user)).remaining < 1) throw new HttpError(409, "You've reached today's email limit", 'E_DAILY_LIMIT');
 
   return withGmail(user, async (gmail) => {

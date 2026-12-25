@@ -4,17 +4,17 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/client-api';
 import type { DeliveryState, JobHealth } from '@/lib/delivery';
 import { useKind } from './KindContext';
-import { PageTitle } from './Shell';
-import { Loading, Button, Notice, Person, Section, Status, Tabs, ago, linkCls, plural, tdCls, thCls, type Tone } from './ui';
+import { MailRows, MailTabs } from './MailList';
+import { Loading, Button, Notice, Person, Status, ago, linkCls, plural, tdCls, thCls, type Tone } from './ui';
 
-type View = 'all' | 'waiting' | 'sent' | 'replied' | 'problems';
+type View = 'sends' | 'all' | 'waiting' | 'sent' | 'replied' | 'problems';
 interface Job {
   lastRun: string | null;
   health: JobHealth;
 }
 interface Data {
   jobs: { send: Job; track: Job };
-  counts: Record<View, number>;
+  counts: Record<Exclude<View, 'sends'>, number>;
   batches: { id: string; name: string; by: string; createdAt: string; approval: 'WAITING' | 'APPROVED' | 'REJECTED'; approvedBy: string | null; total: number; waiting: number; replied: number; problems: number }[];
   rows: {
     id: string; email: string; name: string; org: string; sender: string; variant: string | null; state: DeliveryState;
@@ -33,7 +33,8 @@ const STATE: Record<DeliveryState, { label: string; tone: Tone; means: string }>
   failed: { label: 'Failed', tone: 'red', means: 'Gmail refused it, or the connection dropped mid-send.' },
   opted_out: { label: 'Opted out', tone: 'slate', means: 'They asked not to be emailed.' },
 };
-const VIEW_LABEL: Record<View, string> = { all: 'Everything', waiting: 'Waiting', sent: 'Sent, no reply', replied: 'Replied', problems: 'Problems' };
+const TABS: { id: View; label: string }[] = [{ id: 'all', label: 'Sent' }, { id: 'sent', label: 'No reply' }, { id: 'replied', label: 'Replied' }, { id: 'waiting', label: 'Going out' }, { id: 'problems', label: 'Problems' }, { id: 'sends', label: 'By send' }];
+const TONE: Record<Tone, string> = { green: 'text-green-800', red: 'text-red-700', amber: 'text-amber-800', blue: 'text-ink', slate: 'text-muted' };
 
 function JobNotice({ jobs }: { jobs: Data['jobs'] }) {
   const { send, track } = jobs;
@@ -66,7 +67,7 @@ export function ActivityLog() {
 
   const load = useCallback(async () => {
     try {
-      setData(await api<Data>(`/api/activity?${new URLSearchParams({ kind, view, batch })}`));
+      setData(await api<Data>(`/api/activity?${new URLSearchParams({ kind, view: view === 'sends' ? 'all' : view, batch: view === 'sends' ? '' : batch })}`));
     } catch (e) {
       setMsg({ tone: 'red', text: (e as Error).message });
     }
@@ -90,38 +91,47 @@ export function ActivityLog() {
     }
   }
 
-  if (!data) return msg ? <Notice tone="red">{msg.text}</Notice> : <Loading what="sent mail" />;
+  if (!data) return <div className="p-6">{msg ? <Notice tone="red">{msg.text}</Notice> : <Loading what="sent mail" />}</div>;
   const retryable = data.rows.filter((r) => r.canRetry).map((r) => r.id);
-  const present = [...new Set(data.rows.map((r) => r.state))];
+  const senders = new Set(data.rows.map((r) => r.sender)).size > 1;
+
+  const showing = batch && data.batches.find((b) => b.id === batch)?.name;
 
   return (
-    <div className="space-y-7">
-      <div>
-        <PageTitle
-          actions={
-            <Button variant="secondary" disabled={busy} onClick={() => act<{ replied: number; bounced: number; optedOut: number }>({ action: 'check' }, (r) => `Checked your inbox. ${plural(r.replied, 'new reply', 'new replies')}, ${plural(r.bounced, 'new bounce')}.`)}>
-              {busy ? 'Checking…' : 'Check my inbox now'}
-            </Button>
-          }
-        >
-          Sent mail
-        </PageTitle>
-        <div className="space-y-3">
-          <JobNotice jobs={data.jobs} />
-          {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <h1 className="sr-only">Sent</h1>
+      <MailTabs
+        label="Sent mail"
+        items={TABS.map((t) => ({ ...t, total: t.id === 'sends' ? undefined : data.counts[t.id] }))}
+        value={view}
+        onChange={(v) => { setView(v); if (v === 'sends') setBatch(''); }}
+        actions={
+          <Button variant="secondary" className="max-sm:hidden" disabled={busy} onClick={() => act<{ replied: number; bounced: number; optedOut: number }>({ action: 'check' }, (r) => `Checked your inbox. ${plural(r.replied, 'new reply', 'new replies')}, ${plural(r.bounced, 'new bounce')}.`)}>
+            {busy ? 'Checking…' : 'Check for replies'}
+          </Button>
+        }
+      />
+      <div className="shrink-0 space-y-2 px-4 pb-3 text-sm empty:hidden md:px-8">
+        <JobNotice jobs={data.jobs} />
+        {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+        {showing && <p>Only {showing}. <button type="button" className={linkCls} onClick={() => setBatch('')}>Show all sends</button></p>}
+        {view !== 'sends' && retryable.length > 0 && (
+          <Button variant="secondary" disabled={busy} onClick={() => act<{ updated: number }>({ action: 'retry', ids: retryable }, (r) => `${plural(r.updated, 'email')} queued again.`)}>
+            Retry {plural(retryable.length, 'failed email')}
+          </Button>
+        )}
       </div>
-
-      {data.batches.length > 0 && (
-        <Section title="Sends">
+      <div role="tabpanel" aria-label={TABS.find((t) => t.id === view)?.label} className="min-h-0 flex-1 overflow-y-auto">
+        {view === 'sends' ? (
+          <div className="px-4 md:px-8">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="border-b border-line"><tr>{['Send', 'Started by', 'Approved by', 'Emails', 'Still waiting', 'Replied', 'Problems', ''].map((h, i) => <th key={i} className={thCls}>{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-line">
                 {data.batches.map((b) => (
-                  <tr key={b.id} className={batch === b.id ? 'bg-wash' : ''}>
+                  <tr key={b.id}>
                     <td className={tdCls}>
-                      <button type="button" className={linkCls} onClick={() => setBatch(batch === b.id ? '' : b.id)}>{b.name}</button>
+                      <button type="button" className={linkCls} onClick={() => { setBatch(b.id); setView('all'); }}>{b.name}</button>
                       <span className="ml-2 text-muted">{ago(b.createdAt)}</span>
                     </td>
                     <td className={tdCls}><Person name={b.by} /></td>
@@ -142,54 +152,32 @@ export function ActivityLog() {
               </tbody>
             </table>
           </div>
-        </Section>
-      )}
-
-      <div className="space-y-3">
-        <Tabs label="Show" value={view} onChange={setView} items={(Object.keys(VIEW_LABEL) as View[]).map((v) => ({ value: v, label: VIEW_LABEL[v], count: data.counts[v] }))} />
-        {batch && (
-          <p className="text-sm">
-            Showing only {data.batches.find((b) => b.id === batch)?.name}. <button type="button" className={linkCls} onClick={() => setBatch('')}>Show all sends</button>
-          </p>
-        )}
-        {retryable.length > 0 && (
-          <Button variant="secondary" disabled={busy} onClick={() => act<{ updated: number }>({ action: 'retry', ids: retryable }, (r) => `${plural(r.updated, 'email')} queued again.`)}>
-            Retry {plural(retryable.length, 'failed email')}
-          </Button>
-        )}
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="border-b border-line"><tr>{['State', 'To', 'From', 'Sent', 'Details', ''].map((h, i) => <th key={i} className={thCls}>{h}</th>)}</tr></thead>
-            <tbody className="divide-y divide-line">
-              {data.rows.map((r) => (
-                <tr key={r.id}>
-                  <td className={tdCls}><Status tone={STATE[r.state].tone}>{STATE[r.state].label}</Status></td>
-                  <td className={tdCls}>
-                    <div className="font-medium">{r.org || r.name || r.email}</div>
-                    <div className="text-muted">{r.email}</div>
-                  </td>
-                  <td className={tdCls}><Person name={r.sender} />{r.variant && <span className="ml-1.5 text-muted">version {r.variant}</span>}</td>
-                  <td className={`${tdCls} whitespace-nowrap`} title={r.sentAt ? new Date(r.sentAt).toLocaleString() : undefined}>{r.sentAt ? ago(r.sentAt) : ''}</td>
-                  <td className={`${tdCls} max-w-md text-muted`}>
-                    {r.detail ?? (r.state === 'waiting' ? 'goes out on the next run' : r.state === 'replied' && r.repliedAt ? `replied ${ago(r.repliedAt)}` : '')}
-                  </td>
-                  <td className={`${tdCls} whitespace-nowrap text-right`}>{r.gmailUrl && <a className={linkCls} href={r.gmailUrl} target="_blank" rel="noreferrer">Open in Gmail</a>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!data.rows.length && <p className="py-6 text-sm text-muted">{view === 'problems' ? 'No bounces or failures.' : 'Nothing here yet. Pick contacts and send to them from the Contacts page.'}</p>}
-          {data.rows.length === 200 && <p className="py-3 text-sm text-muted">Showing the latest 200.</p>}
-        </div>
-        {present.length > 0 && (
-          <dl className="grid gap-x-6 gap-y-1 border-t border-line pt-3 text-xs text-muted sm:grid-cols-[auto_1fr]">
-            {present.map((s) => (
-              <div key={s} className="contents">
-                <dt className="font-semibold text-ink">{STATE[s].label}</dt>
-                <dd>{STATE[s].means}</dd>
-              </div>
-            ))}
-          </dl>
+            {!data.batches.length && <p className="py-6 text-sm text-muted">Nothing sent yet. Press New email to start.</p>}
+          </div>
+        ) : (
+          <>
+            <MailRows
+              key={view + batch}
+              rows={data.rows.map((r) => ({
+                id: r.id,
+                who: r.org || r.name || r.email,
+                unread: r.state === 'replied',
+                what: (
+                  <>
+                    <span title={STATE[r.state].means} className={`font-semibold ${TONE[STATE[r.state].tone]}`}>{STATE[r.state].label}</span>
+                    <span className="ml-3 font-medium text-muted">
+                      {r.detail ?? (r.state === 'waiting' ? 'goes out on the next run' : r.state === 'replied' && r.repliedAt ? ago(r.repliedAt) : r.email)}
+                      {senders && r.sender && `, from ${r.sender}`}
+                      {r.variant && `, version ${r.variant}`}
+                    </span>
+                  </>
+                ),
+                when: r.sentAt ? ago(r.sentAt) : '',
+              }))}
+            />
+            {!data.rows.length && <p className="px-4 py-6 text-sm text-muted md:px-8">{view === 'problems' ? 'No bounces or failures.' : 'Nothing here yet. Press New email to start.'}</p>}
+            {data.rows.length === 200 && <p className="px-4 py-3 text-sm text-muted md:px-8">Showing the latest 200.</p>}
+          </>
         )}
       </div>
     </div>

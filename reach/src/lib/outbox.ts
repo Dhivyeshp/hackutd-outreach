@@ -1,0 +1,112 @@
+import { useSyncExternalStore } from 'react';
+import { api } from './client-api';
+
+/** Seconds you can still take an email back. Nothing has left the browser until then. */
+const UNDO_MS = 5_000;
+
+interface Outgoing {
+  id: string;
+  who: string;
+  type: 'reply' | 'followup';
+  text: string;
+  lastId: string | null;
+}
+export interface Note {
+  text: string;
+  tone: 'plain' | 'red';
+  undo?: () => void;
+  href?: string;
+}
+interface State {
+  sending: Record<string, Outgoing>;
+  note: Note | null;
+}
+
+// Lives outside React on purpose: moving to another page must not lose an email that is about to go.
+let state: State = { sending: {}, note: null };
+const listeners = new Set<() => void>();
+let hide: ReturnType<typeof setTimeout> | undefined;
+const set = (next: Partial<State>) => {
+  state = { ...state, ...next };
+  listeners.forEach((l) => l());
+};
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+};
+const EMPTY: State = { sending: {}, note: null };
+export const useOutbox = () => useSyncExternalStore(subscribe, () => state, () => EMPTY);
+
+/** The one-line message in the corner. Problems stay until closed. */
+export function say(text: string, more: Partial<Note> = {}) {
+  clearTimeout(hide);
+  set({ note: { text, tone: 'plain', ...more } });
+  if (more.tone !== 'red') hide = setTimeout(() => set({ note: null }), UNDO_MS);
+}
+export const hush = () => {
+  clearTimeout(hide);
+  set({ note: null });
+};
+
+export const SENT_EVENT = 'spark:sent';
+const settle = (id: string) => {
+  const sending = { ...state.sending };
+  delete sending[id];
+  set({ sending });
+};
+const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+const guard = () => (Object.keys(state.sending).length ? window.addEventListener('beforeunload', warn) : window.removeEventListener('beforeunload', warn));
+
+/** Sends in a few seconds, unless it is taken back first. */
+export function sendSoon(mail: Outgoing) {
+  if (state.sending[mail.id]) return;
+  saveDraft(mail.id, mail.text);
+  set({ sending: { ...state.sending, [mail.id]: mail } });
+  guard();
+  const timer = setTimeout(async () => {
+    // Past this point it can't be taken back, so the offer goes away.
+    if (state.note?.undo === undo) say(`Sending to ${mail.who}…`);
+    try {
+      const { to } = await api<{ to: string }>(`/api/contacts/${mail.id}/send`, { body: { type: mail.type, text: mail.text, lastId: mail.lastId } });
+      saveDraft(mail.id, '');
+      say(`Sent to ${to}.`);
+    } catch (e) {
+      say(`Not sent to ${mail.who}. ${(e as Error).message}`, { tone: 'red', href: `/c/${mail.id}` });
+    }
+    settle(mail.id);
+    guard();
+    window.dispatchEvent(new CustomEvent(SENT_EVENT, { detail: mail.id }));
+  }, UNDO_MS);
+  const undo = () => {
+    clearTimeout(timer);
+    settle(mail.id);
+    guard();
+    say('Not sent. Your draft is still there.');
+  };
+  say(`Sending to ${mail.who}.`, { undo });
+}
+
+const KEY = 'spark.draft.';
+/** Half-written replies, kept in this tab until sent. */
+export const draftOf = (id: string): string => {
+  try {
+    return sessionStorage.getItem(KEY + id) ?? '';
+  } catch {
+    return '';
+  }
+};
+export function saveDraft(id: string, text: string) {
+  try {
+    if (text.trim()) sessionStorage.setItem(KEY + id, text);
+    else sessionStorage.removeItem(KEY + id);
+  } catch {
+    /* storage unavailable: drafts just aren't kept */
+  }
+}
+export function forgetDrafts() {
+  try {
+    Object.keys(sessionStorage).filter((k) => k.startsWith(KEY)).forEach((k) => sessionStorage.removeItem(k));
+  } catch {
+    /* nothing was kept */
+  }
+}

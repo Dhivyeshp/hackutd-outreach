@@ -1,12 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/client-api';
 import { KIND_ADJ, type Kind } from '@/lib/kind';
-import { useKind } from './KindContext';
-import { Keys, useKeys } from './Mailbox';
+import { hush, say, SENT_EVENT } from '@/lib/outbox';
+import { announceInbox, useKind } from './KindContext';
+import { Keys } from './Mailbox';
+import { MailRows, MailTabs, type MailRow, type RowAction } from './MailList';
 import { ConnectGmailButton } from './SignInButton';
 import { Loading, Notice, ago, linkCls, plural } from './ui';
 
@@ -28,19 +29,11 @@ interface Data {
   followUps: { total: number; rows: (Who & { sentAt: string; followedUpAt: string | null; followUps: number })[] };
   chats: (Who & { tagged: boolean; by: string; body: string; at: string })[];
 }
-interface Row {
-  id: string;
-  who: string;
-  what: string;
-  when: string;
-  /** Waiting on this person, so it stands out like an unread email. */
-  unread?: boolean;
-}
 interface Split {
   id: 'chat' | 'replies' | 'due' | 'new';
   label: string;
   total: number;
-  rows: Row[];
+  rows: MailRow[];
   empty: string;
 }
 const orgOf = (w: Who) => w.company || w.uni || w.name || w.email;
@@ -54,16 +47,13 @@ function splitsOf({ chats, replies, followUps, fresh }: Data): Split[] {
   ];
 }
 
-/** Home is an inbox of what's waiting on you, split by kind of work and worked through from the keyboard. */
+/** The inbox: what's waiting on you, split by kind of work and worked through from the keyboard. */
 export function OrganizerPanel() {
   const { kind } = useKind();
-  const router = useRouter();
   const [data, setData] = useState<Data | null>(null);
   const [picked, setPicked] = useState<Split['id'] | null>(null);
-  const [cursor, setCursor] = useState(0);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
-  const row = useRef<HTMLAnchorElement>(null);
 
   const load = useCallback(async () => {
     try {
@@ -75,26 +65,34 @@ export function OrganizerPanel() {
   useEffect(() => {
     void load();
     const t = setInterval(load, 15_000);
-    return () => clearInterval(t);
+    window.addEventListener(SENT_EVENT, load);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener(SENT_EVENT, load);
+    };
   }, [load]);
 
   const splits = data ? splitsOf(data) : [];
   // Being tagged comes first, then the leftmost tab with something in it.
   const open = splits.find((s) => s.id === picked) ?? (data?.chats.some((c) => c.tagged) ? splits[3] : splits.find((s) => s.total)) ?? splits[0];
   const rows = open?.rows ?? [];
-  const at = Math.min(cursor, Math.max(rows.length - 1, 0));
-  const show = (id: Split['id']) => {
-    setPicked(id);
-    setCursor(0);
-  };
-  const move = (by: number) => {
-    setCursor(Math.max(0, Math.min(rows.length - 1, at + by)));
-    // Focus follows, so Enter opens this row even if a tab was clicked just before.
-    requestAnimationFrame(() => row.current?.focus());
-  };
-  const turn = (by: number) => open && show(splits[(splits.indexOf(open) + by + splits.length) % splits.length].id);
-  const go = rows[at] && (() => router.push(`/c/${rows[at].id}`));
-  useKeys({ j: () => move(1), arrowdown: () => move(1), k: () => move(-1), arrowup: () => move(-1), arrowright: () => turn(1), arrowleft: () => turn(-1), enter: go, o: go });
+  async function put(id: string, action: 'answered' | 'later') {
+    hush();
+    try {
+      await api(`/api/contacts/${id}`, { body: { action } });
+      await load();
+      announceInbox();
+      say(action === 'later' ? 'Put off for 5 days.' : 'No reply needed. Got it.');
+    } catch (e) {
+      say((e as Error).message, { tone: 'red' });
+    }
+  }
+  const actionsFor = (id: string): RowAction[] =>
+    open?.id === 'due'
+      ? [{ k: 'H', label: 'Not now', run: () => void put(id, 'later') }]
+      : open?.id === 'replies' && data?.replies.rows.some((r) => r.id === id && !r.answeredAt)
+        ? [{ k: 'E', label: 'No reply needed', run: () => void put(id, 'answered') }]
+        : [];
 
   const list = KIND_ADJ[kind].toLowerCase();
   async function act(action: 'test' | 'pause' | 'resume') {
@@ -139,39 +137,19 @@ export function OrganizerPanel() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <h1 className="sr-only">Home</h1>
-      <div role="tablist" aria-label="What needs you" className="flex shrink-0 gap-7 overflow-x-auto px-4 pb-3 pt-5 md:px-11">
-        {splits.map((s) => (
-          <button key={s.id} type="button" role="tab" aria-selected={s === open} onClick={() => show(s.id)} className={`whitespace-nowrap font-display text-xl tracking-[-0.03em] ${s === open ? 'font-bold' : 'text-[#767676] hover:text-ink'}`}>
-            {s.label}
-            {s.total > 0 && <span className={`ml-1.5 text-sm tabular-nums tracking-normal ${s === open ? 'text-scarlet' : ''}`}>{s.total}</span>}
-          </button>
-        ))}
-      </div>
-      {notices.length > 0 && <div className="shrink-0 space-y-2 px-4 pb-3 md:px-11">{notices}</div>}
+      <h1 className="sr-only">Inbox</h1>
+      <MailTabs label="What needs you" items={splits} value={open.id} onChange={setPicked} />
+      {notices.length > 0 && <div className="shrink-0 space-y-2 px-4 pb-3 md:px-8">{notices}</div>}
 
       <div role="tabpanel" aria-label={open.label} className="min-h-0 flex-1 overflow-y-auto">
         {open.id === 'new' && open.total > 0 && (
-          <p className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 text-sm md:px-11">
+          <p className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 text-sm md:px-8">
             <Link href="/contacts" className="inline-flex h-9 items-center rounded-[3px] bg-ink px-3.5 font-medium text-white hover:bg-[#3a3a3a]">Choose who to email</Link>
             <Link href="/review" className={linkCls}>Read the emails first</Link>
           </p>
         )}
-        {rows.map((r, i) => (
-          <Link
-            key={r.id}
-            ref={i === at ? row : undefined}
-            href={`/c/${r.id}`}
-            data-current={i === at || undefined}
-            onMouseMove={() => i !== at && setCursor(i)}
-            className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 px-4 py-2.5 text-[15px] outline-none sm:grid-cols-[13rem_minmax(0,1fr)_auto] md:px-11 ${i === at ? 'bg-blush shadow-[inset_3px_0_var(--color-scarlet)]' : ''}`}
-          >
-            <span className={`truncate ${r.unread ? 'font-bold' : ''}`}>{r.who}</span>
-            <span className={`truncate max-sm:order-last max-sm:col-span-2 ${r.unread ? '' : 'text-muted'}`}>{r.what}</span>
-            <span className="text-sm tabular-nums text-muted">{r.when}</span>
-          </Link>
-        ))}
-        {open.total > rows.length && <p className="px-4 py-3 text-sm text-muted md:px-11">{open.total - rows.length} more show up as you work through these.</p>}
+        <MailRows key={open.id} rows={rows} actionsFor={actionsFor} />
+        {open.total > rows.length && <p className="px-4 py-3 text-sm text-muted md:px-8">{open.total - rows.length} more show up as you work through these.</p>}
         {!rows.length && (
           <div className={`relative isolate flex h-full min-h-64 flex-col items-center justify-center overflow-hidden px-6 text-center ${clear ? 'pb-[30%]' : 'pb-16'}`}>
             {/* An empty inbox earns the full brand gradient. */}
@@ -182,8 +160,8 @@ export function OrganizerPanel() {
         )}
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-1 border-t border-line px-4 py-2.5 text-sm text-muted md:px-11">
-        <Keys items={[['J', 'down'], ['K', 'up'], ['Enter', 'open'], ['→', 'next tab']]} />
+      <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-1 border-t border-line px-4 py-2.5 text-sm text-muted md:px-8">
+        <Keys items={[['J', 'down'], ['K', 'up'], ['↵', 'open'], ['→', 'next tab']]} />
         <span className="ml-auto max-sm:ml-0">
           {stats.sent.toLocaleString()} sent, {stats.replied.toLocaleString()} replied{delivered > 0 && ` (${((stats.replied / delivered) * 100).toFixed(0)}%)`}
           {stats.review > 0 && `, ${stats.review} waiting for approval`}

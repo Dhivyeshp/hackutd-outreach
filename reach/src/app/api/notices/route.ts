@@ -1,9 +1,16 @@
 import { requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { dueNow, REPLIES_WAITING } from '@/lib/follow-up';
 import { handle, ok } from '@/lib/http';
+import { parseKind } from '@/lib/kind';
 
-/** Unread team chat, for the badge on Home. */
-export const GET = handle(async () => {
+/** The number beside Inbox: replies to answer, follow-ups due and contacts with unread team chat. */
+export const GET = handle(async (req: Request) => {
   const user = await requireUser();
-  return ok({ unread: (await prisma.notice.groupBy({ by: ['contactId'], where: { userId: user.id, readAt: null } })).length });
+  const kind = parseKind(new URL(req.url).searchParams.get('kind'));
+  const [work, chats] = await Promise.all([
+    prisma.contact.count({ where: { AND: [{ assignedToId: user.id, kind }, { OR: [REPLIES_WAITING, dueNow(new Date())] }] } }),
+    prisma.notice.groupBy({ by: ['contactId'], where: { userId: user.id, readAt: null } }),
+  ]);
+  return ok({ waiting: work + chats.length });
 });
