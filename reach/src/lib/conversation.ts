@@ -11,6 +11,7 @@ import { stripQuoted } from './reply';
 import { visibleTo } from './roles';
 import { senderOf } from './sender';
 import { addQuota, getGlobalPause } from './settings';
+import { isStaging } from './staging';
 import { remainingForUser } from './stats';
 import { isAutomatic, isFrom, openThread, receivedAt } from './tracker';
 
@@ -42,7 +43,7 @@ function toEmail(m: Raw, poc: User): Email {
 }
 
 const gmailProblem = (e: GmailError) =>
-  new HttpError(e.kind === 'rate_limit' ? 429 : 502, e.kind === 'auth' ? "This POC's Gmail needs to be connected again from the Inbox" : `Gmail said: ${e.message}`, `E_GMAIL_${e.kind.toUpperCase()}`);
+  new HttpError(e.kind === 'rate_limit' ? 429 : 502, e.kind === 'auth' ? "This POC's Gmail needs to be connected again from the Inbox" : isStaging() ? e.message : `Gmail said: ${e.message}`, `E_GMAIL_${e.kind.toUpperCase()}`);
 
 /** Run something against the POC's Gmail, count its quota, and turn Gmail's errors into something readable. */
 async function withGmail<T>(poc: User, work: (gmail: GmailClient) => Promise<T>): Promise<T> {

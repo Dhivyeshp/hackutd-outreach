@@ -40,15 +40,20 @@ export function vapidKeys(secret = process.env.ENCRYPTION_KEY): { publicKey: str
   return { publicKey: ecdh.getPublicKey('base64url'), privateKey: ecdh.getPrivateKey().toString('base64url').padStart(43, 'A') };
 }
 
-/** Notify every browser these people turned on. The text is encrypted for that browser. Never fails the work that caused it. */
+const KEEP_MS = 2 * 86_400_000;
+
+/** Notify these people: every browser they turned on, encrypted for it, and their desktop app when it next looks. Never fails the work that caused it. */
 export async function pushTo(userIds: readonly string[], push: Push): Promise<void> {
   if (!userIds.length) return;
   try {
+    const note = { ...push, title: clip(push.title, 80), body: clip(push.body, 180) };
+    await prisma.pushNote.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - KEEP_MS) } } });
+    await prisma.pushNote.createMany({ data: userIds.map((userId) => ({ userId, ...note })) });
     const devices = await prisma.pushDevice.findMany({ where: { userId: { in: [...userIds] }, user: { disabled: false } } });
     if (!devices.length) return;
     const site = process.env.NEXTAUTH_URL ?? '';
     const vapidDetails = { subject: site.startsWith('https://') ? site : 'https://example.com', ...vapidKeys() };
-    const payload = JSON.stringify({ ...push, title: clip(push.title, 80), body: clip(push.body, 180) });
+    const payload = JSON.stringify(note);
     const gone: string[] = [];
     await Promise.all(
       devices.map(async (d) => {

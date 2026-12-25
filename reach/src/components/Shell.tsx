@@ -12,7 +12,7 @@ import { useKeys } from './Mailbox';
 import { NoTeam } from './NoTeam';
 import { Toast } from './Toast';
 import { TEAM, type Kind } from '@/lib/kind';
-import { badge, checkAlerts, turnOff } from '@/lib/device';
+import { badge, checkAlerts, forgetBrowser, onOpen } from '@/lib/device';
 import { forgetDrafts } from '@/lib/outbox';
 import type { ShellUser } from '@/lib/shell-user';
 
@@ -71,6 +71,7 @@ function Frame({ children }: { children: ReactNode }) {
   useEffect(() => void checkAlerts(), []);
   useEffect(() => badge(inbox), [inbox]);
   const router = useRouter();
+  useEffect(() => onOpen((url) => router.push(url)), [router]);
   const [composing, setComposing] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
   const compose = () => {
@@ -161,7 +162,7 @@ function Frame({ children }: { children: ReactNode }) {
         )}
         <div className="flex items-baseline justify-between gap-3 px-3">
           <span className="truncate" title={user.email}>{user.name || user.email}</span>
-          <button type="button" onClick={async () => { forgetDrafts(); badge(0); await turnOff().catch(() => {}); void signOut({ callbackUrl: '/' }); }} className="shrink-0 text-[#555] hover:text-ink hover:underline">Sign out</button>
+          <button type="button" onClick={async () => { forgetDrafts(); badge(0); await forgetBrowser().catch(() => {}); void signOut({ callbackUrl: '/' }); }} className="shrink-0 text-[#555] hover:text-ink hover:underline">Sign out</button>
         </div>
       </div>
     </div>

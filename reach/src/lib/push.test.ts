@@ -1,7 +1,7 @@
 import { createECDH } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const db = vi.hoisted(() => ({ pushDevice: { findMany: vi.fn(), deleteMany: vi.fn() } }));
+const db = vi.hoisted(() => ({ pushDevice: { findMany: vi.fn(), deleteMany: vi.fn() }, pushNote: { createMany: vi.fn(), deleteMany: vi.fn() } }));
 const send = vi.hoisted(() => vi.fn());
 vi.mock('./db', () => ({ prisma: db }));
 vi.mock('web-push', () => ({ sendNotification: send }));
@@ -44,6 +44,7 @@ describe('pushTo', () => {
     await pushTo(['u'], news);
     expect(send).toHaveBeenCalledTimes(3);
     expect(JSON.parse(send.mock.calls[0][1]).body).toHaveLength(180);
+    expect(db.pushNote.createMany.mock.calls[0][0].data).toMatchObject([{ userId: 'u', url: '/c/1' }]);
     expect(db.pushDevice.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['gone'] } } });
     db.pushDevice.findMany.mockRejectedValue(new Error('db down'));
     await expect(pushTo(['u'], news)).resolves.toBeUndefined();

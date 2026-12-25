@@ -1,0 +1,48 @@
+name: Desktop app
+
+# Push a tag like desktop-v1.0.0 to build the Mac and Windows apps and publish them as a release.
+on:
+  push:
+    tags: ['desktop-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: macos-latest, flag: --mac, file: SPARK.dmg }
+          - { os: windows-latest, flag: --win, file: SPARK-Setup.exe }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run dist -- ${{ matrix.flag }}
+      - if: runner.os == 'macOS'
+        run: |
+          hdiutil attach dist/SPARK.dmg -mountpoint /tmp/spark -nobrowse
+          codesign --verify --deep --strict /tmp/spark/SPARK.app
+          lipo -archs /tmp/spark/SPARK.app/Contents/MacOS/SPARK
+          hdiutil detach /tmp/spark
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.file }}', path: 'desktop/dist/${{ matrix.file }}', if-no-files-found: error }
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" files/SPARK.dmg files/SPARK-Setup.exe --repo "$GITHUB_REPOSITORY" --title "SPARK ${TAG#desktop-v}" --notes "Download SPARK.dmg for a Mac or SPARK-Setup.exe for Windows."
