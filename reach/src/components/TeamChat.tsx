@@ -116,7 +116,7 @@ export function TeamChat({ contactId }: { contactId: string }) {
       <p className="shrink-0 px-5 pb-3 text-xs text-muted">Only HackUTD sees this.</p>
       <div ref={list} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-4">
         {chat?.comments.map((m) => (
-          <div key={m.id} className="group">
+          <div key={m.id} className="rise group">
             <p className="flex items-baseline gap-2">
               <b className="font-bold">{m.by}</b>
               <span className="text-xs text-muted">{ago(m.at)}</span>

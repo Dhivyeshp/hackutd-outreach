@@ -88,6 +88,15 @@ const SCENES = [
 ];
 const SCENE = 8_500;
 
+const Envelope = ({ className = '' }: { className?: string }) => <svg viewBox="0 0 24 18" className={className}><path d="M2 0h20a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2z" fill="currentColor" /><path d="M2 3l10 7 10-7" fill="none" stroke="var(--flap)" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" /></svg>;
+
+/** A point along the curved dashed line, as a share of the panel. */
+function alongCurve(p: number) {
+  const q = 1 - p;
+  const mix = (a: number, b: number, c: number, d: number) => q ** 3 * a + 3 * q * q * p * b + 3 * q * p * p * c + p ** 3 * d;
+  return { left: `${mix(420, 560, 860, 1100) / 11}%`, top: `${mix(500, 700, 700, 420) / 6.8}%` };
+}
+
 /** The hero: an email comes in, the answer writes itself, and it goes. */
 export function DraftDemo() {
   const [playing, setPlaying] = useState(true);
@@ -100,7 +109,8 @@ export function DraftDemo() {
     <div>
       <div ref={ref} aria-hidden className="relative isolate overflow-hidden rounded-2xl px-4 pb-16 text-left md:rounded-3xl md:px-[12%] md:pb-28">
         <Backdrop still={!playing} />
-        <div className="flex h-[38rem] flex-col rounded-b-xl bg-white px-5 pb-5 pt-7 text-[15px] leading-relaxed shadow-[0_12px_40px_rgb(0_0_0/0.18)] md:h-[35rem] md:rounded-b-2xl md:px-10 lg:h-[31rem] md:pb-7 md:text-[17px]">
+        {t > 6_900 && <span className="absolute -ml-5 -mt-4 w-10 text-white drop-shadow-lg [--flap:#e00053]" style={{ ...alongCurve(part(t, 6_900, 1_500) ** 1.4), rotate: `${20 - 50 * part(t, 6_900, 1_500)}deg` }}><Envelope /></span>}
+        <div className="relative flex h-[38rem] flex-col rounded-b-xl bg-white px-5 pb-5 pt-7 text-[15px] leading-relaxed shadow-[0_12px_40px_rgb(0_0_0/0.18)] md:h-[35rem] md:rounded-b-2xl md:px-10 lg:h-[31rem] md:pb-7 md:text-[17px]">
           <div className="flex min-h-0 flex-1 flex-col" style={{ opacity: inside, transform: `translateY(${(1 - part(t, 0, 450)) * 14}px)` }}>
             <p className="flex justify-between gap-4"><b>{s.from}</b><span className="text-sm text-muted">{s.when}</span></p>
             <p className="mt-2">{s.email}</p>
@@ -216,6 +226,27 @@ export function ApproveDemo() {
         <p className="mt-2">I&apos;m Priya from HackUTD, UT Dallas&apos;s student hackathon. We&apos;d love to explore a partnership with {org}.</p>
         <p className="mt-5"><b className={`inline-block whitespace-nowrap rounded-md px-3 py-1.5 text-white transition ${during(now, 4_300, 300) ? 'scale-95' : ''} ${now > 4_600 ? 'bg-[#1c7a4a]' : 'bg-ink'}`}>{now > 4_600 ? 'Approved 2' : `Approve ${out ? '2 of 3' : 'all 3'}`}</b></p>
       </div>
+    </div>
+  );
+}
+
+/** Which of the fifty write back, and in what order. */
+const ANSWERS = [12, 3, 27, 18, 41, 8, 33, 22, 46];
+
+/** Fifty envelopes going out one by one, and some coming back answered. Plays once. */
+export function SendingDemo() {
+  const [ref, now] = useClock(8_000);
+  const sent = Math.min(50, Math.floor(Math.max(0, now - 400) / 90));
+  const answered = ANSWERS.filter((_, i) => now > 3_600 + i * 420);
+  return (
+    <div ref={ref}>
+      <div className="grid grid-cols-10 gap-x-2 gap-y-3 md:gap-x-3.5 md:gap-y-5">
+        {Array.from({ length: 50 }, (_, i) => {
+          const back = answered.includes(i);
+          return <Envelope key={i} className={`w-full transition duration-300 [--flap:#1a1a1a] ${back ? '-translate-y-1 scale-110 text-[#ff4d8d]' : i < sent ? 'text-white' : 'translate-y-1.5 text-white/15'}`} />;
+        })}
+      </div>
+      <p className="mt-7 flex flex-wrap gap-x-7 gap-y-1 text-[15px] tabular-nums text-white/75"><span><b className="text-white">{sent}</b> sent</span><span><b className="text-[#ff7dab]">{answered.length}</b> replied</span><span className="ml-auto">Example numbers</span></p>
     </div>
   );
 }

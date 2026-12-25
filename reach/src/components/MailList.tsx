@@ -86,7 +86,7 @@ export function MailRows({ rows, actionsFor }: { rows: MailRow[]; actionsFor?: (
 
   return (
     <div className="flex items-start">
-      <ul className="min-w-0 flex-1">
+      <ul className="rows min-w-0 flex-1">
         {rows.map((r, i) => {
           const on = i === at;
           return (

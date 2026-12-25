@@ -84,7 +84,7 @@ export function CommandMenu({ pages }: { pages: { href: string; label: string; k
         aria-label="Search and go to"
         onClose={() => { setQ(''); setFound([]); setActive(0); }}
         onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
-        className="mx-auto mt-[14dvh] w-[min(38rem,calc(100vw-2rem))] rounded-[10px] bg-white p-0 text-ink shadow-2xl backdrop:bg-black/30"
+        className="palette mx-auto mt-[14dvh] w-[min(38rem,calc(100vw-2rem))] rounded-[10px] bg-white p-0 text-ink shadow-2xl backdrop:bg-black/30"
       >
         <input
           autoFocus
