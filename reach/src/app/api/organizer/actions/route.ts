@@ -3,6 +3,7 @@ import { requireUser } from '@/lib/auth';
 import { sendTestEmail, setKindPaused } from '@/lib/engine';
 import { GmailError } from '@/lib/gmail';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
+import { assertTeam } from '@/lib/roles';
 
 export const maxDuration = 60;
 
@@ -14,6 +15,7 @@ const schema = z.object({
 export const POST = handle(async (req: Request) => {
   const user = await requireUser();
   const { action, kind } = await parseBody(req, schema);
+  assertTeam(user, kind);
 
   // Pause and resume apply to one kind only, so pausing sponsors leaves faculty sending and the reverse.
   if (action === 'pause' || action === 'resume') {

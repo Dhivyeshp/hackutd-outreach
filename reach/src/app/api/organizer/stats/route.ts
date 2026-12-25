@@ -3,6 +3,7 @@ import { parseKind } from '@/lib/kind';
 import { prisma } from '@/lib/db';
 import { dueNow, REPLIES_WAITING } from '@/lib/follow-up';
 import { handle, ok } from '@/lib/http';
+import { assertTeam, teamsOf } from '@/lib/roles';
 import { getGlobalPause } from '@/lib/settings';
 import { allOrganizerStats, remainingForUser } from '@/lib/stats';
 
@@ -13,6 +14,7 @@ const SHOW = 25;
 export const GET = handle(async (req: Request) => {
   const user = await requireUser();
   const kind = parseKind(new URL(req.url).searchParams.get('kind'));
+  assertTeam(user, kind);
   const now = new Date();
   const isFresh = { assignedToId: user.id, kind, status: 'PENDING', stage: 'NEW' } as const;
   const [stats, limits, global, freshCount, fresh, replies, replyCount, due, dueCount, unread, lastAsk] = await Promise.all([
@@ -30,9 +32,9 @@ export const GET = handle(async (req: Request) => {
     prisma.contact.count({ where: { AND: [{ assignedToId: user.id, kind }, REPLIES_WAITING] } }),
     prisma.contact.findMany({ where: { AND: [{ assignedToId: user.id, kind }, dueNow(now)] }, orderBy: { sentAt: 'asc' }, take: SHOW, select: { ...WHO, sentAt: true, followedUpAt: true, followUps: true } }),
     prisma.contact.count({ where: { AND: [{ assignedToId: user.id, kind }, dueNow(now)] } }),
-    // Across both teams: a tag can be about anyone.
+    // Across all their teams, not just the one on screen: a tag can be about anyone there.
     prisma.notice.findMany({
-      where: { userId: user.id, readAt: null },
+      where: { userId: user.id, readAt: null, contact: { kind: { in: teamsOf(user) } } },
       orderBy: { comment: { createdAt: 'desc' } },
       take: 100,
       select: { tagged: true, contact: { select: WHO }, comment: { select: { body: true, createdAt: true, author: { select: { name: true, email: true } } } } },

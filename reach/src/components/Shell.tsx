@@ -8,6 +8,7 @@ import { CommandMenu, openSearch } from './CommandMenu';
 import { Compose } from './Compose';
 import { KindBoundary, KindProvider, useInboxCount, useKind, useWaiting } from './KindContext';
 import { useKeys } from './Mailbox';
+import { NoTeam } from './NoTeam';
 import { Toast } from './Toast';
 import { TEAM, type Kind } from '@/lib/kind';
 import { forgetDrafts } from '@/lib/outbox';
@@ -38,6 +39,8 @@ const FULL = new Set(['/', '/activity', '/contacts', '/admin/approvals', '/revie
 const WIDE = new Set(['/admin/template', '/admin/organizers']);
 
 export function Shell({ user, children }: { user: ShellUser; children: ReactNode }) {
+  // Neither the page nor the counters around it are rendered, so nothing is loaded.
+  if (!user.teams.length) return <NoTeam user={user} />;
   return (
     <KindProvider user={user}>
       <Frame>{children}</Frame>

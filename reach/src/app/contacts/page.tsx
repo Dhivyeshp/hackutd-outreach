@@ -12,7 +12,7 @@ export default async function ContactsPage() {
   const user = await getCurrentUser();
   if (!user) redirect('/');
   return (
-    <Shell user={await shellUser(user)}>
+    <Shell user={shellUser(user)}>
       <ContactSheet />
     </Shell>
   );

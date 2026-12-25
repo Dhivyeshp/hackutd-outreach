@@ -6,6 +6,7 @@ import { composeEmail } from '@/lib/compose';
 import { prisma } from '@/lib/db';
 import { getCampaign } from '@/lib/engine';
 import { HttpError, handle, ok, parseBody, parseWith } from '@/lib/http';
+import { assertTeam } from '@/lib/roles';
 import { senderOf } from '@/lib/sender';
 
 const PAGE_SIZE = 10;
@@ -44,6 +45,7 @@ export const GET = handle(async (req: Request) => {
     view: params.get('view') ?? undefined,
     kind: params.get('kind') ?? undefined,
   });
+  assertTeam(user, kind);
   const campaign = await getCampaign(kind);
   const verification = campaign.allowNonValid ? { not: 'INVALID' as const } : ('VALID' as const);
   const pendingWhere = { assignedToId: user.id, kind, status: 'PENDING' as const, stage: 'NEW' as const, verification };
@@ -89,6 +91,7 @@ export const GET = handle(async (req: Request) => {
 export const POST = handle(async (req: Request) => {
   const user = await requireUser();
   const { ids, all, decision, kind } = await parseBody(req, decide);
+  assertTeam(user, kind);
   const rule = {
     approve: { from: ['PENDING'], to: 'QUEUED' },
     hold: { from: ['IN_REVIEW', 'QUEUED'], to: 'PENDING' },

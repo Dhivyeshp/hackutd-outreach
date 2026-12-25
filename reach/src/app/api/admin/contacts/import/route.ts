@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth';
-import { assertAnyLead, assertLead } from '@/lib/roles';
+import { assertAnyLead, assertLead, peopleOn } from '@/lib/roles';
 import { importRows, parseCsv, type ImportedContact, type Mapping } from '@/lib/csv-import';
 import type { Kind } from '@/lib/kind';
 import { prisma } from '@/lib/db';
@@ -91,11 +91,13 @@ export const POST = handle(async (req: Request) => {
     }
   }
 
-  const active = new Set((await prisma.user.findMany({ where: { disabled: false }, select: { id: true } })).map((u) => u.id));
+  // Only this team's people can be POC. Anyone else's contacts still come in, waiting under the name in the sheet.
+  const active = new Set((await prisma.user.findMany({ where: peopleOn(kind), select: { id: true } })).map((u) => u.id));
   const ownerOf = (poc: string): string | null => {
     const id = Object.hasOwn(owners, poc) ? owners[poc] : null;
     return id && active.has(id) ? id : null;
   };
+  const notOnTeam = Object.keys(owners).filter((poc) => owners[poc] && !ownerOf(poc));
 
   let created = 0;
   for (let i = 0; i < result.contacts.length; i += CHUNK) {
@@ -125,5 +127,5 @@ export const POST = handle(async (req: Request) => {
     created += res.count;
   }
   const updated = updateExisting ? await refreshExisting(result.known, kind, mapping, ownerOf) : 0;
-  return ok({ summary: { ...result.summary, imported: created - undeliverable, undeliverable, updated }, rejected: result.rejected.slice(0, 25) });
+  return ok({ summary: { ...result.summary, imported: created - undeliverable, undeliverable, updated, notOnTeam }, rejected: result.rejected.slice(0, 25) });
 });

@@ -15,7 +15,7 @@ async function main(): Promise<void> {
       prisma.user.upsert({
         where: { email },
         update: {},
-        create: { email, name: `Fake Organizer ${i + 1}`, role: 'ORGANIZER' },
+        create: { email, name: `Fake Organizer ${i + 1}`, role: 'ORGANIZER', teams: ['FACULTY'] },
       }),
     ),
   );
