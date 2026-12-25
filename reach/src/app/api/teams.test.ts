@@ -50,6 +50,7 @@ const db = vi.hoisted(() => {
   });
   return { state, prisma };
 });
+vi.mock('next/server', async (real) => ({ ...(await real<typeof import('next/server')>()), after: vi.fn() }));
 vi.mock('@/lib/db', () => ({ prisma: db.prisma }));
 vi.mock('@/lib/auth', async () => {
   const { HttpError } = await import('@/lib/http');

@@ -4,7 +4,9 @@ import { prisma } from './db';
 import { GmailClient } from './gmail';
 import { addressOf, extractText, headerValue, readableText } from './gmail-parse';
 import { DAY_MS } from './limits';
+import { pushTo, replyPushes, type Answer } from './push';
 import { detectOptOut, stripQuoted } from './reply';
+import { visibleTo } from './roles';
 import { addQuota, enforceProjectQuota, recordTracked } from './settings';
 
 const LOOKBACK_DAYS = 14;
@@ -105,55 +107,57 @@ async function trackReplies(user: User, gmail: GmailClient, contacts: TrackedCon
     if (!pageToken) break;
   }
 
+  const answered: string[] = [];
   const fresh = await filterUnprocessed(candidates.map((c) => c.id));
   for (const cand of candidates.filter((c) => fresh.has(c.id))) {
     try {
-      await handleThreadMessage(user, gmail, cand, byThread.get(cand.threadId)!, out);
+      const contact = byThread.get(cand.threadId)!;
+      if (await applyMessage(user, await gmail.getMessage(cand.id), contact, out)) answered.push(contact.id);
       await markProcessed(user.id, cand.id);
     } catch (err) {
       errors.push(`message ${cand.id}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+  if (answered.length) await tellAbout(user, answered);
 }
 
-async function handleThreadMessage(
-  user: User,
-  gmail: GmailClient,
-  cand: { id: string },
-  contact: TrackedContact,
-  out: TrackSummary,
-): Promise<void> {
-  await applyMessage(user, await gmail.getMessage(cand.id), contact, out);
+/** Notify the POC of what just came in, unless they have since left that team and couldn't open it. */
+async function tellAbout(user: User, ids: string[]): Promise<void> {
+  const rows = await prisma.contact.findMany({ where: { AND: [{ id: { in: ids }, answeredAt: null }, visibleTo(user)] }, orderBy: { lastReplyAt: 'desc' } });
+  const answers = rows.map((c): Answer => ({ id: c.id, who: c.company || c.name || c.email, text: c.lastReply }));
+  await Promise.all(replyPushes(answers).map((p) => pushTo([user.id], p)));
 }
 
 type GmailMessage = Awaited<ReturnType<GmailClient['getMessage']>>;
 
-/** What one message in an outreach thread means for the contact: a reply, an opt-out, a bounce or nothing. */
-async function applyMessage(user: User, msg: GmailMessage, contact: Pick<TrackedContact, 'id'>, out: TrackSummary): Promise<void> {
+/** What one message in an outreach thread means for the contact: a reply, an opt-out, a bounce or nothing. True when a person wrote back and it needs an answer. */
+async function applyMessage(user: User, msg: GmailMessage, contact: Pick<TrackedContact, 'id'>, out: TrackSummary): Promise<boolean> {
   const from = headerValue(msg.payload, 'From');
   const subject = headerValue(msg.payload, 'Subject');
   const text = extractText(msg.payload);
   const at = receivedAt(msg.internalDate);
 
   if (isBounceSender(from)) {
-    if (DELAY_NOTICE.test(subject)) return;
+    if (DELAY_NOTICE.test(subject)) return false;
     // Thread-matched bounce: trust the thread, not any address written in the body.
     if (bounceLooksAuthentic(headerValue(msg.payload, 'Authentication-Results'))) await markBounced(user.id, { id: contact.id }, out, at, msg.snippet);
-    return;
+    return false;
   }
-  if (isAutomatic(msg)) return;
+  if (isAutomatic(msg)) return false;
 
   if (detectOptOut(text) || detectOptOut(subject)) {
     const res = await prisma.contact.updateMany({ where: { id: contact.id, status: { in: ['SENT', 'REPLIED'] } }, data: { status: 'OPTED_OUT', stage: 'REJECTED', repliedAt: at } });
     out.optedOut += res.count;
+    return false;
   } else {
     const res = await prisma.contact.updateMany({ where: { id: contact.id, status: 'SENT' }, data: { status: 'REPLIED', repliedAt: at } });
     out.replied += res.count;
     // Every reply, first or later, puts them back on the POC's list unless it is older than the last answer.
-    await prisma.contact.updateMany({
+    const news = await prisma.contact.updateMany({
       where: { AND: [{ id: contact.id, status: 'REPLIED' }, { OR: [{ answeredAt: null }, { answeredAt: { lt: at } }] }, { OR: [{ lastReplyAt: null }, { lastReplyAt: { lte: at } }] }] },
       data: { answeredAt: null, lastReplyAt: at, lastReply: stripQuoted(readableText(msg.payload)).replace(/\s+/g, ' ').trim().slice(0, 300) },
     });
+    return news.count > 0;
   }
 }
 

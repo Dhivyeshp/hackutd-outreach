@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ApproveDemo, Backdrop, ChatDemo, DraftDemo, InboxDemo, ResultsDemo, SendingDemo } from './LandingDemos';
+import { InstallButton } from './AppSetup';
 import { LogInLink, SignInButton } from './SignInButton';
 import { Notice } from './ui';
 
@@ -27,7 +28,10 @@ export function LoginScreen({ denied }: { denied: boolean }) {
           <p className="rise mx-auto mt-6 max-w-xl text-lg leading-relaxed text-[#55555c] text-pretty [animation-delay:0.4s]">SPARK is how HackUTD writes to sponsors and professors: from your own Gmail, with your team right beside you.</p>
           <div className="rise mx-auto mt-9 max-w-md [animation-delay:0.5s]">
             {denied && <div className="mb-5 text-left"><Notice tone="red">That sign-in didn&apos;t work. Use the @acmutd.co account you were invited with. If you did, ask an admin to check your invite.</Notice></div>}
-            <SignInButton />
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <SignInButton />
+              <InstallButton className="press h-12 rounded-lg border border-zinc-400 px-5 font-bold hover:bg-white" />
+            </div>
             <p className="mt-4 text-sm text-[#55555c]">For invited @acmutd.co accounts.</p>
           </div>
           <div className="rise mt-12 md:mt-16 [animation-delay:0.6s]"><DraftDemo /></div>

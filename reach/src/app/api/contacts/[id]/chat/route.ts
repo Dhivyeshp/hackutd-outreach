@@ -1,3 +1,4 @@
+import { after } from 'next/server';
 import { z } from 'zod';
 import { requireUser, type SessionUser } from '@/lib/auth';
 import { taggedIds, whoToTell } from '@/lib/chat';
@@ -5,6 +6,7 @@ import { prisma } from '@/lib/db';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
 import type { Kind } from '@/lib/kind';
 import { pingTeam } from '@/lib/ping';
+import { pushTo } from '@/lib/push';
 import { openTo, peopleOn, visibleTo } from '@/lib/roles';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -49,10 +51,20 @@ export const POST = handle(async (req: Request, ctx: Ctx) => {
   await prisma.comment.create({
     data: { contactId: c.id, authorId: user.id, body, notices: { create: tell.filter((t) => t.tagged || able.has(t.userId)).map((t) => ({ ...t, contactId: c.id })) } },
   });
+  const by = user.name || user.email;
+  const about = c.company || c.uni || c.name || c.email;
+  const push = { body, url: `/c/${c.id}`, tag: `chat-${c.id}` };
+  const heard = tell.filter((t) => able.has(t.userId));
+  after(() =>
+    Promise.all([
+      pushTo(heard.filter((t) => t.tagged).map((t) => t.userId), { ...push, title: `${by} tagged you on ${about}` }),
+      pushTo(heard.filter((t) => !t.tagged).map((t) => t.userId), { ...push, title: `${by} on ${about}` }),
+    ]),
+  );
   await pingTeam({
-    by: user.name || user.email,
+    by,
     tagged: people.filter((p) => tagged.includes(p.id) && p.id !== user.id).map((p) => p.name),
-    about: c.company || c.uni || c.name || c.email,
+    about,
     contactId: c.id,
   });
   return ok({ told: tell.length });

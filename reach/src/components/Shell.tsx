@@ -5,12 +5,14 @@ import { usePathname, useRouter } from 'next/navigation';
 import { signOut } from 'next-auth/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CommandMenu, openSearch } from './CommandMenu';
+import { AlertsButton, AlertsOffer, InstallButton } from './AppSetup';
 import { Compose } from './Compose';
 import { KindBoundary, KindProvider, useInboxCount, useKind, useWaiting } from './KindContext';
 import { useKeys } from './Mailbox';
 import { NoTeam } from './NoTeam';
 import { Toast } from './Toast';
 import { TEAM, type Kind } from '@/lib/kind';
+import { badge, checkAlerts, turnOff } from '@/lib/device';
 import { forgetDrafts } from '@/lib/outbox';
 import type { ShellUser } from '@/lib/shell-user';
 
@@ -66,6 +68,8 @@ function Frame({ children }: { children: ReactNode }) {
   const current = pathname === '/admin/import' ? '/contacts' : pathname === '/review' || onContact ? '/' : pathname;
   const inbox = useInboxCount();
   const menuCount = waiting.FACULTY + waiting.SPONSOR;
+  useEffect(() => void checkAlerts(), []);
+  useEffect(() => badge(inbox), [inbox]);
   const router = useRouter();
   const [composing, setComposing] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
@@ -134,6 +138,10 @@ function Frame({ children }: { children: ReactNode }) {
         {leadPages.map(link)}
       </nav>
       <div className="mt-auto space-y-3 pt-6 text-sm">
+        <div className="space-y-0.5">
+          <InstallButton className="w-full rounded-[6px] px-3 py-1.5 text-left hover:bg-black/[0.04]" />
+          <AlertsButton className="w-full rounded-[6px] px-3 py-1.5 text-left hover:bg-black/[0.04]" />
+        </div>
         {user.teams.length > 1 && (
           <div role="group" aria-label="Team" className="grid grid-cols-2 rounded-[6px] bg-black/[0.07] p-0.5">
             {user.teams.map((k) => (
@@ -153,7 +161,7 @@ function Frame({ children }: { children: ReactNode }) {
         )}
         <div className="flex items-baseline justify-between gap-3 px-3">
           <span className="truncate" title={user.email}>{user.name || user.email}</span>
-          <button type="button" onClick={() => { forgetDrafts(); void signOut({ callbackUrl: '/' }); }} className="shrink-0 text-[#555] hover:text-ink hover:underline">Sign out</button>
+          <button type="button" onClick={async () => { forgetDrafts(); badge(0); await turnOff().catch(() => {}); void signOut({ callbackUrl: '/' }); }} className="shrink-0 text-[#555] hover:text-ink hover:underline">Sign out</button>
         </div>
       </div>
     </div>
@@ -185,7 +193,7 @@ function Frame({ children }: { children: ReactNode }) {
         </div>
         <dialog ref={drawer} aria-label="Menu" onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()} className="drawer m-0 h-dvh max-h-none w-64 bg-white p-0 text-ink shadow-2xl backdrop:bg-black/20">{side}</dialog>
         {full ? (
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col">{body}</main>
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col">{pathname === '/' && <AlertsOffer />}{body}</main>
         ) : (
           <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 md:px-8">
             <div className={`page-in ${WIDE.has(pathname) ? 'max-w-[1600px]' : 'max-w-5xl'}`}>{body}</div>

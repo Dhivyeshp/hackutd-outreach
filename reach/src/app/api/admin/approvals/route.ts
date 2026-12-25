@@ -8,6 +8,7 @@ import { prisma } from '@/lib/db';
 import { getCampaign, runSendTick } from '@/lib/engine';
 import { handle, HttpError, ok, parseBody } from '@/lib/http';
 import { parseKind, type Kind } from '@/lib/kind';
+import { pushTo } from '@/lib/push';
 import { assertAnyLead, assertLead, ledKinds } from '@/lib/roles';
 import { senderOf } from '@/lib/sender';
 import type { Stage } from '@/lib/stage';
@@ -110,7 +111,19 @@ const decision = z
 /** Both lists come from what was on the lead's screen, so an email added a second ago is never approved unseen. */
 export const POST = handle(async (req: Request) => {
   const lead = await requireUser();
-  const result = await decide({ ...(await parseBody(req, decision)), lead });
+  const choice = await parseBody(req, decision);
+  const { askedBy, ...result } = await decide({ ...choice, lead });
+  if (askedBy && askedBy !== lead.id) {
+    const total = result.sent + result.back;
+    after(() =>
+      pushTo([askedBy], {
+        title: result.sent ? `${lead.name || lead.email} approved ${result.sent} of ${total}` : `${lead.name || lead.email} sent your emails back`,
+        body: choice.note || (result.sent ? 'They go out from your Gmail, one at a time' : 'Open to see which ones'),
+        url: '/',
+        tag: `decided-${choice.batchId}`,
+      }),
+    );
+  }
   if (result.sent) {
     after(async () => {
       try {

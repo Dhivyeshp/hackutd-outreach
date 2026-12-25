@@ -9,6 +9,7 @@ import { prisma } from '@/lib/db';
 import { hardBlock, waitReason } from '@/lib/delivery';
 import { getCampaign, runSendTick } from '@/lib/engine';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
+import { pushToLeads } from '@/lib/push';
 import { assertTeam, visibleTo } from '@/lib/roles';
 import { senderOf } from '@/lib/sender';
 import { senderState } from '@/lib/senders';
@@ -87,7 +88,10 @@ export const POST = handle(async (req: Request) => {
     await tx.batch.update({ where: { id: batch.id }, data: { asked: queued, approved: review ? 0 : queued } });
     return { batchId: batch.id, queued, needsApproval: review };
   });
-  if (review) return ok(result);
+  if (review) {
+    after(() => pushToLeads(kind, user, result.queued));
+    return ok(result);
+  }
 
   after(async () => {
     try {

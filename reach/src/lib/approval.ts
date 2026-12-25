@@ -36,8 +36,8 @@ export function sortDecision(waiting: readonly string[], approve: readonly strin
   };
 }
 
-export async function decide(o: { batchId: string; lead: Ranked & { id: string }; approve: string[]; leaveOut: string[]; note: string }): Promise<{ sent: number; back: number }> {
-  const batch = await prisma.batch.findUnique({ where: { id: o.batchId }, select: { kind: true } });
+export async function decide(o: { batchId: string; lead: Ranked & { id: string }; approve: string[]; leaveOut: string[]; note: string }): Promise<{ sent: number; back: number; askedBy: string | null }> {
+  const batch = await prisma.batch.findUnique({ where: { id: o.batchId }, select: { kind: true, createdById: true } });
   if (!batch) throw new HttpError(404, 'That request no longer exists');
   assertLead(o.lead, batch.kind);
   return prisma.$transaction(async (tx) => {
@@ -51,6 +51,6 @@ export async function decide(o: { batchId: string; lead: Ranked & { id: string }
       where: { id: o.batchId },
       data: { approval: queued.count ? 'APPROVED' : 'REJECTED', approved: queued.count, note: o.note, decidedById: o.lead.id, decidedAt: new Date() },
     });
-    return { sent: queued.count, back: returned.count };
+    return { sent: queued.count, back: returned.count, askedBy: batch.createdById };
   });
 }
