@@ -6,6 +6,7 @@ import { deliveryState, jobHealth, waitReason } from '@/lib/delivery';
 import { getCampaign } from '@/lib/engine';
 import { HttpError, handle, ok, parseBody, parseWith } from '@/lib/http';
 import { visibleTo } from '@/lib/roles';
+import { SEND_EVERY_MIN, TRACK_EVERY_MIN } from '@/lib/scheduler';
 import { senderState } from '@/lib/senders';
 import { getGlobalPause, lastCronRun, trackedTimes } from '@/lib/settings';
 import { trackOne } from '@/lib/tracker';
@@ -57,8 +58,8 @@ export const GET = handle(async (req: Request) => {
 
   return ok({
     jobs: {
-      send: { lastRun: sendRun, health: jobHealth(sendRun, 5) },
-      track: { lastRun: trackRun, health: jobHealth(trackRun, 30) },
+      send: { lastRun: sendRun, health: jobHealth(sendRun, SEND_EVERY_MIN) },
+      track: { lastRun: trackRun, health: jobHealth(trackRun, TRACK_EVERY_MIN) },
     },
     counts: Object.fromEntries((Object.keys(VIEWS) as View[]).map((v) => [v, n(v, counts)])),
     batches: batches.map((b) => {

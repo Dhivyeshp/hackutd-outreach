@@ -6,6 +6,7 @@ import { useKind } from '@/components/KindContext';
 import { PageTitle } from '@/components/Shell';
 import { Loading, Button, Figures, Notice, Person, Section, Status, ago, tdCls, thCls } from '@/components/ui';
 import { api } from '@/lib/client-api';
+import { poll } from '@/lib/poll';
 import { KIND_ADJ } from '@/lib/kind';
 
 interface OrgStats {
@@ -45,8 +46,8 @@ export default function ResultsPage() {
   }, [kind]);
   useEffect(() => {
     void load();
-    const t = setInterval(load, 20_000);
-    return () => clearInterval(t);
+    const stop = poll(load, 20_000);
+    return stop;
   }, [load]);
 
   async function act(action: 'pause_all' | 'resume_all' | 'resolve_alerts') {

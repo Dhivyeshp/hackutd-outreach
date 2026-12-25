@@ -32,9 +32,18 @@ describe('waitReason', () => {
 });
 
 describe('jobHealth', () => {
+  // 8am in Dallas is 14:00 UTC in winter.
+  const at = (h: number, m = 0) => new Date(Date.UTC(2026, 1, 3, h, m));
   it('allows a couple of missed runs before raising it', () => {
-    expect(jobHealth(null, 5)).toBe('never');
-    expect(jobHealth(t(0), 5, new Date(t(0).getTime() + 14 * 60_000))).toBe('ok');
-    expect(jobHealth(t(0), 5, t(1))).toBe('late');
+    expect(jobHealth(null, 15)).toBe('never');
+    expect(jobHealth(at(16), 15, at(16, 44))).toBe('ok');
+    expect(jobHealth(at(16), 15, at(17))).toBe('late');
+  });
+  it('expects nothing overnight, but notices a job that has been dead for a day', () => {
+    const evening = new Date(at(0, 45));
+    expect(jobHealth(evening, 15, at(9))).toBe('ok');
+    expect(jobHealth(evening, 15, at(14, 20))).toBe('ok');
+    expect(jobHealth(evening, 15, at(15))).toBe('late');
+    expect(jobHealth(at(1), 15, new Date(at(1).getTime() + 25 * 3_600_000))).toBe('late');
   });
 });

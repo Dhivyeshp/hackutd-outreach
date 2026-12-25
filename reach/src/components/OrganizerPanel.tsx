@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/client-api';
+import { poll } from '@/lib/poll';
 import { KIND_ADJ, type Kind } from '@/lib/kind';
 import { hush, say, SENT_EVENT } from '@/lib/outbox';
 import type { Stage } from '@/lib/stage';
@@ -69,10 +70,10 @@ export function OrganizerPanel() {
   }, [kind]);
   useEffect(() => {
     void load();
-    const t = setInterval(load, 15_000);
+    const stop = poll(load, 15_000);
     window.addEventListener(SENT_EVENT, load);
     return () => {
-      clearInterval(t);
+      stop();
       window.removeEventListener(SENT_EVENT, load);
     };
   }, [load]);
