@@ -3,8 +3,10 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/client-api';
+import { draftOf, saveDraft, say, SENT_EVENT, sendSoon, useOutbox } from '@/lib/outbox';
 import type { Kind } from '@/lib/kind';
 import { STAGE_LABEL, STAGES, type Stage } from '@/lib/stage';
+import { announceInbox } from './KindContext';
 import { KeyButton, useKeys } from './Mailbox';
 import { TeamChat } from './TeamChat';
 import { Button, Loading, Notice, ago, inputCls, linkCls, plural } from './ui';
@@ -42,9 +44,10 @@ const quiet = 'font-medium text-muted hover:text-ink hover:underline disabled:op
 export function Conversation({ id }: { id: string }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
-  const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
   const [text, setText] = useState('');
-  const [busy, setBusy] = useState<'' | 'send' | 'draft' | 'other'>('');
+  const [shown, setShown] = useState<string[]>([]);
+  const outgoing = useOutbox().sending[id];
+  const [busy, setBusy] = useState<'' | 'draft' | 'other'>('');
   const [near, setNear] = useState<{ next?: string; prev?: string }>({});
   const [tab, setTab] = useState<'emails' | 'chat'>('emails');
 
@@ -52,11 +55,12 @@ export function Conversation({ id }: { id: string }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const thread = useRef<HTMLDivElement>(null);
 
-  const load = useCallback(async (keepText = false) => {
+  const load = useCallback(async () => {
     try {
       const d = await api<Data>(`/api/contacts/${id}/thread`);
       setData(d);
-      if (!keepText) setText(d.mine && d.followUp ? d.followUp.text : '');
+      setText(d.mine ? draftOf(id) || (d.followUp?.text ?? '') : '');
+      announceInbox();
       // What J and K move to, in the same order as Home. Nice to have, so a failure stays quiet.
       api<Work>(`/api/organizer/stats?kind=${d.contact.kind}`).then((w) => {
         const ids = [...w.replies.rows, ...w.followUps.rows].map((r) => r.id);
@@ -68,9 +72,14 @@ export function Conversation({ id }: { id: string }) {
       setError((e as Error).message);
     }
   }, [id]);
-  useEffect(() => void load(), [load]);
+  useEffect(() => {
+    void load();
+    const sent = (e: Event) => (e as CustomEvent<string>).detail === id && void load();
+    window.addEventListener(SENT_EVENT, sent);
+    return () => window.removeEventListener(SENT_EVENT, sent);
+  }, [load, id]);
   // Open on the newest email, like any inbox.
-  const count = data?.emails.length ?? 0;
+  const count = (data?.emails.length ?? 0) + (outgoing ? 1 : 0);
   useEffect(() => {
     if (count) thread.current?.scrollTo({ top: thread.current.scrollHeight });
   }, [count]);
@@ -82,8 +91,8 @@ export function Conversation({ id }: { id: string }) {
     escape: () => router.push('/'),
     j: near.next ? () => open(near.next) : undefined,
     k: near.prev ? () => open(near.prev) : undefined,
-    r: canAnswer || canFollowUp ? () => box.current?.focus() : undefined,
-    c: comment,
+    r: (canAnswer || canFollowUp) && !outgoing ? () => box.current?.focus() : undefined,
+    m: comment,
     e: canAnswer && !data?.contact.answered && !busy ? () => put('answered') : undefined,
     h: canFollowUp && !busy ? () => put('later') : undefined,
   });
@@ -93,30 +102,25 @@ export function Conversation({ id }: { id: string }) {
     setTab('chat');
     requestAnimationFrame(() => document.getElementById('team-message')?.focus());
   }
-  async function run(kind: 'send' | 'draft' | 'other', work: () => Promise<string>, keepText = false) {
+  async function run(kind: 'draft' | 'other', work: () => Promise<string>) {
     setBusy(kind);
-    setMsg(null);
     try {
       const said = await work();
-      if (said) setMsg({ tone: 'green', text: said });
-      if (kind !== 'draft') await load(keepText);
+      if (kind !== 'draft') await load();
+      if (said) say(said);
     } catch (e) {
-      setMsg({ tone: 'red', text: (e as Error).message });
-      // The email they hadn't seen yet should now be on screen, with what they typed still in the box.
-      if ((e as { code?: string }).code === 'E_CHANGED') await load(true);
+      say((e as Error).message, { tone: 'red' });
     } finally {
       setBusy('');
     }
   }
-  const send = () =>
-    run('send', async () => {
-      const r = await api<{ to: string }>(`/api/contacts/${id}/send`, { body: { type: canAnswer ? 'reply' : 'followup', text, lastId: data?.lastId } });
-      return `Sent to ${r.to}.`;
-    });
+  const send = () => data && sendSoon({ id, who: data.contact.name || data.contact.org || data.contact.email, type: canAnswer ? 'reply' : 'followup', text, lastId: data.lastId });
   const draft = () =>
     run('draft', async () => {
       if (text.trim() && !window.confirm('Replace what you have written with an AI draft?')) return '';
-      setText((await api<{ text: string }>(`/api/contacts/${id}/draft`, { method: 'POST', body: {} })).text);
+      const r = await api<{ text: string }>(`/api/contacts/${id}/draft`, { method: 'POST', body: {} });
+      setText(r.text);
+      saveDraft(id, r.text);
       return 'Here is a draft. Read it through before you send it.';
     });
   const copy = () =>
@@ -128,11 +132,11 @@ export function Conversation({ id }: { id: string }) {
     run('other', async () => {
       await api('/api/contacts', { method: 'PATCH', body: { ids: [id], stage } });
       return `Marked ${STAGE_LABEL[stage].toLowerCase()}.`;
-    }, true);
+    });
   const put = (action: 'answered' | 'later') =>
     run('other', async () => {
       await api(`/api/contacts/${id}`, { body: { action } });
-      return action === 'later' ? "Put off for 5 days. It'll be back on Home then." : data?.contact.stage === 'REACHED_OUT' ? 'Got it. Say how it went and it leaves your list.' : 'Taken off your list.';
+      return action === 'later' ? "Put off for 5 days. It'll be back in your inbox then." : data?.contact.stage === 'REACHED_OUT' ? 'Got it. Say how it went and it leaves your list.' : 'Taken off your list.';
     });
 
   if (!data) return error ? <div className="p-6"><Notice tone="red">{error}</Notice></div> : <Loading what="conversation" />;
@@ -163,21 +167,41 @@ export function Conversation({ id }: { id: string }) {
                 {c.notes && <p className="mt-2 text-sm"><span className="text-muted">Notes: </span>{c.notes}</p>}
               </header>
               {data.problem && <Notice tone="red">{data.problem}</Notice>}
-              {data.emails.map((e) => (
-                <article key={e.id}>
-                  <p className="mb-1.5 flex items-baseline justify-between gap-4">
-                    <b className="font-bold">{e.mine ? writer : e.from.replace(/\s*<.*>$/, '').replace(/^"|"$/g, '')}</b>
-                    <span className="shrink-0 text-sm text-muted">{ago(e.at)}{e.automatic && ', automatic reply'}</span>
-                  </p>
-                  <div className={`whitespace-pre-wrap break-words leading-relaxed ${e.mine ? 'text-muted' : ''}`}>{e.text}</div>
-                  {e.attachments.length > 0 && <p className="mt-2 text-sm text-muted">Attached: {e.attachments.join(', ')}. Open it in Gmail.</p>}
-                </article>
-              ))}
+              {data.emails.map((e, i) => {
+                const from = e.mine ? writer : e.from.replace(/\s*<.*>$/, '').replace(/^"|"$/g, '');
+                // Long threads fold to one line per older email, like any inbox.
+                if (i < data.emails.length - 2 && !shown.includes(e.id))
+                  return (
+                    <button key={e.id} type="button" onClick={() => setShown([...shown, e.id])} className={`flex w-full items-baseline gap-4 border-b border-line py-3 text-left hover:bg-[#fafafa] ${i < data.emails.length - 3 && !shown.includes(data.emails[i + 1].id) ? '!mb-0' : ''}`}>
+                      <b className="w-36 shrink-0 truncate font-bold">{from}</b>
+                      <span className="min-w-0 flex-1 truncate text-muted">{e.text.replace(/\s+/g, ' ').slice(0, 200)}</span>
+                      <span className="shrink-0 text-sm text-muted">{ago(e.at)}</span>
+                    </button>
+                  );
+                return (
+                  <article key={e.id}>
+                    <p className="mb-1.5 flex items-baseline justify-between gap-4">
+                      <b className="font-bold">{from}</b>
+                      <span className="shrink-0 text-sm text-muted">{ago(e.at)}{e.automatic && ', automatic reply'}</span>
+                    </p>
+                    <div className={`whitespace-pre-wrap break-words leading-relaxed ${e.mine ? 'text-muted' : ''}`}>{e.text}</div>
+                    {e.attachments.length > 0 && <p className="mt-2 text-sm text-muted">Attached: {e.attachments.join(', ')}. Open it in Gmail.</p>}
+                  </article>
+                );
+              })}
               {!data.emails.length && !data.problem && (
                 <p>{c.status === 'QUEUED' || c.status === 'SENDING' ? 'The first email is on its way out.' : c.status === 'IN_REVIEW' ? 'The first email is waiting for a lead to approve it.' : 'SPARK has not emailed them yet.'} You can already talk about them in the team chat.</p>
               )}
 
-              {(answering || followingUp) && data.lastId ? (
+              {outgoing ? (
+                <article>
+                  <p className="mb-1.5 flex items-baseline justify-between gap-4">
+                    <b className="font-bold">You</b>
+                    <span className="shrink-0 text-sm text-muted">sending…</span>
+                  </p>
+                  <div className="whitespace-pre-wrap break-words leading-relaxed text-muted">{outgoing.text}</div>
+                </article>
+              ) : (answering || followingUp) && data.lastId ? (
                 <div className="rounded-[6px] border border-zinc-300 shadow-[0_8px_30px_-12px_rgb(0_0_0/0.2)] focus-within:border-ink">
                   <p className="px-5 pt-4 text-sm text-muted">{answering ? `Reply to ${c.name || c.email}` : `No answer yet. Send ${c.followUps ? 'a second' : 'a'} follow-up?`}</p>
                   <textarea
@@ -187,14 +211,18 @@ export function Conversation({ id }: { id: string }) {
                     placeholder="Write your reply"
                     maxLength={10_000}
                     value={text}
-                    onChange={(e) => setText(e.target.value)}
+                    onChange={(e) => {
+                      setText(e.target.value);
+                      // An untouched follow-up is the lead's text, not a draft of yours.
+                      saveDraft(id, e.target.value === data.followUp?.text ? '' : e.target.value);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Escape') e.currentTarget.blur();
-                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat && !busy && text.trim()) void send();
+                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat && !busy && text.trim()) send();
                     }}
                   />
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm">
-                    <Button disabled={!!busy || !text.trim()} onClick={send} title="⌘ or Ctrl + Enter">{busy === 'send' ? 'Sending…' : answering ? 'Send reply' : 'Send follow-up'}</Button>
+                    <Button disabled={!!busy || !text.trim()} onClick={send} title="⌘ or Ctrl + Enter">{answering ? 'Send reply' : 'Send follow-up'}</Button>
                     {answering && <button type="button" className={quiet} disabled={!!busy} onClick={draft}>{busy === 'draft' ? 'Writing…' : 'Draft with AI'}</button>}
                     {answering && data.prompt && <button type="button" className={quiet} disabled={!!busy} onClick={copy}>Copy for ChatGPT</button>}
                     {followingUp && <button type="button" className={quiet} disabled={!!busy} onClick={() => setStage('GHOSTED')}>Give up on them</button>}
@@ -222,16 +250,15 @@ export function Conversation({ id }: { id: string }) {
                   {(['INTERESTED', 'CONFIRMED', 'REJECTED'] as const).map((s) => <Button key={s} variant="secondary" className="!h-8" disabled={!!busy} onClick={() => setStage(s)}>{STAGE_LABEL[s]}</Button>)}
                 </p>
               )}
-              {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
             </div>
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 border-t border-line px-4 py-2.5 text-sm md:px-8">
-          <KeyButton k="Esc" onClick={() => router.push('/')}>Home</KeyButton>
+          <KeyButton k="Esc" onClick={() => router.push('/')}>Inbox</KeyButton>
           {(answering || followingUp) && data.lastId && <span className="hidden md:block"><KeyButton k="R" onClick={() => box.current?.focus()}>{answering ? 'Reply' : 'Edit'}</KeyButton></span>}
           {answering && !c.answered && <KeyButton k="E" disabled={!!busy} onClick={() => put('answered')}>No reply needed</KeyButton>}
           {followingUp && <KeyButton k="H" disabled={!!busy} onClick={() => put('later')}>Not now</KeyButton>}
-          <KeyButton k="C" onClick={comment}>Team chat</KeyButton>
+          <KeyButton k="M" onClick={comment}>Team chat</KeyButton>
           <span className="ml-auto flex gap-5">
             {data.mine && c.threadId && <a className={`${linkCls} hidden sm:block`} target="_blank" rel="noreferrer" href={`https://mail.google.com/mail/#all/${c.threadId}`}>Open in Gmail</a>}
             {near.prev && <span className="hidden md:block"><KeyButton k="K" onClick={() => open(near.prev)}>Previous</KeyButton></span>}

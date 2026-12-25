@@ -2,7 +2,7 @@
 
 import { createContext, Fragment, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '@/lib/client-api';
-import { TEAM, type Kind } from '@/lib/kind';
+import type { Kind } from '@/lib/kind';
 import type { ShellUser } from '@/lib/shell-user';
 
 interface KindState {
@@ -86,43 +86,26 @@ export function useWaiting(isLead: boolean): Record<Kind, number> {
   return waiting;
 }
 
-const READ_EVENT = 'spark:read';
-/** Chat was just opened, so the badge on Home is out of date. */
-export const announceRead = () => window.dispatchEvent(new Event(READ_EVENT));
+const INBOX_EVENT = 'spark:inbox';
+/** Something was read or dealt with, so the number beside Inbox is out of date. */
+export const announceInbox = () => window.dispatchEvent(new Event(INBOX_EVENT));
 
-/** Contacts with team chat this person hasn't read. */
-export function useUnread(): number {
-  const [unread, setUnread] = useState(0);
+/** How many things in the inbox are waiting on this person. */
+export function useInboxCount(): number {
+  const { kind, ready } = useKind();
+  const [count, setCount] = useState(0);
   useEffect(() => {
-    const check = () => api<{ unread: number }>('/api/notices').then((d) => setUnread(d.unread), () => {});
+    if (!ready) return;
+    let stale = false;
+    const check = () => api<{ waiting: number }>(`/api/notices?kind=${kind}`).then((d) => !stale && setCount(d.waiting), () => {});
     void check();
-    window.addEventListener(READ_EVENT, check);
+    window.addEventListener(INBOX_EVENT, check);
     const t = setInterval(check, 30_000);
     return () => {
-      window.removeEventListener(READ_EVENT, check);
+      stale = true;
+      window.removeEventListener(INBOX_EVENT, check);
       clearInterval(t);
     };
-  }, []);
-  return unread;
-}
-
-/** Marketing runs the faculty emails, Industry runs sponsorships. Sits along the bottom like the tabs of a spreadsheet. */
-export function TeamTabs({ waiting }: { waiting: Record<Kind, number> }) {
-  const { kind, setKind, user } = useKind();
-  return (
-    <div role="group" aria-label="Team" className="flex shrink-0 overflow-x-auto border-t border-zinc-300 bg-wash text-sm md:pl-11">
-      {user.teams.map((k) => (
-        <button
-          key={k}
-          type="button"
-          aria-pressed={kind === k}
-          onClick={() => setKind(k)}
-          className={`whitespace-nowrap border-r border-zinc-300 px-5 py-2 ${kind === k ? 'bg-white shadow-[inset_0_-3px_var(--color-scarlet)]' : 'text-muted hover:text-ink'}`}
-        >
-          <span className="font-bold">{TEAM[k].name}</span> <span className="hidden sm:inline">{TEAM[k].does.toLowerCase()}</span>
-          {waiting[k] > 0 && <span className="ml-2 text-xs font-bold text-ink">{waiting[k]} to approve</span>}
-        </button>
-      ))}
-    </div>
-  );
+  }, [kind, ready]);
+  return count;
 }

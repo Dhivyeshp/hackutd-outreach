@@ -20,6 +20,9 @@ interface Found {
   email: string;
 }
 
+const OPEN_EVENT = 'spark:search';
+export const openSearch = () => window.dispatchEvent(new Event(OPEN_EVENT));
+
 /** ⌘K or Ctrl+K: jump to any page, team or contact without the mouse. */
 export function CommandMenu({ pages }: { pages: { href: string; label: string }[] }) {
   const { kind, setKind, user } = useKind();
@@ -37,8 +40,13 @@ export function CommandMenu({ pages }: { pages: { href: string; label: string }[
       if (dialog.current?.open) dialog.current.close();
       else if (!document.querySelector('dialog[open]')) dialog.current?.showModal();
     };
+    const show = () => dialog.current?.open || dialog.current?.showModal();
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener(OPEN_EVENT, show);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener(OPEN_EVENT, show);
+    };
   }, []);
   useEffect(() => {
     if (query.length < 2) return;
@@ -71,10 +79,6 @@ export function CommandMenu({ pages }: { pages: { href: string; label: string }[
   };
 
   return (
-    <>
-      <button type="button" onClick={() => dialog.current?.showModal()} className="hidden shrink-0 items-center gap-2 text-muted hover:text-ink md:flex">
-        Search <kbd aria-hidden className="rounded-[3px] bg-wash px-1.5 py-0.5 font-sans text-xs font-semibold">⌘K</kbd>
-      </button>
       <dialog
         ref={dialog}
         aria-label="Search and go to"
@@ -114,6 +118,5 @@ export function CommandMenu({ pages }: { pages: { href: string; label: string }[
           {!all.length && <li className="px-5 py-2 text-muted">Nothing matches &quot;{query}&quot;.</li>}
         </ul>
       </dialog>
-    </>
   );
 }

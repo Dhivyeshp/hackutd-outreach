@@ -43,7 +43,7 @@ Next.js (App Router) · TypeScript · Tailwind · Prisma + Supabase Postgres · 
 - The first emails of a send go out straight away. The cron below sends the rest.
 - A cron hits `/api/cron/send` every 5 minutes. Each organizer inside their 8am-7pm window sends a small batch (up to 200/hour, 8-16s random gaps, so about 17 per run).
 - A cron hits `/api/cron/track` every 30 minutes to detect replies, bounces and opt-outs.
-- The **Marketing | Industry** tabs along the bottom of the screen pick whose list you are looking at: Marketing runs the faculty emails, Industry runs sponsorships. Your choice is remembered in your browser.
+- The **Marketing | Industry** switch at the bottom of the sidebar picks whose list you are looking at: Marketing runs the faculty emails, Industry runs sponsorships. Your choice is remembered in your browser.
 - No open or click tracking. Every email gets a "reply STOP" line and the mailing address from the template.
 
 ## Architecture
@@ -317,11 +317,20 @@ Rows with no usable `best_email` are counted as "missing or bad emails" and skip
 
 **Pick team leads:** an admin sets each person's role under Admin > Team: POC, Marketing lead, Industry lead, both, or Admin. A lead sees and approves only their team.
 
-**Approve what POCs send (leads):** the lead gives companies to POCs (the sheet's Assigned to column, or the POC column on Contacts). A POC picks who to email and asks to send, and the request waits under **Approvals**. There the lead sees the companies and the exact email, unticks anyone who should be left out, adds a note, and approves or sends it all back. Approved emails go out from the POC's own Gmail; the POC reads the answer on Home. The same page shows where every POC stands: assigned, not contacted, reached out, quiet for 7+ days, interested, confirmed. A lead's own sends for their team skip this step, so a lead can also email everyone's contacts directly from Contacts. To let POCs send without approval, untick the rule under Template > Sending rules (one setting per team).
+**Approve what POCs send (leads):** the lead gives companies to POCs (the sheet's Assigned to column, or the POC column on Contacts). A POC picks who to email and asks to send, and the request waits under **Approvals**. There the lead sees the companies and the exact email, unticks anyone who should be left out, adds a note, and approves or sends it all back. Approved emails go out from the POC's own Gmail; the POC reads the answer in their inbox. The same page shows where every POC stands: assigned, not contacted, reached out, quiet for 7+ days, interested, confirmed. A lead's own sends for their team skip this step, so a lead can also email everyone's contacts directly from Contacts. To let POCs send without approval, untick the rule under Template > Sending rules (one setting per team).
 
-**Work through Home (POCs):** Home is an inbox with four tabs: Replies, Follow-ups, New and Team chat. J and K move, Enter opens, and the arrow keys change tab. Open a contact to see the whole Gmail thread, with the reply box under it and team chat beside it. On a conversation: R reply, Cmd/Ctrl+Enter send, E no reply needed, H put off a follow-up, C team chat, J and K next and previous, Esc back. Cmd/Ctrl+K finds any contact or page.
+**Work through the inbox (POCs):** the sidebar has New email, Search, Inbox, Sent and Contacts, plus the lead pages for leads. The inbox has four tabs: Replies, Follow-ups, New and Team chat. Open a contact to see the whole Gmail thread, with the reply box under it and team chat beside it.
 
-**Reply and follow up:** only the contact's POC can write to them. Replies and follow-ups go out at once from the POC's own Gmail, in the same thread, without lead approval, and count toward the daily cap. A follow-up comes due 5 days after the last email with no answer, at most twice; leads write its text under Template and the POC can edit it before sending. If the contact writes again while you type, nothing is sent until you have seen the new email. **Draft with AI** fills the reply box and never sends. It gives Gemini the conversation and the contact's notes with addresses and phone numbers hidden; on the free tier Google may use that to improve its products. **Copy for ChatGPT** puts the same prompt on your clipboard instead.
+| Keys | Where | What |
+|---|---|---|
+| J / K, Enter, left / right | lists | move, open, change tab |
+| C, / or Cmd/Ctrl+K | anywhere | new email, search |
+| R, Cmd/Ctrl+Enter, Z | conversation | reply, send, undo send |
+| E, H, M, Esc | conversation | no reply needed, put off a follow-up, team chat, back |
+
+**New email:** add contacts by name, or type a number like 50 to add that many people nobody has emailed yet. You see the filled-in template before anything goes, and a POC's request still goes to their lead first.
+
+**Reply and follow up:** only the contact's POC can write to them. A reply or follow-up waits 5 seconds in the browser so it can be undone, then goes out from the POC's own Gmail, in the same thread, without lead approval, and count toward the daily cap. A follow-up comes due 5 days after the last email with no answer, at most twice; leads write its text under Template and the POC can edit it before sending. Half-written replies are kept in that browser tab until sent. If the contact writes again while you type, nothing is sent until you have seen the new email. **Draft with AI** fills the reply box and never sends. It gives Gemini the conversation and the contact's notes with addresses and phone numbers hidden; on the free tier Google may use that to improve its products. **Copy for ChatGPT** puts the same prompt on your clipboard instead.
 
 **Team chat:** every contact has a chat the contact never sees. Type `@` to tag someone. That person can then open that one contact, read its emails and chat, but not email them or change anything.
 
@@ -428,7 +437,7 @@ reach/
   prisma/              schema, migrations, seed, load-template script
   email-templates/     zero-day.html (faculty), sponsor.html
   src/app/             pages and API routes (api/admin, api/organizer, api/cron)
-  src/components/      Shell, OrganizerPanel (Home), Conversation, TeamChat, CommandMenu, LoginScreen, KindContext (Marketing | Industry tabs)
+  src/components/      Shell, OrganizerPanel (inbox), ActivityLog (Sent), MailList, Conversation, TeamChat, Compose, CommandMenu, Toast, LoginScreen, KindContext (Marketing or Industry)
   src/lib/
     engine.ts          send tick, per-kind campaigns, start sending, per-kind pause
     scheduler.ts       window, pacing, gaps
@@ -442,6 +451,7 @@ reach/
     tracker.ts, reply.ts, bounce.ts reply, opt-out and bounce detection
     conversation.ts, follow-up.ts, draft-reply.ts   threads, replies, follow-ups, AI drafts
     chat.ts, ping.ts   team chat tags and the Slack or Discord ping
+    outbox.ts          undo send, drafts and the message in the corner (browser only)
     http.ts            route wrapper, error codes
 ```
 
