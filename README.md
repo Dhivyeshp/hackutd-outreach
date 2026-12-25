@@ -205,7 +205,7 @@ If **Sent mail** shows a red scheduler warning, cron-job.org has stopped calling
 
 ## Install and notifications
 
-**Download for Mac** and **Download for Windows** are on the landing page and in the menu. They fetch `SPARK.dmg` or `SPARK-Setup.exe` from the newest GitHub release. The app (`desktop/`, Electron) shows the live site in its own window, so changes to SPARK reach it without a new download. Google doesn't allow signing in inside an app, so the app opens the person's browser and gets a code back that works once, for one minute, only for the app that asked.
+**Download for Mac** and **Download for Windows** are on the landing page and in the menu. Both lead to `/download`, which starts the download by itself and shows how to open the app. It fetches `SPARK.dmg` or `SPARK-Setup.exe` from the newest GitHub release. The app (`desktop/`, Electron) shows the live site in its own window, so changes to SPARK reach it without a new download. Google doesn't allow signing in inside an app, so the app opens the person's browser and gets a code back that works once, for one minute, only for the app that asked.
 
 The app isn't signed with an Apple or Microsoft certificate, so each computer warns the first time. On a Mac: System Settings, Privacy & Security, Open Anyway. It looks for news every 45 seconds while running. On a Mac it keeps running after the window is closed, until Quit; on Windows closing the window quits it.
 

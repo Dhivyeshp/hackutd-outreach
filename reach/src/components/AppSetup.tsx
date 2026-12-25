@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef, useState, useSyncExternalStore } from 'react';
+import Link from 'next/link';
+import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { downloadFor, install, installSteps, turnOff, turnOn, useDevice } from '@/lib/device';
 import { say } from '@/lib/outbox';
 import { Button } from './ui';
@@ -8,45 +9,41 @@ import { Button } from './ui';
 const never = () => () => {};
 const system = () => downloadFor(navigator.userAgent, navigator.maxTouchPoints)?.system ?? '';
 
-/** Downloads the desktop app on a Mac or PC. Anywhere else it installs from the browser. Gone once SPARK runs in its own window. */
-export function InstallButton({ className = '' }: { className?: string }) {
-  const { installed } = useDevice();
-  const os = useSyncExternalStore(never, system, () => '');
+/** Installs SPARK from the browser, or says how where the browser won't let a button do it. */
+export function BrowserInstall({ className = '', children }: { className?: string; children: ReactNode }) {
   const how = useRef<HTMLDialogElement>(null);
   const [steps, setSteps] = useState('');
-  if (installed) return null;
-  const fromBrowser = async () => {
-    if (await install()) return how.current?.close();
-    setSteps(installSteps(navigator.userAgent, navigator.maxTouchPoints));
-    if (!how.current?.open) how.current?.showModal();
-  };
-  const label = os ? `Download for ${os}` : 'Install app';
   return (
     <>
-      {os ? (
-        <a className={className} href={downloadFor(navigator.userAgent, navigator.maxTouchPoints)?.href} onClick={() => { setSteps(''); how.current?.showModal(); }}>{label}</a>
-      ) : (
-        <button type="button" className={className} onClick={fromBrowser}>{label}</button>
-      )}
-      <dialog ref={how} aria-label="Install SPARK" onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()} className="palette m-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl bg-white p-6 text-left text-sm font-normal leading-relaxed text-ink shadow-2xl backdrop:bg-black/30">
+      <button
+        type="button"
+        className={className}
+        onClick={async () => {
+          if (await install()) return;
+          setSteps(installSteps(navigator.userAgent, navigator.maxTouchPoints));
+          how.current?.showModal();
+        }}
+      >
+        {children}
+      </button>
+      <dialog ref={how} aria-label="Install SPARK" onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()} className="palette m-auto w-[min(26rem,calc(100vw-2rem))] rounded-xl bg-white p-6 text-left text-sm font-normal leading-relaxed text-ink shadow-2xl backdrop:bg-black/30">
         {/* eslint-disable-next-line @next/next/no-img-element -- a small static icon */}
         <img src="/icons/192.png" alt="" width={48} height={48} />
-        <p className="mt-4 text-lg font-bold">{steps ? 'Install from your browser' : 'SPARK is downloading'}</p>
-        {steps ? <p className="mt-2">{steps}</p> : <ol className="mt-2 list-decimal space-y-1.5 pl-5">{(os === 'Mac' ? MAC : WINDOWS).map((s) => <li key={s}>{s}</li>)}</ol>}
-        <div className="mt-6 flex items-center gap-5">
-          <Button onClick={() => how.current?.close()}>Got it</Button>
-          {!steps && <button type="button" className="text-muted hover:text-ink hover:underline" onClick={fromBrowser}>Install from the browser instead</button>}
-        </div>
+        <p className="mt-4 text-lg font-bold">Install SPARK</p>
+        <p className="mt-2">{steps}</p>
+        <Button className="mt-5" onClick={() => how.current?.close()}>Got it</Button>
       </dialog>
     </>
   );
 }
-const MAC = [
-  'Open SPARK.dmg and drag SPARK into Applications.',
-  "Open it. Your Mac will say it can't check the app, because HackUTD hasn't paid Apple to sign it. Choose Done.",
-  'Go to System Settings, Privacy & Security, scroll down, and choose Open Anyway. Only needed once.',
-];
-const WINDOWS = ['Open SPARK-Setup.exe.', "Windows may say it doesn't recognise the app. Choose More info, then Run anyway. Only needed once."];
+
+/** Leads to the download page on a Mac or PC. Anywhere else it installs from the browser. Gone once SPARK runs in its own window. */
+export function InstallButton({ className = '' }: { className?: string }) {
+  const { installed } = useDevice();
+  const os = useSyncExternalStore(never, system, () => '');
+  if (installed) return null;
+  return os ? <Link href="/download" className={`inline-flex items-center ${className}`}>Download for {os}</Link> : <BrowserInstall className={className}>Install app</BrowserInstall>;
+}
 
 const enable = async () => {
   try {
