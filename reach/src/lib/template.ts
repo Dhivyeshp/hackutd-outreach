@@ -1,4 +1,4 @@
-import { parseName } from './name-parser';
+import { parseName, sponsorFirstName } from './name-parser';
 
 export interface TemplateContact {
   name?: string | null;
@@ -22,15 +22,15 @@ const DEFAULT_SENDER_TITLE = 'Organizer';
 function valuesFor(contact: TemplateContact, sender: Sender): Record<string, string> {
   const n = parseName(contact.name);
   const company = contact.company?.trim() ?? '';
-  const hasPerson = !!contact.name?.trim();
   // Sponsor lists often have only a company and a generic address, so greet the team, not "Professor".
   const sponsor = company !== '';
+  const first = sponsorFirstName(contact.name);
   return {
-    name: n.full,
-    first_name: sponsor && !hasPerson ? 'there' : n.first,
+    name: sponsor && !first ? 'there' : n.full,
+    first_name: sponsor ? first || 'there' : n.first,
     last_name: n.last,
     prof_last_name: n.last,
-    greeting: sponsor ? (hasPerson ? `Hi ${n.first}` : `Hi ${company} team`) : n.last ? `Hi Professor ${n.last}` : 'Hello',
+    greeting: sponsor ? (first ? `Hi ${first}` : `Hi ${company} team`) : n.last ? `Hi Professor ${n.last}` : 'Hello',
     title: contact.title ?? '',
     department: contact.department ?? '',
     uni: contact.uni ?? '',

@@ -46,3 +46,19 @@ describe('appendFooter', () => {
     expect(out.startsWith('Hello')).toBe(true);
   });
 });
+
+describe('greeting a sponsor contact', () => {
+  it.each([
+    ['Zach', 'Hi Zach'],
+    ['Alex M.', 'Hi Alex'],
+    ['Ali Jelveh (CTO)', 'Hi Ali'],
+    ['Dr. Chen', 'Hi Dr. Chen'],
+    ['Anthony Head', 'Hi Anthony'],
+    ['Head of student programs', 'Hi Acme team'],
+    ['', 'Hi Acme team'],
+  ])('%s', (name, want) => expect(renderTemplate('{{greeting}}', { company: 'Acme', name }, 'Kim')).toBe(want));
+
+  it('never calls them Professor in any placeholder', () => {
+    for (const name of ['Zach', '', 'Head of student programs']) expect(renderTemplate('{{name}} {{first_name}}', { company: 'Acme', name }, 'Kim')).not.toContain('Professor');
+  });
+});
