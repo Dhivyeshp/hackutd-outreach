@@ -1,0 +1,79 @@
+{
+  "name": "spark-desktop",
+  "productName": "SPARK",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SPARK in its own window, with notifications",
+  "author": "HackUTD",
+  "homepage": "https://github.com/Dhivyeshp/hackutd-outreach",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "co.acmutd.hackutd.spark",
+    "productName": "SPARK",
+    "files": [
+      "main.js",
+      "preload.js"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "protocols": [
+      {
+        "name": "SPARK",
+        "schemes": [
+          "hackutd-spark"
+        ]
+      }
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "artifactName": "SPARK.dmg"
+    },
+    "dmg": {
+      "title": "SPARK",
+      "contents": [
+        {
+          "x": 150,
+          "y": 190,
+          "type": "file"
+        },
+        {
+          "x": 390,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "SPARK-Setup.exe"
+    }
+  },
+  "repository": "github:Dhivyeshp/hackutd-outreach"
+}

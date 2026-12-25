@@ -5,6 +5,30 @@ import { api } from './client-api';
 interface InstallEvent extends Event {
   prompt: () => Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
+/** Set by the desktop app (desktop/preload.js) and missing in a browser. */
+interface DesktopApp {
+  badge: (n: number) => void;
+  alerts: (on?: boolean) => Promise<boolean>;
+  onOpen: (open: (url: string) => void) => () => void;
+}
+declare global {
+  interface Window {
+    sparkDesktop?: DesktopApp;
+  }
+}
+const desktop = () => (typeof window === 'undefined' ? undefined : window.sparkDesktop);
+/** The app shows the notification itself, then asks the page to go where it points. */
+export const onOpen = (open: (url: string) => void): (() => void) | undefined => desktop()?.onOpen(open);
+
+const DOWNLOADS = 'https://github.com/Dhivyeshp/hackutd-outreach/releases/latest/download';
+/** The desktop app for this computer, or null on a phone or anything else. */
+export function downloadFor(agent: string, touch = 0): { system: 'Mac' | 'Windows'; href: string } | null {
+  // An iPad says it is a Mac, but no Mac has a touchscreen.
+  if (/Macintosh/.test(agent) && touch <= 1) return { system: 'Mac', href: `${DOWNLOADS}/SPARK.dmg` };
+  if (/Windows NT/.test(agent)) return { system: 'Windows', href: `${DOWNLOADS}/SPARK-Setup.exe` };
+  return null;
+}
+
 export type Alerts = 'unknown' | 'unsupported' | 'blocked' | 'off' | 'on';
 interface State {
   /** Running in its own window already. */
@@ -29,8 +53,8 @@ export const useDevice = () => useSyncExternalStore(subscribe, () => state, () =
 
 if (typeof window !== 'undefined') {
   const own = matchMedia('(display-mode: standalone)');
-  state = { ...state, installed: own.matches };
-  own.addEventListener('change', () => set({ installed: own.matches }));
+  state = { ...state, installed: own.matches || !!desktop() };
+  own.addEventListener('change', () => set({ installed: own.matches || !!desktop() }));
   // Can fire before anything is on screen, so it is caught as soon as this file loads.
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
@@ -71,6 +95,8 @@ const tell = (sub: PushSubscription, hello = false) => {
 
 /** On opening the app: see where things stand, and make sure the server still has this browser under whoever is signed in. */
 export async function checkAlerts(): Promise<void> {
+  const app = desktop();
+  if (app) return set({ alerts: (await app.alerts()) ? 'on' : 'off' });
   if (!able()) return set({ alerts: 'unsupported' });
   if (Notification.permission === 'denied') return set({ alerts: 'blocked' });
   try {
@@ -83,6 +109,8 @@ export async function checkAlerts(): Promise<void> {
 }
 
 export async function turnOn(): Promise<void> {
+  const app = desktop();
+  if (app) return set({ alerts: (await app.alerts(true)) ? 'on' : 'off' });
   // Asked first: some browsers only allow the question straight after a click.
   const answer = await Notification.requestPermission();
   if (answer !== 'granted') return set({ alerts: answer === 'denied' ? 'blocked' : 'off' });
@@ -94,8 +122,14 @@ export async function turnOn(): Promise<void> {
   set({ alerts: 'on' });
 }
 
-/** Also on signing out, so the next person at this computer doesn't get someone else's replies. */
 export async function turnOff(): Promise<void> {
+  const app = desktop();
+  if (app) return set({ alerts: (await app.alerts(false)) ? 'on' : 'off' });
+  await forgetBrowser();
+}
+
+/** On signing out, so the next person at this computer doesn't get someone else's replies. The desktop app stops by itself. */
+export async function forgetBrowser(): Promise<void> {
   if (!able()) return;
   const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
   if (sub) {
@@ -107,5 +141,7 @@ export async function turnOff(): Promise<void> {
 
 /** The number on the app's icon. */
 export function badge(n: number): void {
+  const app = desktop();
+  if (app) return app.badge(n);
   if ('setAppBadge' in navigator) void (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
 }

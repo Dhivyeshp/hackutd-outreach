@@ -2,6 +2,7 @@ import { google, type gmail_v1 } from 'googleapis';
 import { decryptSecret } from './crypto';
 import { QUOTA_COST } from './limits';
 import { backoffMs, classifyGmailError, type GmailErrorKind } from './safety';
+import { stagingBlock } from './staging';
 
 export class GmailError extends Error {
   constructor(
@@ -46,6 +47,8 @@ export class GmailClient {
 
   /** With a threadId the email joins that conversation instead of starting a new one. */
   async send(raw: string, threadId?: string): Promise<{ id: string; threadId: string }> {
+    const blocked = stagingBlock(raw);
+    if (blocked) throw new GmailError('other', blocked);
     const res = await this.call(QUOTA_COST.send, () => this.api.users.messages.send({ userId: 'me', requestBody: { raw, ...(threadId ? { threadId } : {}) } }));
     if (!res.data.id || !res.data.threadId) throw new GmailError('other', 'Gmail send returned no ids');
     return { id: res.data.id, threadId: res.data.threadId };

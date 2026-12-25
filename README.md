@@ -205,7 +205,19 @@ If **Sent mail** shows a red scheduler warning, cron-job.org has stopped calling
 
 ## Install and notifications
 
-SPARK installs from the browser like an app: **Install app** is on the landing page and in the menu. Chrome and Edge show their own install window, other browsers get a line saying where to click. The installed app is the live site in its own window, so it is always up to date.
+**Download for Mac** and **Download for Windows** are on the landing page and in the menu. They fetch `SPARK.dmg` or `SPARK-Setup.exe` from the newest GitHub release. The app (`desktop/`, Electron) shows the live site in its own window, so changes to SPARK reach it without a new download. Google doesn't allow signing in inside an app, so the app opens the person's browser and gets a code back that works once, for one minute, only for the app that asked.
+
+The app isn't signed with an Apple or Microsoft certificate, so each computer warns the first time. On a Mac: System Settings, Privacy & Security, Open Anyway. It looks for news every 45 seconds while running. On a Mac it keeps running after the window is closed, until Quit; on Windows closing the window quits it.
+
+To release a new app version, raise `version` in `desktop/package.json`, commit, and push a tag:
+
+```bash
+git tag desktop-v1.0.1 && git push origin desktop-v1.0.1
+```
+
+GitHub builds both files and publishes them. To run it against a local copy: `cd desktop && npm install && SPARK_URL=http://localhost:3000 npm start`. macOS only hands the sign-in back to an installed app, so sign-in can't be finished that way.
+
+Phones and other computers can install SPARK from the browser instead.
 
 Notifications are turned on per browser, from the inbox or the menu, and arrive with SPARK closed as long as the browser may run in the background. People hear about:
 
@@ -280,6 +292,18 @@ vercel --prod
 ```
 
 `postinstall` runs `prisma generate`. Run `npx prisma migrate deploy` against Neon (with `DIRECT_URL` set) **before** pushing code that needs a new column. Migrations are additive, so the old code keeps working while the new one deploys.
+
+### Staging
+
+A second copy for trying things out, with its own address and database. Work goes to the `staging` branch first, then to `main`.
+
+1. In Neon, create a separate project for staging. Copy its two connection strings.
+2. In Vercel, add a new project from this same repository. Root Directory `reach`. Under Settings > Environments > Production, set the branch to `staging`.
+3. Add every variable from `.env.example`, with these differences: `SPARK_ENV=staging`, the staging `DATABASE_URL` and `DIRECT_URL`, `NEXTAUTH_URL` set to the staging address, and new values for `NEXTAUTH_SECRET`, `ENCRYPTION_KEY` and `CRON_SECRET`.
+4. In Google Cloud, add the staging address to the OAuth client: the origin, plus `/api/auth/callback/google` and `/api/auth/callback/gmail`.
+5. Run `npx prisma migrate deploy` with the staging `DATABASE_URL` and `DIRECT_URL`, then redeploy.
+
+A staging copy shows an orange label and refuses to email anyone outside `ALLOWED_DOMAIN`, checked on the finished email just before it goes to Gmail. A contact outside it ends up as an error, with nothing sent. Vercel preview deployments follow the same rule without the setting. Never give a preview or staging copy the live `DATABASE_URL`, because it would mark real contacts as failed.
 
 ### Crons
 

@@ -84,6 +84,7 @@ model User {
   comments Comment[]
   notices  Notice[]
   devices  PushDevice[]
+  pushes   PushNote[]
 }
 
 /// One "send to these N people" action. Its emails go out from each contact's own POC.
@@ -273,4 +274,18 @@ model PushDevice {
   createdAt DateTime @default(now())
 
   @@index([userId])
+}
+
+/// A recent notification, for the desktop app to collect. Browsers get theirs pushed. Cleared after two days.
+model PushNote {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  url       String
+  tag       String
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
