@@ -74,7 +74,7 @@ async function loadCampaigns(): Promise<Record<Kind, Campaign>> {
   return { FACULTY, SPONSOR };
 }
 
-async function pauseUser(user: User, reason: string, until?: Date): Promise<void> {
+export async function pauseUser(user: User, reason: string, until?: Date): Promise<void> {
   await prisma.user.update({
     where: { id: user.id },
     data: { paused: true, pausedReason: reason, pausedUntil: until ?? null, pausedByAdmin: false },
@@ -82,7 +82,7 @@ async function pauseUser(user: User, reason: string, until?: Date): Promise<void
   await raiseAlert('warning', `${user.email} paused: ${reason}`);
 }
 
-async function pauseEveryone(reason: string, cause: 'bounce' | 'gmail'): Promise<void> {
+export async function pauseEveryone(reason: string, cause: 'bounce' | 'gmail'): Promise<void> {
   await setGlobalPause(true, reason, cause);
   await raiseAlert('critical', `ALL SENDING PAUSED: ${reason}`);
 }

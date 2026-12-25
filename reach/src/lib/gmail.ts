@@ -44,8 +44,9 @@ export class GmailClient {
     }
   }
 
-  async send(raw: string): Promise<{ id: string; threadId: string }> {
-    const res = await this.call(QUOTA_COST.send, () => this.api.users.messages.send({ userId: 'me', requestBody: { raw } }));
+  /** With a threadId the email joins that conversation instead of starting a new one. */
+  async send(raw: string, threadId?: string): Promise<{ id: string; threadId: string }> {
+    const res = await this.call(QUOTA_COST.send, () => this.api.users.messages.send({ userId: 'me', requestBody: { raw, ...(threadId ? { threadId } : {}) } }));
     if (!res.data.id || !res.data.threadId) throw new GmailError('other', 'Gmail send returned no ids');
     return { id: res.data.id, threadId: res.data.threadId };
   }
@@ -55,6 +56,11 @@ export class GmailClient {
       this.api.users.messages.list({ userId: 'me', q, maxResults, pageToken }),
     );
     return { messages: res.data.messages ?? [], nextPageToken: res.data.nextPageToken ?? undefined };
+  }
+
+  async getThread(id: string) {
+    const res = await this.call(QUOTA_COST.threadsGet, () => this.api.users.threads.get({ userId: 'me', id, format: 'full' }));
+    return res.data.messages ?? [];
   }
 
   async getMessage(id: string) {

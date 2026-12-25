@@ -86,6 +86,26 @@ export function useWaiting(isLead: boolean): Record<Kind, number> {
   return waiting;
 }
 
+const READ_EVENT = 'spark:read';
+/** Chat was just opened, so the badge on Home is out of date. */
+export const announceRead = () => window.dispatchEvent(new Event(READ_EVENT));
+
+/** Contacts with team chat this person hasn't read. */
+export function useUnread(): number {
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    const check = () => api<{ unread: number }>('/api/notices').then((d) => setUnread(d.unread), () => {});
+    void check();
+    window.addEventListener(READ_EVENT, check);
+    const t = setInterval(check, 30_000);
+    return () => {
+      window.removeEventListener(READ_EVENT, check);
+      clearInterval(t);
+    };
+  }, []);
+  return unread;
+}
+
 /** Marketing runs the faculty emails, Industry runs sponsorships. Sits along the bottom like the tabs of a spreadsheet. */
 export function TeamTabs({ waiting }: { waiting: Record<Kind, number> }) {
   const { kind, setKind, user } = useKind();

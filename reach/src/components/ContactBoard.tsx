@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { STAGE_LABEL, STAGES, type Stage } from '@/lib/stage';
 
@@ -80,7 +81,7 @@ export function ContactBoard({ cards, counts, pocName, picked, onPick, onMove, o
                     className={`cursor-grab rounded-[3px] bg-white px-3 py-2 text-[13px] ${dragging === c.id ? 'opacity-40' : ''} ${picked.has(c.id) ? 'outline-2 -outline-offset-2 outline-scarlet' : ''}`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <b className="min-w-0 break-words text-sm font-semibold leading-snug">{c.company || c.uni || c.name || c.email}</b>
+                      <b className="min-w-0 break-words text-sm font-semibold leading-snug"><Link draggable={false} href={`/c/${c.id}`} className="hover:underline">{c.company || c.uni || c.name || c.email}</Link></b>
                       <input type="checkbox" className="mt-0.5" aria-label={`Select ${c.email}`} checked={picked.has(c.id)} onChange={(e) => onPick(c.id, e.target.checked)} />
                     </div>
                     <p className="truncate text-muted" title={c.email}>{c.name || c.email}</p>

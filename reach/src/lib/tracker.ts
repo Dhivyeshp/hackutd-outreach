@@ -2,9 +2,9 @@ import type { User } from '@prisma/client';
 import { bounceLooksAuthentic, isBounceSender, parseBounceRecipient } from './bounce';
 import { prisma } from './db';
 import { GmailClient } from './gmail';
-import { extractText, headerValue } from './gmail-parse';
+import { addressOf, extractText, headerValue, readableText } from './gmail-parse';
 import { DAY_MS } from './limits';
-import { detectOptOut } from './reply';
+import { detectOptOut, stripQuoted } from './reply';
 import { addQuota, enforceProjectQuota, recordTracked } from './settings';
 
 const LOOKBACK_DAYS = 14;
@@ -63,7 +63,7 @@ async function trackUser(user: User, now: Date): Promise<TrackSummary> {
   const summary: TrackSummary = { userId: user.id, replied: 0, optedOut: 0, bounced: 0 };
   const since = new Date(now.getTime() - REPLY_WINDOW_DAYS * DAY_MS);
   const contacts = await prisma.contact.findMany({
-    where: { assignedToId: user.id, status: 'SENT', sentAt: { gt: since }, gmailThreadId: { not: null } },
+    where: { assignedToId: user.id, status: { in: ['SENT', 'REPLIED'] }, sentAt: { gt: since }, gmailThreadId: { not: null } },
     orderBy: [{ lastCheckedAt: { sort: 'asc', nulls: 'first' } }],
     take: MAX_CHECKS_PER_USER,
   });
@@ -123,7 +123,13 @@ async function handleThreadMessage(
   contact: TrackedContact,
   out: TrackSummary,
 ): Promise<void> {
-  const msg = await gmail.getMessage(cand.id);
+  await applyMessage(user, await gmail.getMessage(cand.id), contact, out);
+}
+
+type GmailMessage = Awaited<ReturnType<GmailClient['getMessage']>>;
+
+/** What one message in an outreach thread means for the contact: a reply, an opt-out, a bounce or nothing. */
+async function applyMessage(user: User, msg: GmailMessage, contact: Pick<TrackedContact, 'id'>, out: TrackSummary): Promise<void> {
   const from = headerValue(msg.payload, 'From');
   const subject = headerValue(msg.payload, 'Subject');
   const text = extractText(msg.payload);
@@ -135,7 +141,7 @@ async function handleThreadMessage(
     if (bounceLooksAuthentic(headerValue(msg.payload, 'Authentication-Results'))) await markBounced(user.id, { id: contact.id }, out, at, msg.snippet);
     return;
   }
-  if (headerValue(msg.payload, 'Auto-Submitted').toLowerCase().startsWith('auto') || AUTO_REPLY.test(subject)) return;
+  if (isAutomatic(msg)) return;
 
   if (detectOptOut(text) || detectOptOut(subject)) {
     const res = await prisma.contact.updateMany({ where: { id: contact.id, status: { in: ['SENT', 'REPLIED'] } }, data: { status: 'OPTED_OUT', stage: 'REJECTED', repliedAt: at } });
@@ -143,10 +149,39 @@ async function handleThreadMessage(
   } else {
     const res = await prisma.contact.updateMany({ where: { id: contact.id, status: 'SENT' }, data: { status: 'REPLIED', repliedAt: at } });
     out.replied += res.count;
+    // Every reply, first or later, puts them back on the POC's list unless it is older than the last answer.
+    await prisma.contact.updateMany({
+      where: { AND: [{ id: contact.id, status: 'REPLIED' }, { OR: [{ answeredAt: null }, { answeredAt: { lt: at } }] }, { OR: [{ lastReplyAt: null }, { lastReplyAt: { lte: at } }] }] },
+      data: { answeredAt: null, lastReplyAt: at, lastReply: stripQuoted(readableText(msg.payload)).replace(/\s+/g, ' ').trim().slice(0, 300) },
+    });
   }
 }
 
-const receivedAt = (internalDate?: string | null): Date => (Number(internalDate) > 0 ? new Date(Number(internalDate)) : new Date());
+/** Read one conversation straight from Gmail, and catch up on anything in it the inbox check hasn't seen yet. */
+export async function openThread(user: User, contact: { id: string; gmailThreadId: string }, gmail: GmailClient): Promise<GmailMessage[]> {
+  const messages = (await gmail.getThread(contact.gmailThreadId)).filter((m) => !m.labelIds?.includes('DRAFT') && !m.labelIds?.includes('TRASH'));
+  const theirs = messages.filter((m) => m.id && !isFrom(m, user));
+  const fresh = await filterUnprocessed(theirs.map((m) => m.id!));
+  const out: TrackSummary = { userId: user.id, replied: 0, optedOut: 0, bounced: 0 };
+  for (const m of theirs.filter((t) => fresh.has(t.id!))) {
+    await applyMessage(user, m, contact, out);
+    await markProcessed(user.id, m.id!);
+  }
+  // Answered from Gmail itself: nothing left to do here.
+  const last = messages.at(-1);
+  if (last && isFrom(last, user)) {
+    const at = receivedAt(last.internalDate);
+    await prisma.contact.updateMany({ where: { id: contact.id, status: 'REPLIED', answeredAt: null, lastReplyAt: { lt: at } }, data: { answeredAt: at } });
+  }
+  return messages;
+}
+
+export const isFrom = (m: GmailMessage, user: { email: string }) => addressOf(headerValue(m.payload, 'From')) === user.email.toLowerCase();
+/** Out-of-office notes, delivery reports: not a person writing. */
+export const isAutomatic = (m: GmailMessage) =>
+  isBounceSender(headerValue(m.payload, 'From')) || headerValue(m.payload, 'Auto-Submitted').toLowerCase().startsWith('auto') || AUTO_REPLY.test(headerValue(m.payload, 'Subject'));
+
+export const receivedAt = (internalDate?: string | null): Date => (Number(internalDate) > 0 ? new Date(Number(internalDate)) : new Date());
 
 async function markBounced(userId: string, where: { id?: string; email?: string }, out: TrackSummary, at: Date, detail?: string | null): Promise<void> {
   const res = await prisma.contact.updateMany({

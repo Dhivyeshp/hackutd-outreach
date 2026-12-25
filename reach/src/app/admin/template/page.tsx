@@ -14,6 +14,7 @@ import { lintTemplate } from '@/lib/linter';
 interface Campaign {
   subject: string;
   body: string;
+  followUpBody: string;
   htmlBody: string | null;
   mailingAddress: string;
   allowNonValid: boolean;
@@ -169,6 +170,11 @@ export default function TemplatePage() {
             onChange={(e) => set(f.html, (e.target.value.trim() ? e.target.value : null) as never)}
           />
         </details>
+        <label className="block border-t border-line pt-5 text-sm">
+          <span className="mb-1 block font-medium">Follow-up</span>
+          <textarea className={`${areaCls} h-40`} value={c.followUpBody} onChange={(e) => set('followUpBody', e.target.value)} />
+          <span className="mt-1 block text-xs text-muted">Offered to the POC when nobody answers for 5 days, twice at most. They can change it before sending.</span>
+        </label>
         <Section title="Sending rules" className="border-t border-line pt-5">
           <div className="space-y-3 text-sm">
             <label className="flex items-center gap-2">
