@@ -103,7 +103,7 @@ export function AbResults({ ab }: { ab: AbData | null }) {
     >
       <div className="space-y-6">
         <div className="max-w-3xl">
-          <p className="font-display text-3xl font-medium tracking-[-0.04em]">{v.head}</p>
+          <p className="font-display text-3xl font-medium tracking-[-0.02em]">{v.head}</p>
           <p className="mt-1 text-sm">{v.detail}</p>
           {ab.stillWaiting > 0 && <p className="mt-1 text-sm text-muted">{plural(ab.stillWaiting, 'email')} went out in the last 3 days and may still get a reply, so expect these numbers to move.</p>}
         </div>

@@ -110,9 +110,9 @@ export function TeamChat({ contactId }: { contactId: string }) {
   }
 
   return (
-    <section aria-label="Team chat" className="flex min-h-0 flex-1 flex-col text-sm">
-      <h2 className="shrink-0 px-5 pt-5 text-lg font-bold">Team chat</h2>
-      <p className="shrink-0 px-5 pb-3 text-muted">Only HackUTD sees this.</p>
+    <section aria-label="Team chat" className="flex min-h-0 flex-1 flex-col text-[13px]">
+      <h2 className="shrink-0 px-5 pt-5 text-sm font-bold">Team chat</h2>
+      <p className="shrink-0 px-5 pb-3 text-xs text-muted">Only HackUTD sees this.</p>
       <div ref={list} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-4">
         {chat?.comments.map((m) => (
           <div key={m.id} className="group">

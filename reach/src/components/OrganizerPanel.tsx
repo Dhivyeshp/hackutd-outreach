@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/client-api';
 import { KIND_ADJ, type Kind } from '@/lib/kind';
 import { hush, say, SENT_EVENT } from '@/lib/outbox';
+import type { Stage } from '@/lib/stage';
 import { announceInbox, useKind } from './KindContext';
 import { Keys } from './Mailbox';
 import { MailRows, MailTabs, type MailRow, type RowAction } from './MailList';
@@ -17,6 +18,9 @@ interface Who {
   name: string;
   company: string;
   uni: string;
+  title: string;
+  stage: Stage;
+  notes: string;
 }
 interface Data {
   user: { name: string; email: string; role: string; gmailConnected: boolean; paused: boolean; pausedReason: string | null; pausedKinds: Kind[] };
@@ -37,13 +41,14 @@ interface Split {
   empty: string;
 }
 const orgOf = (w: Who) => w.company || w.uni || w.name || w.email;
+const base = (w: Who) => ({ id: w.id, who: orgOf(w), about: { org: w.company || w.uni, name: w.name, email: w.email, title: w.title, stage: w.stage, notes: w.notes } });
 
 function splitsOf({ chats, replies, followUps, fresh }: Data): Split[] {
   return [
-    { id: 'replies', label: 'Replies', total: replies.total, empty: 'No replies waiting for you.', rows: replies.rows.map((r) => ({ id: r.id, who: orgOf(r), what: r.answeredAt ? 'You answered. How did it go?' : r.lastReply || `${r.name || r.email} wrote back`, when: r.lastReplyAt ? ago(r.lastReplyAt) : '', unread: !r.answeredAt })) },
-    { id: 'due', label: 'Follow-ups', total: followUps.total, empty: 'Nobody needs a follow-up today.', rows: followUps.rows.map((r) => ({ id: r.id, who: orgOf(r), what: r.followUps ? 'Still quiet after one follow-up' : 'No answer to your first email', when: ago(r.followedUpAt ?? r.sentAt) })) },
-    { id: 'new', label: 'New', total: fresh.total, empty: 'Everyone on your list has heard from you.', rows: fresh.rows.map((r) => ({ id: r.id, who: orgOf(r), what: [r.name !== orgOf(r) && r.name, r.email !== orgOf(r) && r.email].filter(Boolean).join(', '), when: '' })) },
-    { id: 'chat', label: 'Team chat', total: chats.length, empty: 'No new messages from the team.', rows: chats.map((c) => ({ id: c.id, who: orgOf(c), what: `${c.by}${c.tagged ? ' tagged you' : ''}: ${c.body}`, when: ago(c.at), unread: c.tagged })) },
+    { id: 'replies', label: 'Replies', total: replies.total, empty: 'No replies waiting for you.', rows: replies.rows.map((r) => ({ ...base(r), what: r.answeredAt ? 'You answered. How did it go?' : r.lastReply || `${r.name || r.email} wrote back`, when: r.lastReplyAt ? ago(r.lastReplyAt) : '', unread: !r.answeredAt })) },
+    { id: 'due', label: 'Follow-ups', total: followUps.total, empty: 'Nobody needs a follow-up today.', rows: followUps.rows.map((r) => ({ ...base(r), what: r.followUps ? 'Still quiet after one follow-up' : 'No answer to your first email', when: ago(r.followedUpAt ?? r.sentAt) })) },
+    { id: 'new', label: 'New', total: fresh.total, empty: 'Everyone on your list has heard from you.', rows: fresh.rows.map((r) => ({ ...base(r), what: [r.name !== orgOf(r) && r.name, r.email !== orgOf(r) && r.email].filter(Boolean).join(', '), when: '' })) },
+    { id: 'chat', label: 'Team chat', total: chats.length, empty: 'No new messages from the team.', rows: chats.map((c) => ({ ...base(c), what: `${c.by}${c.tagged ? ' tagged you' : ''}: ${c.body}`, when: ago(c.at), unread: c.tagged })) },
   ];
 }
 
@@ -139,28 +144,28 @@ export function OrganizerPanel() {
     <div className="flex min-h-0 flex-1 flex-col">
       <h1 className="sr-only">Inbox</h1>
       <MailTabs label="What needs you" items={splits} value={open.id} onChange={setPicked} />
-      {notices.length > 0 && <div className="shrink-0 space-y-2 px-4 pb-3 md:px-8">{notices}</div>}
+      {notices.length > 0 && <div className="shrink-0 space-y-2 px-4 pb-3 md:px-6">{notices}</div>}
 
       <div role="tabpanel" aria-label={open.label} className="min-h-0 flex-1 overflow-y-auto">
         {open.id === 'new' && open.total > 0 && (
-          <p className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 text-sm md:px-8">
-            <Link href="/contacts" className="inline-flex h-9 items-center rounded-[3px] bg-ink px-3.5 font-medium text-white hover:bg-[#3a3a3a]">Choose who to email</Link>
+          <p className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 text-sm md:px-6">
+            <Link href="/contacts" className="inline-flex h-8 items-center rounded-[5px] bg-ink px-3.5 font-medium text-white hover:bg-[#3a3a3a]">Choose who to email</Link>
             <Link href="/review" className={linkCls}>Read the emails first</Link>
           </p>
         )}
         <MailRows key={open.id} rows={rows} actionsFor={actionsFor} />
-        {open.total > rows.length && <p className="px-4 py-3 text-sm text-muted md:px-8">{open.total - rows.length} more show up as you work through these.</p>}
+        {open.total > rows.length && <p className="px-4 py-3 text-sm text-muted md:px-6">{open.total - rows.length} more show up as you work through these.</p>}
         {!rows.length && (
           <div className={`relative isolate flex h-full min-h-64 flex-col items-center justify-center overflow-hidden px-6 text-center ${clear ? 'pb-[30%]' : 'pb-16'}`}>
             {/* An empty inbox earns the full brand gradient. */}
             {clear && <div aria-hidden className="absolute inset-0 -z-10"><div className="drift size-full bg-[url(/brand/gradient.webp)] bg-[length:100%_100%]" /></div>}
-            {clear && <p className="font-display text-4xl font-bold tracking-[-0.04em]">{stats.assigned ? "You're all caught up" : 'Nothing here yet'}</p>}
+            {clear && <p className="font-display text-4xl font-bold tracking-[-0.02em]">{stats.assigned ? "You're all caught up" : 'Nothing here yet'}</p>}
             <p className="mt-2">{!clear ? open.empty : stats.assigned ? 'Replies and follow-ups land here as they come due.' : `Your team lead hasn't given you any ${list} contacts yet.`}</p>
           </div>
         )}
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-1 border-t border-line px-4 py-2.5 text-sm text-muted md:px-8">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5 text-xs text-muted md:px-6">
         <Keys items={[['J', 'down'], ['K', 'up'], ['↵', 'open'], ['→', 'next tab']]} />
         <span className="ml-auto max-sm:ml-0">
           {stats.sent.toLocaleString()} sent, {stats.replied.toLocaleString()} replied{delivered > 0 && ` (${((stats.replied / delivered) * 100).toFixed(0)}%)`}

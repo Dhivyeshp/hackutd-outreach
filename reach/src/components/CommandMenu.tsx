@@ -24,7 +24,7 @@ const OPEN_EVENT = 'spark:search';
 export const openSearch = () => window.dispatchEvent(new Event(OPEN_EVENT));
 
 /** ⌘K or Ctrl+K: jump to any page, team or contact without the mouse. */
-export function CommandMenu({ pages }: { pages: { href: string; label: string }[] }) {
+export function CommandMenu({ pages }: { pages: { href: string; label: string; k?: string }[] }) {
   const { kind, setKind, user } = useKind();
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -62,7 +62,7 @@ export function CommandMenu({ pages }: { pages: { href: string; label: string }[
 
   const go = (href: string) => () => router.push(href);
   const commands: Command[] = [
-    ...pages.map((p) => ({ id: p.href, label: `Go to ${p.label}`, run: go(p.href) })),
+    ...pages.map((p) => ({ id: p.href, label: `Go to ${p.label}`, hint: p.k && `G then ${p.k}`, run: go(p.href) })),
     ...user.teams.filter((k) => k !== kind).map((k) => ({ id: k, label: `Switch to ${TEAM[k].name}`, run: () => setKind(k) })),
   ].filter((c) => c.label.toLowerCase().includes(query.toLowerCase()));
   // Until the new search answers, keep only the old results that still fit.
@@ -84,7 +84,7 @@ export function CommandMenu({ pages }: { pages: { href: string; label: string }[
         aria-label="Search and go to"
         onClose={() => { setQ(''); setFound([]); setActive(0); }}
         onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
-        className="mx-auto mt-[14dvh] w-[min(38rem,calc(100vw-2rem))] rounded-[6px] bg-white p-0 text-ink shadow-2xl backdrop:bg-black/30"
+        className="mx-auto mt-[14dvh] w-[min(38rem,calc(100vw-2rem))] rounded-[10px] bg-white p-0 text-ink shadow-2xl backdrop:bg-black/30"
       >
         <input
           autoFocus
@@ -94,7 +94,7 @@ export function CommandMenu({ pages }: { pages: { href: string; label: string }[
           aria-activedescendant={all[at] && `command-${all[at].id}`}
           aria-label="Find a contact or page"
           placeholder="Find a contact, or go to a page"
-          className="w-full border-b border-line px-5 py-4 text-lg outline-none placeholder:text-[#767676]"
+          className="w-full border-b border-line px-5 py-4 text-base outline-none placeholder:text-[#767676]"
           value={q}
           onChange={(e) => { setQ(e.target.value); setActive(0); }}
           onKeyDown={(e) => {
@@ -108,9 +108,9 @@ export function CommandMenu({ pages }: { pages: { href: string; label: string }[
             }
           }}
         />
-        <ul role="listbox" id="commands" aria-label="Results" className="max-h-[50dvh] overflow-y-auto py-2 text-[15px]">
+        <ul role="listbox" id="commands" aria-label="Results" className="max-h-[50dvh] overflow-y-auto py-2 text-sm">
           {all.map((c, i) => (
-            <li key={c.id} id={`command-${c.id}`} role="option" aria-selected={i === at} onMouseMove={() => i !== at && setActive(i)} onClick={() => choose(c)} className={`flex cursor-pointer items-baseline gap-3 px-5 py-2 ${i === at ? 'bg-blush shadow-[inset_3px_0_var(--color-scarlet)]' : ''}`}>
+            <li key={c.id} id={`command-${c.id}`} role="option" aria-selected={i === at} onMouseMove={() => i !== at && setActive(i)} onClick={() => choose(c)} className={`flex cursor-pointer items-baseline gap-3 px-5 py-2 ${i === at ? 'bg-[#f3f3f5] shadow-[inset_2px_0_var(--color-scarlet)]' : ''}`}>
               <span className="shrink-0">{c.label}</span>
               {c.hint && <span className="truncate text-sm text-muted">{c.hint}</span>}
             </li>
