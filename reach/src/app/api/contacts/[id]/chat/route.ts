@@ -3,17 +3,19 @@ import { requireUser, type SessionUser } from '@/lib/auth';
 import { taggedIds, whoToTell } from '@/lib/chat';
 import { prisma } from '@/lib/db';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
+import type { Kind } from '@/lib/kind';
 import { pingTeam } from '@/lib/ping';
-import { openTo, visibleTo } from '@/lib/roles';
+import { openTo, peopleOn, visibleTo } from '@/lib/roles';
 
 type Ctx = { params: Promise<{ id: string }> };
 
 async function openContact(user: SessionUser, ctx: Ctx) {
-  const c = await prisma.contact.findFirst({ where: { AND: [{ id: (await ctx.params).id }, openTo(user)] }, select: { id: true, email: true, company: true, uni: true, name: true, assignedToId: true } });
+  const c = await prisma.contact.findFirst({ where: { AND: [{ id: (await ctx.params).id }, openTo(user)] }, select: { id: true, kind: true, email: true, company: true, uni: true, name: true, assignedToId: true } });
   if (!c) throw new HttpError(404, "This contact doesn't exist, or it isn't shared with you");
   return c;
 }
-const team = async () => (await prisma.user.findMany({ where: { disabled: false }, orderBy: { name: 'asc' }, select: { id: true, name: true, email: true } })).map((u) => ({ id: u.id, name: u.name || u.email }));
+/** Who can be tagged: the contact's team and admins, since nobody else may open it. */
+const team = async (kind: Kind) => (await prisma.user.findMany({ where: peopleOn(kind), orderBy: { name: 'asc' }, select: { id: true, name: true, email: true } })).map((u) => ({ id: u.id, name: u.name || u.email }));
 
 /** The team's chat about one contact. Opening it marks its messages as read for this person. */
 export const GET = handle(async (_req: Request, ctx: Ctx) => {
@@ -21,7 +23,7 @@ export const GET = handle(async (_req: Request, ctx: Ctx) => {
   const c = await openContact(user, ctx);
   const [comments, people] = await Promise.all([
     prisma.comment.findMany({ where: { contactId: c.id }, orderBy: { createdAt: 'desc' }, take: 200, include: { author: { select: { name: true, email: true } } } }),
-    team(),
+    team(c.kind),
     prisma.notice.updateMany({ where: { contactId: c.id, userId: user.id, readAt: null }, data: { readAt: new Date() } }),
   ]);
   return ok({
@@ -36,11 +38,11 @@ export const POST = handle(async (req: Request, ctx: Ctx) => {
   const user = await requireUser();
   const c = await openContact(user, ctx);
   const { body } = await parseBody(req, schema);
-  const [people, before] = await Promise.all([team(), prisma.comment.findMany({ where: { contactId: c.id, authorId: { not: null } }, distinct: ['authorId'], select: { authorId: true } })]);
+  const [people, before] = await Promise.all([team(c.kind), prisma.comment.findMany({ where: { contactId: c.id, authorId: { not: null } }, distinct: ['authorId'], select: { authorId: true } })]);
   const tagged = taggedIds(body, people);
   const tell = whoToTell({ authorId: user.id, tagged, pocId: c.assignedToId, talking: before.map((b) => b.authorId!) });
 
-  // Someone who was POC here before and has since been moved off can't open it, so don't point them at it.
+  // Someone who was POC here before and has since been moved off, or left the team, can't open it, so don't point them at it.
   const users = await prisma.user.findMany({ where: { id: { in: tell.map((t) => t.userId) }, disabled: false } });
   const reach = await Promise.all(users.map(async (u) => ({ id: u.id, can: !!(await prisma.contact.findFirst({ where: { AND: [{ id: c.id }, openTo(u)] }, select: { id: true } })) })));
   const able = new Set(reach.filter((r) => r.can).map((r) => r.id));

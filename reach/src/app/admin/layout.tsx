@@ -9,5 +9,5 @@ export const dynamic = 'force-dynamic';
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
   if (!user || !ledKinds(user).length) redirect('/');
-  return <Shell user={await shellUser(user)}>{children}</Shell>;
+  return <Shell user={shellUser(user)}>{children}</Shell>;
 }

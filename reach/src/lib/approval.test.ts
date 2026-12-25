@@ -3,11 +3,11 @@ import { needsApproval, sortDecision } from './approval';
 
 describe('needsApproval', () => {
   const on = { needsApproval: true };
-  const poc = { role: 'ORGANIZER', leads: [] };
-  const industryLead = { role: 'ORGANIZER', leads: ['SPONSOR' as const] };
+  const poc = { role: 'ORGANIZER', leads: [], teams: ['SPONSOR' as const] };
+  const industryLead = { role: 'ORGANIZER', leads: ['SPONSOR' as const], teams: ['SPONSOR' as const] };
   it('holds POCs but not admins, and only while the rule is on', () => {
     expect(needsApproval(on, poc, 'SPONSOR')).toBe(true);
-    expect(needsApproval(on, { role: 'ADMIN', leads: [] }, 'SPONSOR')).toBe(false);
+    expect(needsApproval(on, { role: 'ADMIN', leads: [], teams: [] }, 'SPONSOR')).toBe(false);
     expect(needsApproval({ needsApproval: false }, poc, 'SPONSOR')).toBe(false);
   });
   it('lets a lead skip it only on their own team', () => {

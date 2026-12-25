@@ -11,7 +11,7 @@ export default async function Home({ searchParams }: PageProps<'/'>) {
   const params = await searchParams;
   if (!user) return <LoginScreen denied={params.error !== undefined} />;
   return (
-    <Shell user={await shellUser(user)}>
+    <Shell user={shellUser(user)}>
       <OrganizerPanel />
     </Shell>
   );

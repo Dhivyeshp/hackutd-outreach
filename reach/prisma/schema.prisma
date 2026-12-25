@@ -72,6 +72,8 @@ model User {
   pausedKinds           ContactKind[] @default([])
   /// Teams this person leads (FACULTY = Marketing, SPONSOR = Industry). Admins lead both without being listed.
   leads                 ContactKind[] @default([])
+  /// Teams this person is on, and the only ones they see. Always includes the ones they lead. Admins are on both without being listed.
+  teams                 ContactKind[] @default([])
   senderTitle           String        @default("Organizer")
   createdAt             DateTime      @default(now())
 

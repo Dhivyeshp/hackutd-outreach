@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth';
-import { assertLead } from '@/lib/roles';
+import { TEAM } from '@/lib/kind';
+import { assertLead, peopleOn } from '@/lib/roles';
 import { assignRoundRobin } from '@/lib/assign';
 import { prisma } from '@/lib/db';
 import { getCampaign } from '@/lib/engine';
@@ -11,11 +12,11 @@ export const maxDuration = 60;
 const auto = z.object({
   max: z.number().int().min(1).max(5000).optional(),
   kind: z.enum(['FACULTY', 'SPONSOR']).default('FACULTY'),
-  // Only these people get contacts. Omit to include every active organizer.
+  // Only these people get contacts. Omit to include everyone active on the team. Anyone not on it is left out.
   userIds: z.array(z.string().min(1)).min(1).max(200).optional(),
 });
 
-/** Auto-assign: round-robin unassigned valid contacts across organizers, capped per organizer. */
+/** Auto-assign: round-robin unassigned valid contacts across the team, capped per organizer. */
 export const POST = handle(async (req: Request) => {
   const user = await requireUser();
   const { max, kind, userIds } = await parseBody(req, auto);
@@ -23,8 +24,8 @@ export const POST = handle(async (req: Request) => {
   const campaign = await getCampaign(kind);
   const cap = max ?? campaign.maxPerOrganizer;
 
-  const organizers = await prisma.user.findMany({ where: { disabled: false, ...(userIds ? { id: { in: userIds } } : {}) }, select: { id: true } });
-  if (organizers.length === 0) throw new HttpError(400, 'No active organizers selected');
+  const organizers = await prisma.user.findMany({ where: { ...peopleOn(kind), ...(userIds ? { id: { in: userIds } } : {}) }, select: { id: true } });
+  if (organizers.length === 0) throw new HttpError(400, `Nobody to give these to. Pick someone active on the ${TEAM[kind].name} team`);
   const loads = await prisma.contact.groupBy({
     by: ['assignedToId'],
     where: { assignedToId: { in: organizers.map((o) => o.id) }, kind },

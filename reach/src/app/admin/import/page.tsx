@@ -8,7 +8,7 @@ import { Button, Notice, Section, areaCls, inputCls, linkCls, plural, tdCls, thC
 import { api } from '@/lib/client-api';
 import { matchPoc } from '@/lib/contact-cell';
 import { guessMapping, importRows, parseCsv, type ContactField, type Mapping } from '@/lib/csv-import';
-import { KIND_LABEL, type Kind } from '@/lib/kind';
+import { KIND_LABEL, TEAM, type Kind } from '@/lib/kind';
 import { countEmails, tidySheet, toGrid, type SheetLayout } from '@/lib/sheet-layout';
 import { STAGES, STAGE_LABEL, type Stage } from '@/lib/stage';
 
@@ -23,11 +23,12 @@ interface Person {
   id: string;
   name: string;
   email: string;
+  teams: Kind[];
   disabled: boolean;
   gmailConnected: boolean;
 }
 interface Result {
-  summary: { imported: number; updated: number; duplicates: number; undeliverable: number };
+  summary: { imported: number; updated: number; duplicates: number; undeliverable: number; notOnTeam: string[] };
 }
 interface Scan {
   checked: number;
@@ -47,9 +48,12 @@ export default function ImportPage() {
   const [mapping, setMapping] = useState<Mapping>({});
   const [owners, setOwners] = useState<Record<string, string | null>>({});
   const [updateExisting, setUpdate] = useState(true);
-  const [people, setPeople] = useState<Person[]>([]);
+  const [everyone, setPeople] = useState<Person[]>([]);
+  // Only this team's people can be given its contacts.
+  const people = useMemo(() => everyone.filter((p) => p.teams.includes(kind)), [everyone, kind]);
   const [result, setResult] = useState<Result | null>(null);
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [ticked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const picked = useMemo(() => new Set(people.filter((p) => ticked.has(p.id)).map((p) => p.id)), [people, ticked]);
   const [maxEach, setMaxEach] = useState('');
   const [scan, setScan] = useState<Scan | null>(null);
   const [assignMsg, setAssignMsg] = useState('');
@@ -89,7 +93,7 @@ export default function ImportPage() {
   }, [preview]);
   useEffect(() => {
     // Keep accounts already picked by hand: this runs again when a status or a ticked list changes.
-    setOwners((picked) => Object.fromEntries(pocs.map(([poc]) => [poc, picked[poc] ?? matchPoc(poc, people)?.id ?? null])));
+    setOwners((picked) => Object.fromEntries(pocs.map(([poc]) => [poc, people.find((p) => p.id === picked[poc])?.id ?? matchPoc(poc, people)?.id ?? null])));
   }, [pocs, people]);
 
   async function run(work: () => Promise<void>) {
@@ -222,7 +226,7 @@ export default function ImportPage() {
                     <td className={tdCls}>
                       <span className="flex items-center gap-3">
                         <select className={`${inputCls} !w-64`} aria-label={`Account for ${poc}`} value={owners[poc] ?? ''} onChange={(e) => setOwners({ ...owners, [poc]: e.target.value || null })}>
-                          <option value="">Not on SPARK yet</option>
+                          <option value="">Not on this team yet</option>
                           {people.map((x) => <option key={x.id} value={x.id}>{x.name || x.email}</option>)}
                         </select>
                         {p && !p.gmailConnected && <span className="font-medium text-red-700">Needs to connect Gmail</span>}
@@ -235,7 +239,7 @@ export default function ImportPage() {
           </table>
           {missing.length > 0 && (
             <p className="mt-3 text-sm text-muted">
-              Contacts for {missing.map(([p]) => p).join(', ')} are saved under that name but can&apos;t be emailed yet. {user.isAdmin ? <Link href="/admin/organizers" className={linkCls}>Invite them</Link> : 'Ask an admin to invite them'}, then paste the sheet again.
+              Contacts for {missing.map(([p]) => p).join(', ')} are saved under that name but can&apos;t be emailed yet. {user.isAdmin ? <Link href="/admin/organizers" className={linkCls}>Put them on {TEAM[kind].name}</Link> : `Ask an admin to put them on ${TEAM[kind].name}`}, then paste the sheet again.
             </p>
           )}
         </Section>
@@ -272,7 +276,7 @@ export default function ImportPage() {
             <div className="mt-4">
               <Notice tone="green">
                 {plural(result.summary.imported, 'new contact')} added, {result.summary.updated} updated.
-                {result.summary.undeliverable > 0 && ` ${result.summary.undeliverable} marked as bad addresses because the domain can't receive email.`} <Link href="/contacts" className="font-medium underline underline-offset-2">Go to contacts</Link>
+                {result.summary.undeliverable > 0 && ` ${result.summary.undeliverable} marked as bad addresses because the domain can't receive email.`}{result.summary.notOnTeam.length > 0 && ` ${result.summary.notOnTeam.join(', ')} can't be POC because they are not on ${TEAM[kind].name}.`} <Link href="/contacts" className="font-medium underline underline-offset-2">Go to contacts</Link>
               </Notice>
             </div>
           )}

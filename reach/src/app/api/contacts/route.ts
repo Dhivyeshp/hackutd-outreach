@@ -4,8 +4,9 @@ import { requireUser } from '@/lib/auth';
 import { pickEvenly } from '@/lib/batch';
 import { prisma } from '@/lib/db';
 import { getCampaign } from '@/lib/engine';
+import { TEAM } from '@/lib/kind';
 import { HttpError, handle, ok, parseBody, parseWith } from '@/lib/http';
-import { canLead, ledKinds, visibleTo } from '@/lib/roles';
+import { assertAnyTeam, assertTeam, canLead, ledKinds, onTeam, peopleOn, visibleTo } from '@/lib/roles';
 import { STAGES } from '@/lib/stage';
 
 const PAGE = 100;
@@ -33,6 +34,7 @@ const query = z.object({
 export const GET = handle(async (req: Request) => {
   const user = await requireUser();
   const f = parseWith(query, Object.fromEntries([...new URL(req.url).searchParams].filter(([, v]) => v !== '')));
+  assertTeam(user, f.kind);
   const text = { contains: f.q.trim(), mode: 'insensitive' as const };
   const base: Prisma.ContactWhereInput = {
     AND: [
@@ -69,8 +71,13 @@ export const GET = handle(async (req: Request) => {
     prisma.contact.count({ where }),
     prisma.contact.groupBy({ by: ['stage'], where: base, _count: { _all: true } }),
     canLead(user, f.kind)
-      ? prisma.user.findMany({ where: { disabled: false }, orderBy: { name: 'asc' }, select: { id: true, name: true, email: true, gmailConnected: true } })
-      : [{ id: user.id, name: user.name, email: user.email, gmailConnected: user.gmailConnected }],
+      ? // Someone who left the team can still be the POC here, so their name is needed but they are not offered.
+        prisma.user.findMany({
+          where: { disabled: false, OR: [...peopleOn(f.kind).OR, { contacts: { some: { kind: f.kind } } }] },
+          orderBy: { name: 'asc' },
+          select: { id: true, name: true, email: true, gmailConnected: true, role: true, leads: true, teams: true },
+        })
+      : [user],
   ]);
   return ok({
     rows,
@@ -78,7 +85,7 @@ export const GET = handle(async (req: Request) => {
     pageSize: PAGE,
     isLead: canLead(user, f.kind),
     stages: Object.fromEntries(byStage.map((s) => [s.stage, s._count._all])),
-    people: people.map((p) => ({ id: p.id, name: p.name || p.email, gmailConnected: p.gmailConnected })),
+    people: people.map((p) => ({ id: p.id, name: p.name || p.email, gmailConnected: p.gmailConnected, onTeam: onTeam(p, f.kind) })),
   });
 });
 
@@ -95,13 +102,19 @@ const edit = z.object({
 /** Edit cells in the sheet. Only the team's lead can hand a contact to someone else, and only before it is emailed. */
 export const PATCH = handle(async (req: Request) => {
   const user = await requireUser();
+  assertAnyTeam(user);
   const { ids, assignedToId, ...fields } = await parseBody(req, edit);
   const where: Prisma.ContactWhereInput = { AND: [visibleTo(user), { id: { in: ids } }] };
 
   if (assignedToId !== undefined) {
     const led = ledKinds(user);
     if (!led.length) throw new HttpError(403, 'Only team leads can change the POC');
-    if (assignedToId && !(await prisma.user.findFirst({ where: { id: assignedToId, disabled: false } }))) throw new HttpError(400, 'That person is not an active organizer');
+    if (assignedToId) {
+      const poc = await prisma.user.findFirst({ where: { id: assignedToId, disabled: false } });
+      if (!poc) throw new HttpError(400, 'That person is not an active organizer');
+      const wrong = await prisma.contact.findFirst({ where: { AND: [where, { kind: { in: led.filter((k) => !onTeam(poc, k)) } }] }, select: { kind: true } });
+      if (wrong) throw new HttpError(400, `${poc.name || poc.email} is not on the ${TEAM[wrong.kind].name} team, so they can't be POC here`);
+    }
     // A queued email goes back to unsent: it was approved to go out from the previous person's inbox.
     const res = await prisma.contact.updateMany({
       where: { AND: [where, { kind: { in: led }, status: { in: ['PENDING', 'IN_REVIEW', 'QUEUED'] } }] },

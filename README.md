@@ -38,12 +38,13 @@ Next.js (App Router) · TypeScript · Tailwind · Prisma + Neon Postgres · Auth
 
 - **Admins** paste the contacts sheet in (or upload a CSV). Its "Assigned to" column decides each contact's POC.
 - **Organizers** sign in and click **Connect Gmail** once.
-- **Team leads** run one team: they import, assign, edit the template, approve and see results for Marketing or Industry only. **Admins** run both teams and the Team page, where roles are set.
+- **Teams:** everyone is on Marketing (faculty), Industry (sponsors) or both, and sees nothing from a team they aren't on: no contacts, emails, chats, notices or counts. The server checks this on every request. Someone on no team only sees a page telling them to ask an admin.
+- **Team leads** run one team: they import, assign, edit the template, approve and see results for the team they lead. **Admins** see and run both teams, plus the Team page, where each person's access is set.
 - On **Contacts**, tick people or type a number like 50 and press **Select**, then **Email these 50**. Each email goes out from that contact's POC. A lead can send for everyone on their team; an organizer can send only to their own contacts.
 - The first emails of a send go out straight away. The cron below sends the rest.
 - A cron hits `/api/cron/send` every 15 minutes from 8am to 7pm. Each organizer inside their 8am-7pm window sends a small batch (8-16s random gaps, about 22 per run, so roughly 90 an hour each).
 - A cron hits `/api/cron/track` every 30 minutes from 8am to 7pm to detect replies, bounces and opt-outs.
-- The **Marketing | Industry** switch at the bottom left (M and I, for people on both teams) picks whose list you are looking at: Marketing runs the faculty emails, Industry runs sponsorships. Your choice is remembered in your browser.
+- The **Marketing | Industry** switch at the bottom left (M and I, only for admins and people on both teams) picks whose list you are looking at: Marketing runs the faculty emails, Industry runs sponsorships. Your choice is remembered in your browser.
 - No open or click tracking. Every email gets a "reply STOP" line and the mailing address from the template.
 
 ## Architecture
@@ -141,6 +142,8 @@ erDiagram
     USER {
       string email
       enum role "ADMIN or ORGANIZER"
+      enum_array teams "FACULTY, SPONSOR"
+      enum_array leads "always within teams"
       bool paused
       enum_array pausedKinds "FACULTY, SPONSOR"
       int dailyCap
@@ -180,7 +183,7 @@ Other tables: `Comment` (team chat), `Notice` (who was told about a message, and
 | `/admin/approvals` | Lead | Approve or send back POCs' emails, and see where everyone stands |
 | `/admin` | Lead | **Results**: totals, A/B test, numbers per POC, pause everyone (admin) |
 | `/admin/import` | Lead | Paste a Google Sheet or upload a CSV, match POCs, share out contacts with no POC |
-| `/admin/organizers` | Admin | **Team**: invite, pause, disable, daily limit, title |
+| `/admin/organizers` | Admin | **Team**: invite, choose access, pause, disable, daily limit, title |
 | `/admin/template` | Lead | Subject, body or HTML, A/B versions, live preview |
 
 ### Contact status and email state
@@ -298,7 +301,7 @@ flowchart LR
     F --> G[Replies, bounces and opt-outs tracked]
 ```
 
-**Add organizers:** Admin > Organizers > invite their @acmutd.co email. They can then sign in. Only invited accounts (and `ADMIN_EMAIL`) get in.
+**Add organizers:** Admin > Team > type their @acmutd.co email, pick their access and press **Invite**. They can then sign in. Only invited accounts (and `ADMIN_EMAIL`) get in.
 
 **Import contacts:** Contacts > Import from Google Sheets. Select all in the sheet, copy, paste. Section headings are skipped, a cell with several addresses becomes one contact each, and rows with no address are listed. When a contact has no name, a clear `first.last@` address supplies one. Paste the sheet again any time to refresh POC, status and notes; blank cells never erase anything, and the POC is fixed once a contact has been emailed.
 
@@ -313,11 +316,19 @@ Rows with no usable `best_email` are counted as "missing or bad emails" and skip
 
 **Import a sheet with an unusual layout:** paste it and click **Sort it out with AI**. Google Gemini says where the contacts are (sideways trackers, title lines, several lists in one tab, addresses in a Notes column) and what each status means, and SPARK copies the cells itself, so an address is never written by the AI. Email addresses and phone numbers are hidden before the sheet is sent; names, companies and notes are sent, and on Gemini's free tier Google may use them to improve its products. Tick the lists to import, check the statuses and the contacts, then import as usual. Sheets over 1,500 rows are read from their first 1,500.
 
-**Assign contacts with no POC:** Import page > Share out. Contacts whose sheet names a POC are left for that person. Leave everyone unticked to split round-robin across all active organizers, or tick specific people (for example only yourself) to give them everything. The **Max per person** box overrides the Template tab's limit (default 1,300).
+**Assign contacts with no POC:** Import page > Share out. Contacts whose sheet names a POC are left for that person. Only people on that team and admins can be given its contacts. Leave everyone unticked to split round-robin across all of them, or tick specific people (for example only yourself) to give them everything. The **Max per person** box overrides the Template tab's limit (default 1,300).
 
 **Check addresses:** Import page > Check for dead domains looks up the email domain of every contact not yet sent and removes the ones whose domain cannot receive mail (no mail server). New imports are checked automatically. This does not catch a mailbox that does not exist on a working domain, which is the usual cause of "Address not found" bounces. For those, run the list through a verification service (NeverBounce, ZeroBounce) and import with a verification column.
 
-**Pick team leads:** an admin sets each person's role under Admin > Team: POC, Marketing lead, Industry lead, both, or Admin. A lead sees and approves only their team.
+**Choose who sees what:** an admin picks each person's access under Admin > Team.
+
+| Access | Sees |
+|---|---|
+| Marketing, Industry, or Marketing and Industry | Their own contacts on that team, and contacts there they are tagged on |
+| Marketing lead, Industry lead, or Lead of both | Everyone's contacts on that team, plus approvals, results, template and import |
+| Admin | Everything on both teams, and the Team page |
+
+The change counts from their next click. Moving someone off a team does not move their contacts: they stay POC there, and emails already approved still go out, so give their contacts to someone else on the Contacts page first. The POC can't change once a contact has been emailed. After the update that added teams, everyone starts on the teams they lead or have contacts in; anyone with neither is marked **No team** and needs one picked.
 
 **Approve what POCs send (leads):** the lead gives companies to POCs (the sheet's Assigned to column, or the POC column on Contacts). A POC picks who to email and asks to send, and the request waits under **Approvals**. There the lead sees the companies and the exact email, unticks anyone who should be left out, adds a note, and approves or sends it all back. Approved emails go out from the POC's own Gmail; the POC reads the answer in their inbox. The same page shows where every POC stands: assigned, not contacted, reached out, quiet for 7+ days, interested, confirmed. A lead's own sends for their team skip this step, so a lead can also email everyone's contacts directly from Contacts. To let POCs send without approval, untick the rule under Template > Sending rules (one setting per team).
 
@@ -335,7 +346,7 @@ Rows with no usable `best_email` are counted as "missing or bad emails" and skip
 
 **Reply and follow up:** only the contact's POC can write to them. A reply or follow-up waits 5 seconds in the browser so it can be undone, then goes out from the POC's own Gmail, in the same thread, without lead approval, and count toward the daily cap. A follow-up comes due 5 days after the last email with no answer, at most twice; leads write its text under Template and the POC can edit it before sending. Half-written replies are kept in that browser tab until sent. If the contact writes again while you type, nothing is sent until you have seen the new email. **Draft with AI** fills the reply box and never sends. It gives Gemini the conversation and the contact's notes with addresses and phone numbers hidden; on the free tier Google may use that to improve its products. **Copy for ChatGPT** puts the same prompt on your clipboard instead.
 
-**Team chat:** every contact has a chat the contact never sees. Type `@` to tag someone. That person can then open that one contact, read its emails and chat, but not email them or change anything.
+**Team chat:** every contact has a chat the contact never sees. Type `@` to tag someone on that contact's team, or an admin. That person can then open that one contact, read its emails and chat, but not email them or change anything.
 
 **Review:** nothing sends until it is approved. Review drafts shows 10 emails at a time. Approve or skip the first 10 of a kind, and an **Approve all** button unlocks for everything that is left (fails with `E_REVIEW_FIRST` before then). You can still pull any approved email back before it goes out.
 
@@ -421,7 +432,7 @@ Every error the app shows ends with a code in brackets, for example `Admin only 
 | `E_VALIDATION` | A field in the request was missing or invalid. The message names the field |
 | `E_BAD_JSON` / `E_BAD_CONTENT_TYPE` | The request body was not valid JSON |
 | `E_UNAUTHENTICATED` | Not signed in |
-| `E_FORBIDDEN` | Signed in, but admin only |
+| `E_FORBIDDEN` | Signed in, but not allowed: not your team, or only for leads or admins |
 | `E_CROSS_ORIGIN` | Request came from a different site and was blocked |
 | `E_NOT_FOUND` | The record does not exist |
 | `E_AB_INCOMPLETE` | The A/B test needs version B's subject and text before it can be turned on |
@@ -455,9 +466,10 @@ reach/
     conversation.ts, follow-up.ts, draft-reply.ts   threads, replies, follow-ups, AI drafts
     chat.ts, ping.ts   team chat tags and the Slack or Discord ping
     outbox.ts          undo send, drafts and the message in the corner (browser only)
+    roles.ts, access.ts  who sees which team, and the choices on the Team page
     http.ts            route wrapper, error codes
 ```
 
 ## Tests
 
-`npm test` runs unit tests for the name parser, template rendering (including sponsor greetings), linter, CSV import and dedupe for both kinds, assignment, rolling cap, pacing scheduler, bounce parser, reply and opt-out detection, MIME building, token encryption and safety rules. `npm run test:cov` adds coverage.
+`npm test` runs unit tests for the name parser, template rendering (including sponsor greetings), linter, CSV import and dedupe for both kinds, who can see which team (the API routes run against a pretend database), assignment, rolling cap, pacing scheduler, bounce parser, reply and opt-out detection, MIME building, token encryption and safety rules. `npm run test:cov` adds coverage.

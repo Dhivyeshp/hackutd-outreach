@@ -12,7 +12,7 @@ export default async function ReviewPage() {
   const user = await getCurrentUser();
   if (!user) redirect('/');
   return (
-    <Shell user={await shellUser(user)}>
+    <Shell user={shellUser(user)}>
       <DraftReview />
     </Shell>
   );

@@ -34,7 +34,7 @@ interface Data {
   pageSize: number;
   isLead: boolean;
   stages: Partial<Record<Stage, number>>;
-  people: { id: string; name: string; gmailConnected: boolean }[];
+  people: { id: string; name: string; gmailConnected: boolean; onTeam: boolean }[];
 }
 type Edit = Partial<Pick<Row, 'stage' | 'name' | 'notes' | 'lastFollowUp' | 'nextFollowUp' | 'assignedToId'>>;
 
@@ -208,6 +208,7 @@ export function ContactSheet() {
   );
 
   const pocOf = (r: Pick<Card, 'assignedToId' | 'pocName'>) => people.find((p) => p.id === r.assignedToId)?.name ?? r.pocName;
+  const team = people.filter((p) => p.onTeam);
   const bare = 'h-8 rounded-[3px] border border-zinc-300 bg-white px-2';
 
   return (
@@ -241,7 +242,7 @@ export function ContactSheet() {
             {isLead && (
               <select className={bare} aria-label="Give selected to" value="" onChange={(e) => save([...picked], { assignedToId: e.target.value === 'none' ? null : e.target.value })}>
                 <option value="" disabled>Change POC to…</option>
-                {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                {team.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 <option value="none">No POC</option>
               </select>
             )}
@@ -301,8 +302,8 @@ export function ContactSheet() {
                   <td>
                     {isLead && EDITABLE.has(r.status) ? (
                       <select className="cell" aria-label={`POC for ${r.email}`} value={r.assignedToId ?? ''} onChange={(e) => save([r.id], { assignedToId: e.target.value || null })}>
-                        <option value="">{r.pocName ? `${r.pocName} (not on SPARK)` : 'No POC'}</option>
-                        {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        <option value="">{r.pocName ? `${r.pocName} (not on this team)` : 'No POC'}</option>
+                        {people.filter((p) => p.onTeam || p.id === r.assignedToId).map((p) => <option key={p.id} value={p.id}>{p.onTeam ? p.name : `${p.name} (not on this team)`}</option>)}
                       </select>
                     ) : (
                       <span className="block truncate px-2">{poc || 'No POC'}</span>

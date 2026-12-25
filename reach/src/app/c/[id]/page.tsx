@@ -13,7 +13,7 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
   // Links from Slack land here, so sign in on the spot and come straight back.
   if (!user) return <LoginScreen denied={false} />;
   return (
-    <Shell user={await shellUser(user)}>
+    <Shell user={shellUser(user)}>
       <Conversation key={id} id={id} />
     </Shell>
   );

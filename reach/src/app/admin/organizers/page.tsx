@@ -3,15 +3,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { PageTitle } from '@/components/Shell';
 import { Button, Notice, Status, inputCls, tdCls, thCls } from '@/components/ui';
+import { ACCESS, accessOf, type Access, type AccessOption } from '@/lib/access';
 import { api } from '@/lib/client-api';
-import { KINDS, TEAM, type Kind } from '@/lib/kind';
 
-interface Org {
+interface Org extends Access {
   id: string;
   email: string;
   name: string;
-  role: 'ADMIN' | 'ORGANIZER';
-  leads: Kind[];
   gmailConnected: boolean;
   dailyCap: number;
   rampEnabled: boolean;
@@ -22,16 +20,20 @@ interface Org {
   senderTitle: string;
 }
 
-/** One dropdown for what is stored as a role plus the teams they lead. */
-const roleOf = (o: Org) => (o.role === 'ADMIN' ? 'ADMIN' : o.leads.length > 1 ? 'BOTH' : (o.leads[0] ?? 'ORGANIZER'));
-const fieldsFor = (v: string): Pick<Org, 'role' | 'leads'> => ({
-  role: v === 'ADMIN' ? 'ADMIN' : 'ORGANIZER',
-  leads: v === 'BOTH' ? [...KINDS] : KINDS.filter((k) => k === v),
-});
+/** What someone can see and do, in one dropdown. A mix that isn't on the list is shown as it is until something else is picked. */
+function AccessPicker({ label, now, onPick }: { label: string; now: AccessOption | null; onPick: (o: AccessOption) => void }) {
+  return (
+    <select required className={`${inputCls} !w-56`} aria-label={label} value={now?.value ?? ''} onChange={(e) => onPick(ACCESS.find((o) => o.value === e.target.value)!)}>
+      <option value="" disabled>Pick a team…</option>
+      {[...ACCESS, ...(now && !ACCESS.some((o) => o.value === now.value) ? [now] : [])].map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+}
 
 export default function OrganizersPage() {
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [email, setEmail] = useState('');
+  const [access, setAccess] = useState<AccessOption | null>(null);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
@@ -45,7 +47,8 @@ export default function OrganizersPage() {
     void load();
   }, [load]);
 
-  async function patch(id: string, fields: Partial<Pick<Org, 'role' | 'leads' | 'paused' | 'rampEnabled' | 'dailyCap' | 'timezone' | 'disabled' | 'senderTitle'>>) {
+  const stored = ({ role, teams, leads }: Access): Access => ({ role, teams, leads });
+  async function patch(id: string, fields: Partial<Pick<Org, 'role' | 'teams' | 'leads' | 'paused' | 'rampEnabled' | 'dailyCap' | 'timezone' | 'disabled' | 'senderTitle'>>) {
     setError('');
     try {
       await api('/api/admin/organizers', { method: 'PATCH', body: { id, ...fields } });
@@ -59,8 +62,9 @@ export default function OrganizersPage() {
     e.preventDefault();
     setError('');
     try {
-      await api('/api/admin/organizers', { body: { email } });
+      await api('/api/admin/organizers', { body: { email, ...(access && stored(access)) } });
       setEmail('');
+      setAccess(null);
       await load();
     } catch (err) {
       setError((err as Error).message);
@@ -73,17 +77,18 @@ export default function OrganizersPage() {
       {error && <Notice tone="red">{error}</Notice>}
       <form onSubmit={invite} className="flex flex-wrap items-center gap-2">
         <input className={`${inputCls} max-w-xs`} type="email" required placeholder="name@acmutd.co" aria-label="Email to invite" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <AccessPicker label="Access for the person you invite" now={access} onPick={setAccess} />
         <Button type="submit">Invite</Button>
         <span className="text-sm text-muted">They sign in, press Connect Gmail once, and their contacts can be emailed from their inbox.</span>
       </form>
 
-      <p className="text-sm text-muted">A team lead sees and approves only their team. An admin runs both teams and this page.</p>
+      <p className="text-sm text-muted">People only see the teams they are on. A lead also sees and approves everything on the team they lead. An admin runs both teams and this page.</p>
 
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="border-b border-line">
             <tr>
-              {['Person', 'Role', 'Title in emails', 'Gmail', 'Daily limit', 'Slow first day', 'Sending', ''].map((h) => (
+              {['Person', 'Access', 'Title in emails', 'Gmail', 'Daily limit', 'Slow first day', 'Sending', ''].map((h) => (
                 <th key={h} className={thCls}>
                   {h}
                 </th>
@@ -98,12 +103,8 @@ export default function OrganizersPage() {
                   <div className="text-xs font-normal text-muted">{o.email}</div>
                 </td>
                 <td className={`${tdCls} !align-middle`}>
-                  <select className={`${inputCls} !w-40`} aria-label={`Role for ${o.email}`} value={roleOf(o)} onChange={(e) => patch(o.id, fieldsFor(e.target.value))}>
-                    <option value="ORGANIZER">POC</option>
-                    {KINDS.map((k) => <option key={k} value={k}>{TEAM[k].name} lead</option>)}
-                    <option value="BOTH">Leads both teams</option>
-                    <option value="ADMIN">Admin</option>
-                  </select>
+                  <AccessPicker label={`Access for ${o.email}`} now={accessOf(o)} onPick={(v) => patch(o.id, stored(v))} />
+                  {!o.teams.length && !o.disabled && <div className="mt-1"><Status tone="red">No team, sees nothing</Status></div>}
                 </td>
                 <td className={`${tdCls} !align-middle`}>
                   <input

@@ -8,6 +8,7 @@ import { addressOf, attachmentNames, headerValue, readableText } from './gmail-p
 import { HttpError } from './http';
 import { buildMime, toBase64Url } from './mime';
 import { stripQuoted } from './reply';
+import { visibleTo } from './roles';
 import { senderOf } from './sender';
 import { addQuota, getGlobalPause } from './settings';
 import { remainingForUser } from './stats';
@@ -80,7 +81,7 @@ async function claim(key: string, userId: string): Promise<boolean> {
  */
 export async function writeBack(user: User, contactId: string, type: 'reply' | 'followup', text: string, lastId: string): Promise<{ to: string }> {
   if (!user.gmailConnected || !user.encryptedRefreshToken) throw new HttpError(400, 'Connect Gmail first', 'E_GMAIL_NOT_CONNECTED');
-  const before = await prisma.contact.findFirst({ where: { id: contactId, assignedToId: user.id } });
+  const before = await prisma.contact.findFirst({ where: { AND: [{ id: contactId, assignedToId: user.id }, visibleTo(user)] } });
   if (!before) throw new HttpError(403, "Only this contact's POC can write to them, because it goes out from their inbox");
   if (!before.gmailThreadId) throw new HttpError(409, 'They have not been emailed from SPARK yet');
   const threadId = before.gmailThreadId;
