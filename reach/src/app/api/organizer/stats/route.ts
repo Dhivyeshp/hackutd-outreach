@@ -3,6 +3,7 @@ import { parseKind } from '@/lib/kind';
 import { prisma } from '@/lib/db';
 import { dueNow, REPLIES_WAITING } from '@/lib/follow-up';
 import { handle, ok } from '@/lib/http';
+import { unreadMailChats } from '@/lib/mail-chat';
 import { assertTeam, teamsOf } from '@/lib/roles';
 import { getGlobalPause } from '@/lib/settings';
 import { allOrganizerStats, remainingForUser } from '@/lib/stats';
@@ -17,7 +18,7 @@ export const GET = handle(async (req: Request) => {
   assertTeam(user, kind);
   const now = new Date();
   const isFresh = { assignedToId: user.id, kind, status: 'PENDING', stage: 'NEW' } as const;
-  const [stats, limits, global, freshCount, fresh, replies, replyCount, due, dueCount, unread, lastAsk] = await Promise.all([
+  const [stats, limits, global, freshCount, fresh, replies, replyCount, due, dueCount, unread, lastAsk, mailChats] = await Promise.all([
     allOrganizerStats([user.id], now, kind),
     remainingForUser(user),
     getGlobalPause(),
@@ -44,6 +45,7 @@ export const GET = handle(async (req: Request) => {
       orderBy: { createdAt: 'desc' },
       select: { name: true, approval: true, asked: true, approved: true, note: true, decidedAt: true, decidedBy: { select: { name: true, email: true } } },
     }),
+    unreadMailChats(user.id),
   ]);
   // One line per contact, with its newest message.
   const chats = unread.filter((n, i) => unread.findIndex((x) => x.contact.id === n.contact.id) === i);
@@ -58,6 +60,7 @@ export const GET = handle(async (req: Request) => {
     fresh: { total: freshCount, rows: fresh },
     replies: { total: replyCount, rows: replies },
     followUps: { total: dueCount, rows: due },
+    mailChats,
     chats: chats.map((n) => ({
       ...n.contact,
       tagged: unread.some((x) => x.contact.id === n.contact.id && x.tagged),

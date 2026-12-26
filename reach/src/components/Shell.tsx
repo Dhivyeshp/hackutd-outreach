@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { signOut } from 'next-auth/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, useSyncExternalStore } from 'react';
 import { CommandMenu, openSearch } from './CommandMenu';
 import { AlertsButton, AlertsOffer, InstallButton } from './AppSetup';
 import { Compose } from './Compose';
@@ -48,6 +48,13 @@ const LEAD: NavItem[] = [
   { href: '/admin/organizers', label: 'Team', k: 'O', icon: 'team' },
 ];
 const SLIM = 'spark.slim';
+const TIGHT = '(max-width: 1100px)';
+const isTight = () => matchMedia(TIGHT).matches;
+const onResize = (run: () => void) => {
+  const media = matchMedia(TIGHT);
+  media.addEventListener('change', run);
+  return () => media.removeEventListener('change', run);
+};
 /** Pages that fill the window and scroll inside: the inboxes, the sheet and the board. */
 const FULL = new Set(['/', '/todo', '/activity', '/contacts', '/admin/approvals', '/review']);
 /** Pages built around a wide table or two columns. */
@@ -79,7 +86,8 @@ function Frame({ children }: { children: ReactNode }) {
   const waiting = useWaiting(user.leads.length > 0);
   // Import lives under Contacts, review and conversations under Inbox.
   const onContact = pathname.startsWith('/c/');
-  const onMail = pathname.startsWith('/mail/') || pathname.startsWith('/tags/');
+  const onThread = onContact || pathname.startsWith('/mail/') || pathname.startsWith('/shared/');
+  const onMail = pathname.startsWith('/mail/') || pathname.startsWith('/shared/') || pathname.startsWith('/tags/');
   const search = pathname === '/' ? (params.get('q') ?? '') : '';
   const folder = params.get('box');
   const current = pathname === '/admin/import' ? '/contacts' : pathname === '/review' || onContact ? '/todo' : pathname === '/' ? (search ? '' : folder && folder !== 'inbox' ? `/?box=${folder}` : '/') : pathname;
@@ -108,6 +116,9 @@ function Frame({ children }: { children: ReactNode }) {
       /* stays wide */
     }
   }, []);
+  // With an email open in a small window, the menu makes room for the team chat.
+  const tight = useSyncExternalStore(onResize, isTight, () => false);
+  const small = slim || (tight && onThread);
   const turnSlim = () => {
     setSlim(!slim);
     try {
@@ -220,7 +231,7 @@ function Frame({ children }: { children: ReactNode }) {
       </header>
       <header className="hidden h-16 shrink-0 items-center gap-4 pl-4 pr-4 md:flex">
         <div className={`flex shrink-0 items-center gap-3 ${slim ? '' : 'lg:w-56'}`}>
-          <button type="button" aria-label="Main menu" aria-expanded={!slim} title="Main menu" onClick={turnSlim} className="grid size-10 place-items-center rounded-full text-[#55555c] hover:bg-black/[0.06]"><Glyph name="menu" /></button>
+          <button type="button" aria-label="Main menu" aria-expanded={!small} title="Main menu" onClick={turnSlim} className="grid size-10 place-items-center rounded-full text-[#55555c] hover:bg-black/[0.06]"><Glyph name="menu" /></button>
           {logo}
         </div>
         <form
@@ -251,9 +262,9 @@ function Frame({ children }: { children: ReactNode }) {
       </header>
 
       <div className="flex min-h-0 flex-1 md:pb-3 md:pr-3">
-        <div className={`hidden shrink-0 flex-col overflow-y-auto pb-4 text-sm md:flex ${slim ? 'w-[72px]' : 'w-60'}`}>
-          <button type="button" aria-label="New email" title="New email (C)" onClick={compose} className={`mb-4 mt-1 flex h-14 shrink-0 items-center rounded-2xl bg-[#ffc7da] font-medium transition-shadow hover:shadow-[0_2px_6px_rgb(0_0_0/0.22)] ${slim ? 'mx-auto w-14 justify-center' : 'ml-2 gap-3 self-start pl-4 pr-6'}`}><Glyph name="write" />{!slim && 'Compose'}</button>
-          {nav(slim)}
+        <div className={`hidden shrink-0 flex-col overflow-y-auto pb-4 text-sm md:flex ${small ? 'w-[72px]' : 'w-60'}`}>
+          <button type="button" aria-label="New email" title="New email (C)" onClick={compose} className={`mb-4 mt-1 flex h-14 shrink-0 items-center rounded-2xl bg-[#ffc7da] font-medium transition-shadow hover:shadow-[0_2px_6px_rgb(0_0_0/0.22)] ${small ? 'mx-auto w-14 justify-center' : 'ml-2 gap-3 self-start pl-4 pr-6'}`}><Glyph name="write" />{!small && 'Compose'}</button>
+          {nav(small)}
         </div>
         <dialog ref={drawer} aria-label="Menu" onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()} className="drawer m-0 h-dvh max-h-none w-72 bg-[#f6f8fc] p-0 text-ink shadow-2xl backdrop:bg-black/20">
           <div className="flex h-full flex-col overflow-y-auto pb-4 text-sm">

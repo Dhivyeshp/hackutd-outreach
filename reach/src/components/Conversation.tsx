@@ -148,7 +148,7 @@ export function Conversation({ id }: { id: string }) {
   const writer = data.mine ? 'You' : data.poc;
   return (
     <div className="flex min-h-0 flex-1">
-      <section aria-label="Emails" className={`min-h-0 min-w-0 flex-1 flex-col ${tab === 'emails' ? 'flex' : 'hidden'} lg:flex`}>
+      <section aria-label="Emails" className={`min-h-0 min-w-0 flex-1 flex-col ${tab === 'emails' ? 'flex' : 'hidden'} md:flex`}>
         <div ref={thread} className="min-h-0 flex-1 overflow-y-auto px-4 md:px-8">
           <div className="page-in max-w-[60rem] pb-10 pt-6 md:pt-8">
             <div>
@@ -163,8 +163,8 @@ export function Conversation({ id }: { id: string }) {
                     <span className="text-sm text-muted">{STAGE_LABEL[c.stage]}</span>
                   )}
                 </div>
-                <p className="mt-1 text-sm text-muted lg:hidden">{[c.name !== title && c.name, c.title, c.email !== title && c.email, data.poc && `POC ${data.poc}`].filter(Boolean).join(', ')}</p>
-                {c.notes && <p className="mt-2 text-sm lg:hidden"><span className="text-muted">Notes: </span>{c.notes}</p>}
+                <p className="mt-1 text-sm text-muted md:hidden">{[c.name !== title && c.name, c.title, c.email !== title && c.email, data.poc && `POC ${data.poc}`].filter(Boolean).join(', ')}</p>
+                {c.notes && <p className="mt-2 text-sm md:hidden"><span className="text-muted">Notes: </span>{c.notes}</p>}
                 {tagging && <div className="mt-3"><TagBar what={tagging} onOpen={() => openTags(tagging)} /></div>}
               </header>
               {data.problem && <Notice tone="red">{data.problem}</Notice>}
@@ -238,12 +238,12 @@ export function Conversation({ id }: { id: string }) {
           </span>
         </div>
       </section>
-      <aside className={`min-h-0 w-full flex-col border-l border-line bg-white lg:flex lg:w-[300px] lg:shrink-0 ${tab === 'chat' ? 'flex' : 'hidden'}`}>
-        <button type="button" onClick={() => setTab('emails')} className={`${linkCls} mx-5 mt-4 self-start text-sm lg:hidden`}>Back to the emails</button>
-        <div className="hidden max-h-[40%] shrink-0 overflow-y-auto border-b border-line px-5 pb-5 pt-6 lg:block">
+      <aside className={`min-h-0 w-full flex-col border-l border-line bg-white md:flex md:w-[300px] md:shrink-0 ${tab === 'chat' ? 'flex' : 'hidden'}`}>
+        <button type="button" onClick={() => setTab('emails')} className={`${linkCls} mx-5 mt-4 self-start text-sm md:hidden`}>Back to the emails</button>
+        <div className="hidden max-h-[40%] shrink-0 overflow-y-auto border-b border-line px-5 pb-5 pt-6 md:block">
           <ContactCard org={c.org} name={c.name} email={c.email} title={c.title} stage={c.stage} notes={c.notes} poc={data.poc} />
         </div>
-        <TeamChat contactId={id} />
+        <TeamChat url={`/api/contacts/${id}/chat`} empty="Nobody has said anything yet. Type @ to bring someone in: they can then open this contact and answer here." />
       </aside>
     </div>
   );

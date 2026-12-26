@@ -16,7 +16,8 @@ interface Message {
   mine: boolean;
 }
 
-export function TeamChat({ contactId }: { contactId: string }) {
+/** `url` serves the messages. `empty` says who a tag lets in. */
+export function TeamChat({ url, note = 'Only HackUTD sees this.', empty }: { url: string; note?: string; empty: string }) {
   const [chat, setChat] = useState<{ people: Taggable[]; comments: Message[] } | null>(null);
   const [text, setText] = useState('');
   const [tag, setTag] = useState<{ from: number; query: string } | null>(null);
@@ -25,7 +26,6 @@ export function TeamChat({ contactId }: { contactId: string }) {
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const url = `/api/contacts/${contactId}/chat`;
 
   const load = useCallback(async () => {
     try {
@@ -113,7 +113,7 @@ export function TeamChat({ contactId }: { contactId: string }) {
   return (
     <section aria-label="Team chat" className="flex min-h-0 flex-1 flex-col text-[13px]">
       <h2 className="shrink-0 px-5 pt-5 text-sm font-bold">Team chat</h2>
-      <p className="shrink-0 px-5 pb-3 text-xs text-muted">Only HackUTD sees this.</p>
+      <p className="shrink-0 px-5 pb-3 text-xs text-muted">{note}</p>
       <div ref={list} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-4">
         {chat?.comments.map((m) => (
           <div key={m.id} className="rise group">
@@ -127,7 +127,7 @@ export function TeamChat({ contactId }: { contactId: string }) {
             </p>
           </div>
         ))}
-        {chat && !count && <p className="text-muted">Nobody has said anything yet. Type @ to bring someone in: they can then open this contact and answer here.</p>}
+        {chat && !count && <p className="text-muted">{empty}</p>}
       </div>
       <div className="relative shrink-0 border-t border-line p-3">
         {error && <p role="alert" className="mb-2 text-red-700">{error}</p>}

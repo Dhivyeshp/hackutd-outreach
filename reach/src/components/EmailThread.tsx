@@ -16,15 +16,21 @@ const Face = ({ name }: { name: string }) => <span aria-hidden className="grid s
 /** The emails of one conversation, oldest first. Long ones fold to a line per older email, like any inbox. */
 export function EmailThread({ emails, mine, outgoing }: { emails: ThreadEmail[]; mine: string; outgoing?: string }) {
   const [shown, setShown] = useState<string[]>([]);
+  const [all, setAll] = useState(false);
+  const hides = !all && emails.length > 5;
   return (
     <>
       {emails.map((e, i) => {
         const from = e.mine ? mine : nameIn(e.from);
-        if (i < emails.length - 2 && !shown.includes(e.id))
+        // Long ones open with only the newest email spread out, and the middle put away, so it's right there.
+        const folded = i < emails.length - (emails.length > 3 ? 1 : 2) && !shown.includes(e.id);
+        if (folded && hides && i > 0 && i < emails.length - 2)
+          return i === 1 ? <button key={e.id} type="button" onClick={() => setAll(true)} className="flex w-full items-center gap-4 border-b border-line px-1 py-2 text-left text-sm text-muted hover:bg-wash"><span className="grid size-9 place-items-center rounded-full bg-wash text-xs tabular-nums">{emails.length - 3}</span>Show older emails</button> : null;
+        if (folded)
           return (
             <button key={e.id} type="button" onClick={() => setShown([...shown, e.id])} className="flex w-full items-center gap-4 border-b border-line px-1 py-3 text-left text-sm hover:bg-wash">
               <Face name={from} />
-              <b className="w-32 shrink-0 truncate font-bold">{from}</b>
+              <b className="w-24 shrink-0 lg:w-32 truncate font-bold">{from}</b>
               <span className="min-w-0 flex-1 truncate text-muted">{e.text.replace(/\s+/g, ' ').slice(0, 200)}</span>
               <span className="shrink-0 text-xs text-muted">{mailTime(e.at)}</span>
             </button>
