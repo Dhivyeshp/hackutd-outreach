@@ -9,6 +9,7 @@ import { useKeys } from './Mailbox';
 import { MailRows, type MailRow } from './MailList';
 import { Glyph } from './Glyph';
 import { ConnectGmailButton } from './SignInButton';
+import { BackButton } from './ThreadBar';
 import { Loading, Notice } from './ui';
 
 const TITLE: Record<string, string> = { inbox: 'Inbox', starred: 'Starred', sent: 'Sent', drafts: 'Drafts', all: 'All mail', spam: 'Spam', trash: 'Trash' };
@@ -89,6 +90,7 @@ function Folder({ box, q }: { box: string; q: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4 md:pl-5 text-sm">
+        {q && <BackButton home="/" className="-ml-2" />}
         <h1 className="font-sans text-[15px] font-bold tracking-normal">{q ? `Results for "${q}"` : TITLE[box]}</h1>
         <button type="button" aria-label="Refresh" title="Refresh" disabled={busy} onClick={() => void load()} className="ml-1 grid size-8 place-items-center rounded-full text-[#55555c] hover:bg-black/[0.06]"><span className={busy ? 'animate-spin' : ''}><Glyph name="refresh" /></span></button>
         {list.length > 0 && (

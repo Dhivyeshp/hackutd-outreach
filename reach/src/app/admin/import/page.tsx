@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { useKind } from '@/components/KindContext';
 import { PageTitle } from '@/components/Shell';
+import { BackButton } from '@/components/ThreadBar';
 import { Button, Notice, Section, areaCls, inputCls, linkCls, plural, tdCls, thCls } from '@/components/ui';
 import { api } from '@/lib/client-api';
 import { matchPoc } from '@/lib/contact-cell';
@@ -138,7 +139,7 @@ export default function ImportPage() {
   return (
     <div className="max-w-5xl space-y-9">
       <div>
-        <PageTitle>Import {word}</PageTitle>
+        <PageTitle><span className="flex items-center gap-1"><BackButton home="/contacts" className="-ml-2" />Import {word}</span></PageTitle>
         <ol className="mb-3 list-inside list-decimal text-sm">
           <li>In your Google Sheet, click a cell and press Ctrl+A (Cmd+A on Mac), then copy.</li>
           <li>Click the box below and paste. Include the header row.</li>

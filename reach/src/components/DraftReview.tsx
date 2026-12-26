@@ -6,6 +6,7 @@ import { api } from '@/lib/client-api';
 import { KIND_LABEL } from '@/lib/kind';
 import { useKind } from './KindContext';
 import { Facts, KeyButton, Letter, Mailbox, useKeys } from './Mailbox';
+import { BackButton } from './ThreadBar';
 import { Loading, Button, Notice, Tabs } from './ui';
 
 type View = 'drafts' | 'queued';
@@ -83,7 +84,7 @@ export function DraftReview() {
   const skip = () => one('skip', 'skipped.');
   useKeys({ a: queuedView ? undefined : approve, p: queuedView ? hold : undefined, s: skip });
 
-  if (!page) return error ? <Notice tone="red">{error}</Notice> : <Loading what="drafts" />;
+  if (!page) return error ? <div className="p-3"><BackButton home="/todo" /><Notice tone="red">{error}</Notice></div> : <Loading what="drafts" />;
 
   const kindWord = KIND_LABEL[kind].toLowerCase();
   const canApproveAll = page.counts.reviewed >= page.counts.reviewFirst && page.counts.drafts > page.drafts.length;
@@ -93,6 +94,8 @@ export function DraftReview() {
     <div className="flex min-h-0 flex-1 flex-col">
       <h1 className="sr-only">Review drafts</h1>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-line px-4 py-2">
+        <div className="flex min-w-0 items-center gap-2">
+        <BackButton home="/todo" className="-ml-1" />
         <Tabs
           label="Drafts"
           value={view}
@@ -106,6 +109,7 @@ export function DraftReview() {
             { value: 'queued', label: page.needsApproval ? 'Handed in, not sent yet' : 'Approved, not sent yet', count: page.counts.queued },
           ]}
         />
+        </div>
         {queuedView && page.counts.queued > 0 && (
           <Button
             variant="secondary"
