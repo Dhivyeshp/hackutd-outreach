@@ -41,7 +41,7 @@ interface Scan {
 }
 
 export default function ImportPage() {
-  const { kind, user } = useKind();
+  const { kind } = useKind();
   const [pasted, setPasted] = useState('');
   const [read, setRead] = useState<{ kind: Kind; layout: SheetLayout } | null>(null);
   // What the AI found depends on the list being imported, so switching lists starts over.

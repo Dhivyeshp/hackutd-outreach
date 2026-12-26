@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "vercel-build": "bash scripts/vercel-build.sh",
+    "smoke": "node scripts/smoke.mjs",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",

@@ -1,0 +1,59 @@
+name: Checks
+
+# Runs on every push and pull request, on a throwaway database. Never touches the live one.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: spark }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/spark
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/spark
+      NEXT_TELEMETRY_DISABLED: 1
+    defaults:
+      run:
+        working-directory: reach
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: reach/package-lock.json }
+      - run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Types
+        run: npx tsc --noEmit
+      - name: Unit tests
+        run: npm test
+      - name: Migrations build the database the code expects
+        run: |
+          npx prisma migrate deploy
+          npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
+      - name: Build
+        run: npm run build
+      - name: Open the app and try it
+        run: node scripts/smoke.mjs
+
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Desktop app code is readable
+        run: node --check desktop/main.js && node --check desktop/preload.js
