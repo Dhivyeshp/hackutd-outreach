@@ -64,7 +64,7 @@ export function MailTabs<T extends string>({ label, items, value, onChange, acti
   const turn = (by: number) => onChange(items[(at + by + items.length) % items.length].id);
   useKeys({ arrowright: () => turn(1), arrowleft: () => turn(-1) });
   return (
-    <div className="flex shrink-0 items-center gap-x-6 px-4 pb-4 pt-5 text-[15px] md:px-6">
+    <div className="flex shrink-0 items-center gap-x-6 px-4 pb-4 pt-5 text-[15px] md:px-5">
       <div role="tablist" aria-label={label} className="flex min-w-0 flex-1 gap-6 overflow-x-auto">
         {items.map((s) => (
           <button key={s.id} type="button" role="tab" aria-selected={s.id === value} onClick={() => onChange(s.id)} className={`whitespace-nowrap ${s.id === value ? 'font-bold' : 'text-muted hover:text-ink'}`}>
@@ -103,7 +103,7 @@ export function MailRows({ rows, actionsFor }: { rows: MailRow[]; actionsFor?: (
         {rows.map((r, i) => {
           const on = i === at;
           return (
-            <li key={r.id} data-current={on || undefined} onMouseMove={() => !on && setCursor(i)} className={`relative flex items-center border-b border-black/[0.06] ${r.unread ? 'bg-white' : 'bg-[#f5f7fb]'} ${on ? 'z-[1] shadow-[inset_3px_0_var(--color-scarlet),0_1px_4px_rgb(0_0_0/0.18)]' : ''}`}>
+            <li key={r.id} data-current={on || undefined} onMouseMove={() => !on && setCursor(i)} className={`relative flex items-center border-b border-black/[0.06] ${on ? 'bg-[#fff0f5] shadow-[inset_2px_0_var(--color-scarlet)]' : r.unread ? 'bg-white' : 'bg-[#f5f7fb]'}`}>
               <Link ref={on ? row : undefined} href={hrefOf(r)} className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2.5 text-sm outline-none sm:grid-cols-[12rem_minmax(0,1fr)_auto] md:pl-5">
                 <span className={`truncate ${r.unread ? 'font-bold' : ''}`}>{r.starred && <span role="img" aria-label="Starred" className="mr-1.5 inline-block align-[-3px] text-[#f4b400] [&_svg]:size-4"><Glyph name="star" solid /></span>}{r.who}</span>
                 <span className={`truncate max-sm:order-last max-sm:col-span-2 ${r.unread ? '' : 'text-muted'}`}>

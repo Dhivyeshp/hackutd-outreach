@@ -87,7 +87,7 @@ export function TagPage({ id }: { id: string }) {
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-1.5 text-sm">
+      <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 md:pl-5 py-1.5 text-sm">
         {editing ? (
           <form
             className="flex flex-wrap items-center gap-3"
