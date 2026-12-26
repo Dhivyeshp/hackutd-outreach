@@ -251,7 +251,11 @@ function Frame({ children }: { children: ReactNode }) {
         <div className="ml-auto flex shrink-0 items-center gap-3">
           {teams}
           <details className="group relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && e.currentTarget.removeAttribute('open')}>
-            <summary aria-label="Account" title={user.email} className="grid size-9 cursor-pointer list-none place-items-center rounded-full bg-ink text-sm font-medium text-white [&::-webkit-details-marker]:hidden">{(user.name || user.email)[0]?.toUpperCase()}</summary>
+            <summary aria-label="Account" title={user.email} className="relative grid size-9 cursor-pointer list-none place-items-center rounded-full bg-ink text-sm font-medium text-white [&::-webkit-details-marker]:hidden">
+              {(user.name || user.email)[0]?.toUpperCase()}
+              {/* Over the initial, which shows through when there is no picture. */}
+              <span aria-hidden className="absolute inset-0 rounded-full bg-[url(/api/me/picture)] bg-cover bg-center" />
+            </summary>
             <div tabIndex={-1} className="absolute right-0 top-11 z-40 w-72 rounded-2xl bg-white p-3 text-sm shadow-[0_4px_24px_rgb(0_0_0/0.2)]">
               <p className="px-4 pb-3 pt-2"><b className="block truncate font-bold">{user.name || user.email}</b>{user.name && <span className="block truncate text-muted">{user.email}</span>}</p>
               {settings}
