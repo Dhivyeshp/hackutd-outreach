@@ -13,11 +13,13 @@ import { senderOf } from './sender';
 import { addQuota, getGlobalPause } from './settings';
 import { isStaging } from './staging';
 import { remainingForUser } from './stats';
-import { isAutomatic, isFrom, openThread, receivedAt } from './tracker';
+import { isAutomatic, isFrom, isTeammate, openThread, receivedAt } from './tracker';
 
 export interface Email {
   id: string;
   mine: boolean;
+  /** From the POC or anyone else at HackUTD. */
+  ours: boolean;
   from: string;
   at: Date;
   text: string;
@@ -33,13 +35,14 @@ type Threaded = Contact & { assignedTo: User | null };
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-function toEmail(m: Raw, poc: User, contactId: string): Email {
+function toEmail(m: Raw, poc: User, c: Contact): Email {
   const full = readableText(m.payload).trim();
   const mine = isFrom(m, poc);
-  const { html, pictures } = richBody(m.payload, (part) => `/api/contacts/${contactId}/picture?m=${m.id}&p=${part}`);
+  const { html, pictures } = richBody(m.payload, (part) => `/api/contacts/${c.id}/picture?m=${m.id}&p=${part}`);
   return {
     id: m.id ?? '',
     mine,
+    ours: mine || isTeammate(m, c.email),
     from: headerValue(m.payload, 'From'),
     at: receivedAt(m.internalDate),
     text: stripQuoted(full).replace(/\n{3,}/g, '\n\n').trim() || full,
@@ -71,8 +74,8 @@ export async function readConversation(c: Threaded): Promise<Email[]> {
   const poc = c.assignedTo;
   if (!c.gmailThreadId) return [];
   if (!poc?.encryptedRefreshToken || !poc.gmailConnected) throw new HttpError(409, `${poc?.name || 'The POC'} has to connect Gmail before these emails can be shown`, 'E_GMAIL_NOT_CONNECTED');
-  const thread = { id: c.id, gmailThreadId: c.gmailThreadId };
-  return (await withGmail(poc, (gmail) => openThread(poc, thread, gmail))).map((m) => toEmail(m, poc, c.id));
+  const thread = { id: c.id, email: c.email, gmailThreadId: c.gmailThreadId };
+  return (await withGmail(poc, (gmail) => openThread(poc, thread, gmail))).map((m) => toEmail(m, poc, c));
 }
 
 /** Vercel can't answer with more than about 4.5 MB. */
@@ -119,7 +122,7 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
   if ((await remainingForUser(user)).remaining < 1) throw new HttpError(409, "You've reached today's email limit", 'E_DAILY_LIMIT');
 
   return withGmail(user, async (gmail) => {
-    const messages = await openThread(user, { id: contactId, gmailThreadId: threadId }, gmail);
+    const messages = await openThread(user, { id: contactId, email: before.email, gmailThreadId: threadId }, gmail);
     const last = messages.at(-1);
     if (!last?.id || last.id !== lastId) throw new HttpError(409, 'A new email came in since you opened this. Have a look before you send', 'E_CHANGED');
     // openThread may just have found a reply, an opt-out or a bounce.
@@ -127,7 +130,7 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
     if (c.status === 'OPTED_OUT') throw new HttpError(409, 'They asked not to be emailed again');
     if (c.status === 'BOUNCED') throw new HttpError(409, 'This address bounced, so nothing would arrive');
 
-    const human = messages.filter((m) => !isFrom(m, user) && !isAutomatic(m)).at(-1);
+    const human = messages.filter((m) => !isFrom(m, user) && !isTeammate(m, c.email) && !isAutomatic(m)).at(-1);
     let to = c.email;
     if (type === 'reply') {
       if (c.status !== 'REPLIED' || !human) throw new HttpError(409, "They haven't replied yet");

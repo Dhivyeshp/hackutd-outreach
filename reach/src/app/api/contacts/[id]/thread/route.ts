@@ -41,6 +41,6 @@ export const GET = handle(async (_req: Request, ctx: { params: Promise<{ id: str
     lastId: emails.at(-1)?.id ?? null,
     followUp: due && { due, text: poc ? await followUpText(c, poc) : '' },
     followedUpEnough: c.status === 'SENT' && c.followUps >= MAX_FOLLOW_UPS,
-    prompt: mine && c.status === 'REPLIED' ? draftPrompt({ sender: user.name || user.email, org: c.company || c.uni, name: c.name, notes: c.notes, emails }) : null,
+    prompt: mine && c.status === 'REPLIED' ? draftPrompt({ sender: user.name || user.email, org: c.company || c.uni, name: c.name, notes: c.notes, emails: emails.map((e) => ({ ...e, mine: e.ours })) }) : null,
   });
 });
