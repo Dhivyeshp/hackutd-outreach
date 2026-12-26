@@ -1,10 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { api } from './client-api';
 
-/** Chrome and Edge hand this over when the site can be installed. TypeScript doesn't know it yet. */
-interface InstallEvent extends Event {
-  prompt: () => Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
 /** Set by the desktop app (desktop/preload.js) and missing in a browser. */
 interface DesktopApp {
   badge: (n: number) => void;
@@ -31,13 +27,12 @@ export function downloadFor(agent: string, touch = 0): { system: 'Mac' | 'Window
 
 export type Alerts = 'unknown' | 'unsupported' | 'blocked' | 'off' | 'on';
 interface State {
-  /** Running in its own window already. */
+  /** This is the desktop app. */
   installed: boolean;
-  offer: InstallEvent | null;
   alerts: Alerts;
 }
 
-const BEFORE: State = { installed: false, offer: null, alerts: 'unknown' };
+const BEFORE: State = { installed: false, alerts: 'unknown' };
 let state = BEFORE;
 const listeners = new Set<() => void>();
 const set = (next: Partial<State>) => {
@@ -52,35 +47,7 @@ const subscribe = (l: () => void) => {
 export const useDevice = () => useSyncExternalStore(subscribe, () => state, () => BEFORE);
 
 if (typeof window !== 'undefined') {
-  const own = matchMedia('(display-mode: standalone)');
-  state = { ...state, installed: own.matches || !!desktop() };
-  own.addEventListener('change', () => set({ installed: own.matches || !!desktop() }));
-  // Can fire before anything is on screen, so it is caught as soon as this file loads.
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    set({ offer: e as InstallEvent });
-  });
-  window.addEventListener('appinstalled', () => set({ offer: null }));
-}
-
-/** True when the browser showed its own install window, false when the person has to do it from a menu. */
-export async function install(): Promise<boolean> {
-  const { offer } = state;
-  if (!offer) return false;
-  // Each offer works once. The browser sends another if they say no.
-  set({ offer: null });
-  await offer.prompt();
-  return true;
-}
-
-/** How to install when the browser has no button for it. */
-export function installSteps(agent: string, touch = 0): string {
-  if (/iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && touch > 1)) return 'Tap Share, then Add to Home Screen.';
-  if (/Edg\//.test(agent)) return 'Open the ••• menu at the top right, then Apps, then Install this site as an app.';
-  if (/Android/.test(agent)) return 'Open the ⋮ menu, then Add to Home screen.';
-  if (/Chrome\//.test(agent)) return 'Open the ⋮ menu at the top right, then Cast, save and share, then Install page as app. If it says Open in SPARK, you already have it.';
-  if (/Macintosh/.test(agent) && /Safari\//.test(agent)) return 'In the menu bar at the top of the screen, choose File, then Add to Dock.';
-  return "This browser can't install apps. Open SPARK in Chrome or Edge and try again.";
+  state = { ...state, installed: !!desktop() };
 }
 
 const able = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;

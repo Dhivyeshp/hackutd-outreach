@@ -211,15 +211,15 @@ The app isn't signed with an Apple or Microsoft certificate, so each computer wa
 
 To release a new app version, raise `version` in `desktop/package.json`, push it to `main`, then on GitHub open Actions > Desktop app > Run workflow. GitHub builds both files and publishes them. To run it against a local copy: `cd desktop && npm install && SPARK_URL=http://localhost:3000 npm start`. macOS only hands the sign-in back to an installed app, so sign-in can't be finished that way.
 
-Phones and other computers can install SPARK from the browser instead.
+The inbox and everything behind it only open in the app (`src/proxy.ts`, `src/lib/app-only.ts`). A browser gets the landing page, the download and the sign-in the app needs. There is no phone version. Staging and development still work in a browser. To let browsers in again, set `SPARK_BROWSER=on` in Vercel and redeploy.
 
-Notifications are turned on per browser, from the inbox or the menu, and arrive with SPARK closed as long as the browser may run in the background. People hear about:
+Notifications are on in the app from the start and can be turned off in its menu. People hear about:
 
 - a reply from one of their contacts, once the inbox check (`/api/cron/track`) finds it. Four or more at once arrive as one
 - a tag, or a new message in a team chat they are part of
 - emails waiting for approval (leads and admins), and the answer (whoever asked)
 
-There is nothing to set up: the key pair browsers ask for is worked out from `ENCRYPTION_KEY`. Change that and everyone has to turn notifications on again. Signing out turns them off for that browser. On an iPhone they only work after adding SPARK to the Home Screen.
+Where a browser is allowed in, notifications are turned on per browser from its menu, and signing out turns them off. There is nothing to set up: the key pair browsers ask for is worked out from `ENCRYPTION_KEY`. Change that and those browsers have to turn them on again.
 
 ## Local setup
 
