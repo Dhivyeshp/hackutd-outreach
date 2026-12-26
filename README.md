@@ -293,6 +293,10 @@ vercel --prod
 
 `postinstall` runs `prisma generate`. Run `npx prisma migrate deploy` against Neon (with `DIRECT_URL` set) **before** pushing code that needs a new column. Migrations are additive, so the old code keeps working while the new one deploys.
 
+### Moving to a new database
+
+`bash scripts/move-db.sh` (from `reach/`) copies everything into a new, empty Neon database, compares the row counts and applies the migrations. It only reads the old database, and asks for both connection strings without showing or saving them. Pause all sending first, so nothing changes halfway. Afterwards change `DATABASE_URL` and `DIRECT_URL` in Vercel and deploy. Keep `ENCRYPTION_KEY` as it is, or everyone has to connect Gmail again.
+
 ### Staging
 
 A second copy for trying things out, with its own address and database. Work goes to the `staging` branch first, then to `main`.
