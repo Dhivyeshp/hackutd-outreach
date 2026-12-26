@@ -51,5 +51,9 @@ jobs:
           version=$(jq -r .version desktop/package.json)
           tag="desktop-v$version"
           # Run again for the same version: replace the files.
-          gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --title "SPARK $version" --notes "Download SPARK.dmg for a Mac or SPARK-Setup.exe for Windows."
-          gh release upload "$tag" files/SPARK.dmg files/SPARK-Setup.exe --clobber
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" files/SPARK.dmg files/SPARK-Setup.exe --clobber
+          else
+            # The site's download buttons use the newest release, so it has to have the files from its first second.
+            gh release create "$tag" files/SPARK.dmg files/SPARK-Setup.exe --target "$GITHUB_SHA" --title "SPARK $version" --notes-file "docs/releases/$version.md"
+          fi

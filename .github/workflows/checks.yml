@@ -57,3 +57,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Desktop app code is readable
         run: node --check desktop/main.js && node --check desktop/preload.js
+      - name: This version has release notes
+        run: test -s "docs/releases/$(jq -r .version desktop/package.json).md"
