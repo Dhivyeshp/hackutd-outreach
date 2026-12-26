@@ -4,14 +4,12 @@ import { lookAgainIn } from './look-again';
 const at = (local: string) => lookAgainIn(new Date(`${local}-06:00`));
 
 describe('lookAgainIn', () => {
-  it('waits for the next quarter hour in the day', () => {
-    expect(at('2026-12-26T10:00:00')).toBe(900);
-    expect(at('2026-12-26T10:14:15')).toBe(45);
-    expect(at('2026-12-26T22:50:00')).toBe(600);
+  it('never waits the rest of the day', () => {
+    for (const t of ['08:00:00', '10:14:15', '23:30:00']) expect(at(`2026-12-26T${t}`)).toBe(0);
+    expect(at('2026-12-27T02:59:59')).toBe(0);
   });
-  it('waits until 7am at night', () => {
-    expect(at('2026-12-26T23:00:00')).toBe(8 * 3600);
-    expect(at('2026-12-27T06:59:30')).toBe(30);
-    expect(at('2026-12-27T07:00:00')).toBe(900);
+  it('waits from 3am until 8am', () => {
+    expect(at('2026-12-27T03:00:00')).toBe(5 * 3600);
+    expect(at('2026-12-27T07:59:30')).toBe(30);
   });
 });

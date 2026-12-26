@@ -14,10 +14,10 @@ export const GET = handle(async (req: Request) => {
   await announceNewMail(user);
   const notes = after ? await prisma.pushNote.findMany({ where: { userId: user.id, createdAt: { gt: new Date(after) } }, orderBy: { createdAt: 'desc' }, take: 20 }) : [];
   // Only "nothing new" may be reused, and only by whoever is signed in now.
-  const quiet = after && !notes.length;
+  const wait = after && !notes.length ? lookAgainIn(new Date()) : 0;
   const body = {
     next: notes[0]?.createdAt ?? after ?? new Date(),
     notes: notes.reverse().map((n) => ({ title: n.title, body: n.body, url: n.url, tag: n.tag })),
   };
-  return ok(body, { headers: { 'Cache-Control': quiet ? `private, max-age=${lookAgainIn(new Date())}` : 'no-store', Vary: 'Cookie' } });
+  return ok(body, { headers: { 'Cache-Control': wait ? `private, max-age=${wait}` : 'no-store', Vary: 'Cookie' } });
 });
