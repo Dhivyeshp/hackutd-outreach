@@ -5,6 +5,7 @@ import { attach, fileInfo, inShort, messageBody } from '@/lib/chat-files';
 import { prisma } from '@/lib/db';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
 import type { Kind } from '@/lib/kind';
+import { liveFor, nudge } from '@/lib/live';
 import { pingTeam } from '@/lib/ping';
 import { pushTo } from '@/lib/push';
 import { openTo, peopleOn, visibleTo } from '@/lib/roles';
@@ -29,6 +30,7 @@ export const GET = handle(async (_req: Request, ctx: Ctx) => {
     prisma.notice.updateMany({ where: { contactId: c.id, userId: user.id, readAt: null }, data: { readAt: new Date() } }),
   ]);
   return ok({
+    live: liveFor('contact', c.id),
     people,
     comments: comments.reverse().map((m) => ({ id: m.id, body: m.body, files: m.files, at: m.createdAt, by: m.author?.name || m.author?.email || 'Someone who left', mine: m.authorId === user.id })),
   });
@@ -59,6 +61,7 @@ export const POST = handle(async (req: Request, ctx: Ctx) => {
   const heard = tell.filter((t) => able.has(t.userId));
   after(() =>
     Promise.all([
+      nudge('contact', c.id, user.id),
       pushTo(heard.filter((t) => t.tagged).map((t) => t.userId), { ...push, title: `${by} tagged you on ${about}` }),
       pushTo(heard.filter((t) => !t.tagged).map((t) => t.userId), { ...push, title: `${by} on ${about}` }),
     ]),
@@ -81,5 +84,6 @@ export const DELETE = handle(async (req: Request, ctx: Ctx) => {
   const lead = led && !!(await prisma.contact.findFirst({ where: { AND: [{ id: c.id }, visibleTo({ ...user, id: '' })] }, select: { id: true } }));
   const res = await prisma.comment.deleteMany({ where: { id, contactId: c.id, ...(lead ? {} : { authorId: user.id }) } });
   if (!res.count) throw new HttpError(403, 'You can only delete your own messages');
+  after(() => nudge('contact', c.id, user.id));
   return ok({ deleted: true });
 });

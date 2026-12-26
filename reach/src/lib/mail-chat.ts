@@ -4,6 +4,7 @@ import { taggedIds, whoToTell } from './chat';
 import { attach, fileInfo, inShort } from './chat-files';
 import { prisma } from './db';
 import { HttpError, ok } from './http';
+import { liveFor, nudge } from './live';
 import { pushTo } from './push';
 
 /** Team chat about an email in someone's own Gmail. Private to them until they tag a teammate, who can then read that conversation. */
@@ -27,7 +28,7 @@ export async function readChat(user: { id: string }, chat: MailChat | null) {
     chat ? prisma.mailComment.findMany({ where: { chatId: chat.id }, orderBy: { createdAt: 'desc' }, take: 200, include: { author: { select: { name: true, email: true } }, files: fileInfo } }) : [],
     chat && prisma.mailNotice.updateMany({ where: { chatId: chat.id, userId: user.id, readAt: null }, data: { readAt: new Date() } }),
   ]);
-  return ok({ people, comments: comments.reverse().map((m) => ({ id: m.id, body: m.body, files: m.files, at: m.createdAt, by: m.author?.name || m.author?.email || 'Someone who left', mine: m.authorId === user.id })) });
+  return ok({ live: chat && liveFor('mail', chat.id), people, comments: comments.reverse().map((m) => ({ id: m.id, body: m.body, files: m.files, at: m.createdAt, by: m.author?.name || m.author?.email || 'Someone who left', mine: m.authorId === user.id })) });
 }
 
 export async function writeChat(user: { id: string; name: string; email: string }, chat: MailChat, { body, files }: { body: string; files: string[] }) {
@@ -49,7 +50,7 @@ export async function writeChat(user: { id: string; name: string; email: string 
   const by = user.name || user.email;
   const to = (t: (typeof tell)[number]) =>
     pushTo([t.userId], { title: t.tagged ? `${by} tagged you on ${chat.subject}` : `${by} on ${chat.subject}`, body: inShort(body, sent), url: t.userId === chat.ownerId ? `/mail/${chat.threadId}` : `/shared/${chat.id}`, tag: `mail-chat-${chat.id}` });
-  after(() => Promise.all(tell.map(to)));
+  after(() => Promise.all([nudge('mail', chat.id, user.id), ...tell.map(to)]));
   return ok({ told: tell.length });
 }
 
@@ -57,7 +58,8 @@ export async function writeChat(user: { id: string; name: string; email: string 
 export async function deleteFromChat(user: { id: string }, chat: MailChat | null, req: Request) {
   const id = new URL(req.url).searchParams.get('comment') ?? '';
   const res = chat && (await prisma.mailComment.deleteMany({ where: { id, chatId: chat.id, ...(chat.ownerId === user.id ? {} : { authorId: user.id }) } }));
-  if (!res?.count) throw new HttpError(403, 'You can only delete your own messages');
+  if (!chat || !res?.count) throw new HttpError(403, 'You can only delete your own messages');
+  after(() => nudge('mail', chat.id, user.id));
   return ok({ deleted: true });
 }
 
