@@ -89,7 +89,7 @@ export function SendDialog({ ids, onClose, onSent }: { ids: string[]; onClose: (
       <div className="flex max-h-[88vh] flex-col">
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
           <h2 id="send-title" className="font-semibold">
-            {queued !== null ? `${plural(queued, 'email')} ${plan?.needsApproval ? 'waiting for approval' : 'on the way'}` : plan ? `Email ${plural(plan.total, 'contact')}` : 'Checking your selection…'}
+            {queued !== null ? `${plural(queued, 'email')} ${plan?.needsApproval ? 'sent to your lead' : 'on the way'}` : plan ? `Email ${plural(plan.total, 'contact')}` : 'Checking your selection…'}
           </h2>
           <button type="button" className="text-sm text-muted hover:text-ink" onClick={() => ref.current?.close()}>
             Close
@@ -169,7 +169,7 @@ export function SendDialog({ ids, onClose, onSent }: { ids: string[]; onClose: (
           <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
             <Button variant="secondary" onClick={() => ref.current?.close()}>Cancel</Button>
             <Button disabled={busy || !plan?.total} onClick={send}>
-              {busy ? 'One moment…' : !plan ? 'Send' : plan.needsApproval ? `Ask to send ${plural(plan.total, 'email')}` : `Send ${plural(plan.total, 'email')}`}
+              {busy ? 'One moment…' : !plan ? 'Send' : plan.needsApproval ? `Send ${plural(plan.total, 'email')} to your lead for approval` : `Send ${plural(plan.total, 'email')}`}
             </Button>
           </div>
         )}
