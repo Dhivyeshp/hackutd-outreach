@@ -7,10 +7,12 @@ import { draftOf, saveDraft, say, SENT_EVENT, sendSoon, useOutbox } from '@/lib/
 import type { Kind } from '@/lib/kind';
 import { STAGE_LABEL, STAGES, type Stage } from '@/lib/stage';
 import { announceInbox } from './KindContext';
+import { openTags, useTags, type Tagging } from '@/lib/tags';
 import { EmailThread, type ThreadEmail } from './EmailThread';
 import { KeyButton, useKeys } from './Mailbox';
 import { ContactCard } from './MailList';
 import { TeamChat } from './TeamChat';
+import { TagBar } from './Tags';
 import { Button, Loading, Notice, inputCls, linkCls, plural } from './ui';
 
 interface Data {
@@ -82,7 +84,10 @@ export function Conversation({ id }: { id: string }) {
   const open = (to?: string) => to && router.replace(`/c/${to}`);
   const canAnswer = !!data?.mine && data.contact.status === 'REPLIED';
   const canFollowUp = !!data?.mine && !!data.followUp && new Date(data.followUp.due) <= new Date();
+  const canTag = !!useTags();
+  const tagging: Tagging | null = data && { to: { contactId: id }, title: data.contact.org || data.contact.name || data.contact.email };
   useKeys({
+    l: tagging && canTag ? () => openTags(tagging) : undefined,
     escape: back,
     j: near.next ? () => open(near.next) : undefined,
     k: near.prev ? () => open(near.prev) : undefined,
@@ -160,6 +165,7 @@ export function Conversation({ id }: { id: string }) {
                 </div>
                 <p className="mt-1 text-sm text-muted lg:hidden">{[c.name !== title && c.name, c.title, c.email !== title && c.email, data.poc && `POC ${data.poc}`].filter(Boolean).join(', ')}</p>
                 {c.notes && <p className="mt-2 text-sm lg:hidden"><span className="text-muted">Notes: </span>{c.notes}</p>}
+                {tagging && <div className="mt-3"><TagBar what={tagging} onOpen={() => openTags(tagging)} /></div>}
               </header>
               {data.problem && <Notice tone="red">{data.problem}</Notice>}
               <EmailThread emails={data.emails} mine={writer ?? 'the POC'} outgoing={outgoing?.text} />

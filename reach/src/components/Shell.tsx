@@ -10,10 +10,12 @@ import { Compose } from './Compose';
 import { KindBoundary, KindProvider, useInboxCount, useKind, useWaiting } from './KindContext';
 import { Glyph, type Icon } from './Glyph';
 import { useKeys } from './Mailbox';
+import { Dot, TagPicker } from './Tags';
 import { NoTeam } from './NoTeam';
 import { Toast } from './Toast';
 import { TEAM, type Kind } from '@/lib/kind';
 import { badge, checkAlerts, forgetBrowser, onOpen } from '@/lib/device';
+import { loadTags, useTags } from '@/lib/tags';
 import { checkUnread, useUnread } from '@/lib/mailbox';
 import { forgetDrafts } from '@/lib/outbox';
 import { poll } from '@/lib/poll';
@@ -77,17 +79,21 @@ function Frame({ children }: { children: ReactNode }) {
   const waiting = useWaiting(user.leads.length > 0);
   // Import lives under Contacts, review and conversations under Inbox.
   const onContact = pathname.startsWith('/c/');
-  const onMail = pathname.startsWith('/mail/');
+  const onMail = pathname.startsWith('/mail/') || pathname.startsWith('/tags/');
   const search = pathname === '/' ? (params.get('q') ?? '') : '';
   const folder = params.get('box');
-  const current = pathname === '/admin/import' ? '/contacts' : pathname === '/review' || onContact ? '/todo' : pathname === '/' ? (search ? '' : folder && folder !== 'inbox' ? `/?box=${folder}` : '/') : onMail ? '' : pathname;
+  const current = pathname === '/admin/import' ? '/contacts' : pathname === '/review' || onContact ? '/todo' : pathname === '/' ? (search ? '' : folder && folder !== 'inbox' ? `/?box=${folder}` : '/') : pathname;
   const hasTeam = user.teams.length > 0;
   const unread = useUnread();
   useEffect(() => {
     if (!hasTeam) return;
     void checkUnread();
-    return poll(checkUnread, 120_000);
+    const tags = () => loadTags().catch(() => {});
+    void tags();
+    const stops = [poll(checkUnread, 120_000), poll(tags, 60_000)];
+    return () => stops.forEach((stop) => stop());
   }, [hasTeam]);
+  const tags = useTags()?.labels ?? [];
   const inbox = useInboxCount();
   useEffect(() => void checkAlerts(), []);
   useEffect(() => badge(inbox), [inbox]);
@@ -172,6 +178,10 @@ function Frame({ children }: { children: ReactNode }) {
       {MAIL.map((i) => link(i, small))}
       {small ? <hr className="mx-4 my-3 border-black/10" /> : <p className="pb-1.5 pl-4 pt-5 text-[13px] font-medium">Outreach</p>}
       {OUTREACH.map((i) => link(i, small))}
+      {tags.length > 0 && !small && <p className="pb-1.5 pl-4 pt-5 text-[13px] font-medium">Tags</p>}
+      {!small && tags.map((t) => (
+        <Link key={t.id} href={`/tags/${t.id}`} onClick={() => drawer.current?.close()} aria-current={current === `/tags/${t.id}` ? 'page' : undefined} className={`flex h-8 items-center gap-4 rounded-full pl-5 pr-4 ${current === `/tags/${t.id}` ? 'bg-[#ffd9e6] font-bold' : 'hover:bg-black/[0.06]'}`}><Dot color={t.color} /><span className="ml-1 truncate">{t.name}</span></Link>
+      ))}
       {leadPages.length > 0 && (small ? <hr className="mx-4 my-3 border-black/10" /> : <p className="pb-1.5 pl-4 pt-5 text-[13px] font-medium">Leading {TEAM[kind].name}</p>)}
       {leadPages.map((i) => link(i, small))}
     </nav>
@@ -204,7 +214,7 @@ function Frame({ children }: { children: ReactNode }) {
     <div className="flex h-dvh flex-col bg-[#f6f8fc]">
       <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2 md:hidden">
         <button type="button" aria-label="Menu" className="p-1.5" onClick={() => drawer.current?.showModal()}><Glyph name="menu" /></button>
-        <span className="font-bold">{search ? 'Search' : ([...MAIL, ...OUTREACH, ...LEAD].find((i) => i.href === current)?.label ?? 'Email')}</span>
+        <span className="font-bold">{search ? 'Search' : ([...MAIL, ...OUTREACH, ...LEAD].find((i) => i.href === current)?.label ?? tags.find((t) => current === `/tags/${t.id}`)?.name ?? 'Email')}</span>
         <button type="button" className="ml-auto p-1.5" aria-label="Search" onClick={openSearch}><Glyph name="search" /></button>
         <button type="button" className="p-1.5" aria-label="New email" onClick={compose}><Glyph name="write" /></button>
       </header>
@@ -266,6 +276,7 @@ function Frame({ children }: { children: ReactNode }) {
       </div>
       <CommandMenu pages={pages} />
       {composing && <Compose key={kind} onClose={() => setComposing(false)} />}
+      <TagPicker />
       <Toast />
     </div>
   );

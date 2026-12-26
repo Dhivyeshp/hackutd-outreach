@@ -1,6 +1,7 @@
 import type { User } from '@prisma/client';
 import { claim, toEmail, withGmail, type Email } from './conversation';
 import { prisma } from './db';
+import { draftPrompt, type DraftInput } from './draft-reply';
 import { GmailError, type GmailClient } from './gmail';
 import { addressOf, headerValue } from './gmail-parse';
 import { htmlToText } from './html';
@@ -112,19 +113,37 @@ const openMail = async (gmail: GmailClient, id: string) => {
   return { messages: kept.length ? kept : all, writable: kept.length > 0 };
 };
 
-export async function readMail(user: User, id: string): Promise<{ subject: string; emails: Email[]; lastId: string | null; answer: { to: string; others: string[] } | null; contact: string | null }> {
+interface Mail {
+  subject: string;
+  emails: Email[];
+  lastId: string | null;
+  answer: { to: string; others: string[] } | null;
+  contact: string | null;
+  /** The same request the AI button makes, to paste into another AI. */
+  prompt: string | null;
+}
+
+/** What an AI needs to write the next email here. There is no private note to go with ordinary mail. */
+export function draftInput(user: Pick<User, 'name' | 'email'>, mail: Pick<Mail, 'subject' | 'emails' | 'answer'>): DraftInput {
+  if (!mail.answer) throw new HttpError(409, "There's nobody to reply to here");
+  const theirs = mail.emails.filter((e) => !e.mine).at(-1);
+  return { sender: user.name || user.email, org: '', name: theirs ? nameOf(theirs.from) : mail.answer.to, notes: '', subject: mail.subject, emails: mail.emails };
+}
+
+export async function readMail(user: User, id: string): Promise<Mail> {
   connected(user);
   const contact = await contactFor(user, id);
   return withGmail(user, async (gmail) => {
     const { messages, writable } = await openMail(gmail, id);
     if (!messages.length) throw new HttpError(404, "This email isn't in your Gmail any more");
-    return {
+    const mail = {
       subject: headerValue(messages[0].payload, 'Subject') || '(no subject)',
       emails: messages.map((m) => toEmail(m, user, '', `/api/mail/${id}/picture`)),
       lastId: messages.at(-1)?.id ?? null,
       answer: writable ? answerTo(messages, user.email) : null,
       contact,
     };
+    return { ...mail, prompt: mail.answer && draftPrompt(draftInput(user, mail)) };
   });
 }
 

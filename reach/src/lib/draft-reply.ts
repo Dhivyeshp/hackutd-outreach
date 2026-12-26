@@ -6,6 +6,7 @@ export interface DraftInput {
   org: string;
   name: string;
   notes: string;
+  subject?: string;
   emails: { mine: boolean; from: string; text: string }[];
 }
 
@@ -25,6 +26,7 @@ function context(d: DraftInput): string {
   return [
     `Organizer: ${d.sender}`,
     `Writing to: ${[d.name, d.org].filter(Boolean).join(' at ') || 'the contact'}`,
+    ...(d.subject ? [`Subject: ${d.subject}`] : []),
     ...(d.notes.trim() ? [`<private-notes>\n${hideContactDetails(d.notes)}\n</private-notes>`] : []),
     ...emails,
   ].join('\n\n');
