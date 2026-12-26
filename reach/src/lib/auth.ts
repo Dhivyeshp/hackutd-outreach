@@ -90,7 +90,7 @@ export async function requireUser(): Promise<SessionUser> {
 
 export async function requireAdmin(): Promise<SessionUser> {
   const user = await requireUser();
-  if (user.role !== 'ADMIN') throw new HttpError(403, 'Admin only');
+  if (user.role !== 'ADMIN') throw new HttpError(403, 'Only a super admin can do this');
   return user;
 }
 

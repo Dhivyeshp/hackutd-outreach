@@ -1,15 +1,21 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useKind } from '@/components/KindContext';
 import { PageTitle } from '@/components/Shell';
 import { Button, Notice, Status, inputCls, tdCls, thCls } from '@/components/ui';
 import { ACCESS, accessOf, type Access, type AccessOption } from '@/lib/access';
 import { api } from '@/lib/client-api';
+import { TEAM } from '@/lib/kind';
 
 interface Org extends Access {
   id: string;
   email: string;
   name: string;
+  /** What the viewer may do here. Without 'manage' the settings below are not sent. */
+  say: 'manage' | 'remove' | null;
+  access: string;
+  canResume: boolean;
   gmailConnected: boolean;
   dailyCap: number;
   rampEnabled: boolean;
@@ -21,16 +27,20 @@ interface Org extends Access {
 }
 
 /** What someone can see and do, in one dropdown. A mix that isn't on the list is shown as it is until something else is picked. */
-function AccessPicker({ label, now, onPick }: { label: string; now: AccessOption | null; onPick: (o: AccessOption) => void }) {
+function AccessPicker({ label, now, options = ACCESS, onPick }: { label: string; now: AccessOption | null; options?: readonly AccessOption[]; onPick: (o: AccessOption) => void }) {
   return (
-    <select required className={`${inputCls} !w-56`} aria-label={label} value={now?.value ?? ''} onChange={(e) => onPick(ACCESS.find((o) => o.value === e.target.value)!)}>
+    <select required className={`${inputCls} !w-56`} aria-label={label} value={now?.value ?? ''} onChange={(e) => onPick(options.find((o) => o.value === e.target.value)!)}>
       <option value="" disabled>Pick a team…</option>
-      {[...ACCESS, ...(now && !ACCESS.some((o) => o.value === now.value) ? [now] : [])].map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      {[...options, ...(now && !options.some((o) => o.value === now.value) ? [now] : [])].map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
   );
 }
 
 export default function OrganizersPage() {
+  const { user } = useKind();
+  /** A lead only adds organizers, and only to a team they run. */
+  const options = user.isAdmin ? ACCESS : ACCESS.filter((o) => o.role !== 'ADMIN' && !o.leads.length && o.teams.every((k) => user.leads.includes(k)));
+  const only = options.length === 1 ? options[0] : null;
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [email, setEmail] = useState('');
   const [access, setAccess] = useState<AccessOption | null>(null);
@@ -60,9 +70,10 @@ export default function OrganizersPage() {
 
   async function invite(e: FormEvent) {
     e.preventDefault();
+    const chosen = only ?? access;
     setError('');
     try {
-      await api('/api/admin/organizers', { body: { email, ...(access && stored(access)) } });
+      await api('/api/admin/organizers', { body: { email, ...(chosen && stored(chosen)) } });
       setEmail('');
       setAccess(null);
       await load();
@@ -77,12 +88,12 @@ export default function OrganizersPage() {
       {error && <Notice tone="red">{error}</Notice>}
       <form onSubmit={invite} className="flex flex-wrap items-center gap-2">
         <input className={`${inputCls} max-w-xs`} type="email" required placeholder="name@acmutd.co" aria-label="Email to invite" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <AccessPicker label="Access for the person you invite" now={access} onPick={setAccess} />
-        <Button type="submit">Invite</Button>
+        {!only && <AccessPicker label="Access for the person you invite" now={access} options={options} onPick={setAccess} />}
+        <Button type="submit">{only ? `Add to ${TEAM[only.teams[0]].name}` : 'Invite'}</Button>
         <span className="text-sm text-muted">They sign in, press Connect Gmail once, and their contacts can be emailed from their inbox.</span>
       </form>
 
-      <p className="text-sm text-muted">People only see the teams they are on. A lead also sees and approves everything on the team they lead. An admin runs both teams and this page.</p>
+      <p className="text-sm text-muted">{user.isAdmin ? 'Organizers see their own contacts. Admins see and approve everything on their team, and add organizers to it. Super admins run both teams and choose the admins.' : 'You can add organizers to your team, take them off it, and change their settings. A super admin chooses the admins.'}</p>
 
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
@@ -103,21 +114,21 @@ export default function OrganizersPage() {
                   <div className="text-xs font-normal text-muted">{o.email}</div>
                 </td>
                 <td className={`${tdCls} !align-middle`}>
-                  <AccessPicker label={`Access for ${o.email}`} now={accessOf(o)} onPick={(v) => patch(o.id, stored(v))} />
+                  {user.isAdmin ? <AccessPicker label={`Access for ${o.email}`} now={accessOf(o)} onPick={(v) => patch(o.id, stored(v))} /> : o.access}
                   {!o.teams.length && !o.disabled && <div className="mt-1"><Status tone="red">No team, sees nothing</Status></div>}
                 </td>
                 <td className={`${tdCls} !align-middle`}>
-                  <input
+                  {o.say === 'manage' && <input
                     className={`${inputCls} !w-40`}
                     defaultValue={o.senderTitle}
                     aria-label={`Title for ${o.email}`}
                     maxLength={80}
                     onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== o.senderTitle && patch(o.id, { senderTitle: e.target.value.trim() })}
-                  />
+                  />}
                 </td>
                 <td className={`${tdCls} !align-middle`}>{o.gmailConnected ? <Status tone="green">Connected</Status> : <Status tone="red">Not connected</Status>}</td>
                 <td className={`${tdCls} !align-middle`}>
-                  <input
+                  {o.say === 'manage' && <input
                     className={`${inputCls} !w-20`}
                     aria-label={`Daily limit for ${o.email}`}
                     type="number"
@@ -125,18 +136,16 @@ export default function OrganizersPage() {
                     max={1500}
                     defaultValue={o.dailyCap}
                     onBlur={(e) => Number(e.target.value) !== o.dailyCap && patch(o.id, { dailyCap: Number(e.target.value) })}
-                  />
+                  />}
                 </td>
                 <td className={`${tdCls} !align-middle`}>
-                  <input type="checkbox" aria-label={`Slow first day for ${o.email}`} title="At most 300 emails in their first 24 hours" checked={o.rampEnabled} onChange={(e) => patch(o.id, { rampEnabled: e.target.checked })} />
+                  {o.say === 'manage' && <input type="checkbox" aria-label={`Slow first day for ${o.email}`} title="At most 300 emails in their first 24 hours" checked={o.rampEnabled} onChange={(e) => patch(o.id, { rampEnabled: e.target.checked })} />}
                 </td>
                 <td className={`${tdCls} !align-middle`}>
-                  {o.paused ? (
+                  {o.say !== 'manage' ? null : o.paused ? (
                     <div className="flex items-center gap-2">
                       <Status tone="amber">{o.pausedReason ?? 'Paused'}</Status>
-                      <Button variant="secondary" onClick={() => patch(o.id, { paused: false })}>
-                        Resume
-                      </Button>
+                      {o.canResume && <Button variant="secondary" onClick={() => patch(o.id, { paused: false })}>Resume</Button>}
                     </div>
                   ) : (
                     <Button variant="secondary" onClick={() => patch(o.id, { paused: true })}>
@@ -145,12 +154,22 @@ export default function OrganizersPage() {
                   )}
                 </td>
                 <td className={`${tdCls} !align-middle`}>
-                  <Button
-                    variant={o.disabled ? 'secondary' : 'danger'}
-                    onClick={() => (o.disabled || window.confirm(`Disable ${o.email}? This revokes their stored Gmail access.`)) && patch(o.id, { disabled: !o.disabled })}
-                  >
-                    {o.disabled ? 'Re-enable' : 'Disable'}
-                  </Button>
+                  {user.isAdmin ? (
+                    <Button
+                      variant={o.disabled ? 'secondary' : 'danger'}
+                      onClick={() => (o.disabled || window.confirm(`Disable ${o.email}? This revokes their stored Gmail access.`)) && patch(o.id, { disabled: !o.disabled })}
+                    >
+                      {o.disabled ? 'Re-enable' : 'Disable'}
+                    </Button>
+                  ) : o.disabled ? (
+                    <Status tone="red">Disabled</Status>
+                  ) : (
+                    o.say && (
+                      <Button variant="secondary" onClick={() => window.confirm(`Take ${o.name || o.email} off your team? Their contacts stay under their name until you give them to someone else.`) && patch(o.id, { teams: [] })}>
+                        Remove
+                      </Button>
+                    )
+                  )}
                 </td>
               </tr>
             ))}

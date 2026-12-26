@@ -17,10 +17,10 @@ export const teamsOf = (u: Ranked): Kind[] => KINDS.filter((k) => canLead(u, k) 
 export const onTeam = (u: Ranked, kind: Kind): boolean => teamsOf(u).includes(kind);
 
 export function assertLead(u: Ranked, kind: Kind): void {
-  if (!canLead(u, kind)) throw new HttpError(403, `Only ${TEAM[kind].name} leads and admins can do this`);
+  if (!canLead(u, kind)) throw new HttpError(403, `Only ${TEAM[kind].name} admins can do this`);
 }
 export function assertAnyLead(u: Ranked): void {
-  if (!ledKinds(u).length) throw new HttpError(403, 'Only team leads and admins can do this');
+  if (!ledKinds(u).length) throw new HttpError(403, 'Only admins can do this');
 }
 export function assertTeam(u: Ranked, kind: Kind): void {
   if (!onTeam(u, kind)) throw new HttpError(403, `You're not on the ${TEAM[kind].name} team. An admin can add you`);
@@ -43,6 +43,16 @@ export const visibleTo = (u: Ranked & { id: string }): Prisma.ContactWhereInput 
  */
 export const openTo = (u: Ranked & { id: string }): Prisma.ContactWhereInput =>
   u.role === 'ADMIN' ? {} : { OR: [visibleTo(u), { kind: { in: teamsOf(u) }, notices: { some: { userId: u.id, tagged: true } } }] };
+
+/**
+ * How far this person's say goes over someone else on the Team page. A lead runs the organizers on their own team, and
+ * can only take someone who is on both teams off theirs. Other leads and super admins are out of their reach.
+ */
+export function sayOver(u: Ranked & { id: string }, them: Ranked & { id: string }): 'manage' | 'remove' | null {
+  if (u.role === 'ADMIN') return 'manage';
+  if (u.id === them.id || them.role === 'ADMIN' || them.leads.length || !them.teams.some((k) => u.leads.includes(k))) return null;
+  return them.teams.every((k) => u.leads.includes(k)) ? 'manage' : 'remove';
+}
 
 /** What to store when an admin changes someone's teams. Leads always stay a subset: leaving a team drops its lead, and being made lead adds the team. */
 export function settleTeams(now: Pick<Ranked, 'teams' | 'leads'>, change: Partial<Pick<Ranked, 'teams' | 'leads'>>): Pick<Ranked, 'teams' | 'leads'> {

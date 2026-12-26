@@ -13,13 +13,15 @@ export interface AccessOption extends Access {
 
 const option = (value: string, label: string, teams: readonly Kind[], leads: readonly Kind[] = [], role: Access['role'] = 'ORGANIZER'): AccessOption => ({ value, label, role, teams: [...teams], leads: [...leads] });
 
-/** The one dropdown on the Team page. */
+/**
+ * The one dropdown on the Team page. What people call an admin leads a team (`leads`); a super admin is the ADMIN role.
+ */
 export const ACCESS: readonly AccessOption[] = [
-  ...KINDS.map((k) => option(k, TEAM[k].name, [k])),
-  option('BOTH', KINDS.map((k) => TEAM[k].name).join(' and '), KINDS),
-  ...KINDS.map((k) => option(`${k}_LEAD`, `${TEAM[k].name} lead`, [k], [k])),
-  option('BOTH_LEAD', 'Lead of both', KINDS, KINDS),
-  option('ADMIN', 'Admin', [], [], 'ADMIN'),
+  ...KINDS.map((k) => option(k, `${TEAM[k].name} organizer`, [k])),
+  option('BOTH', 'Organizer on both', KINDS),
+  ...KINDS.map((k) => option(`${k}_LEAD`, `${TEAM[k].name} admin`, [k], [k])),
+  option('BOTH_LEAD', 'Admin of both', KINDS, KINDS),
+  option('ADMIN', 'Super admin', [], [], 'ADMIN'),
 ];
 
 const same = (a: readonly Kind[], b: readonly Kind[]) => KINDS.every((k) => a.includes(k) === b.includes(k));
@@ -31,5 +33,5 @@ export function accessOf(a: Access): AccessOption | null {
   if (!teams.length) return null;
   const listed = ACCESS.find((o) => o.role === a.role && same(o.teams, teams) && same(o.leads, a.leads));
   const names = (led: boolean) => teams.filter((k) => a.leads.includes(k) === led).map((k) => TEAM[k].name).join(' and ');
-  return listed ?? option('MIXED', `${names(true)} lead, also ${names(false)}`, teams, a.leads);
+  return listed ?? option('MIXED', `${names(true)} admin, also ${names(false)}`, teams, a.leads);
 }

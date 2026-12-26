@@ -384,7 +384,7 @@ export async function setKindPaused(user: User, kind: Kind, paused: boolean): Pr
 /** Send a one-off preview to the organizer's own address. Not logged as outreach; counts toward quota. */
 export async function sendTestEmail(user: User, kind: Kind = 'FACULTY'): Promise<void> {
   if (!user.encryptedRefreshToken) throw new GmailError('auth', 'Gmail is not connected');
-  if ((await getGlobalPause()).paused) throw new GmailError('other', 'All sending is paused by an admin');
+  if ((await getGlobalPause()).paused) throw new GmailError('other', 'All sending is paused by a super admin');
   if (!(await allowTestSend(user.id))) throw new GmailError('rate_limit', 'Test limit reached (5 per hour)');
 
   const campaign = await getCampaign(kind);

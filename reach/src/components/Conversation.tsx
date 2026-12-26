@@ -189,7 +189,7 @@ export function Conversation({ id }: { id: string }) {
               {data.problem && <Notice tone="red">{data.problem}</Notice>}
               <EmailThread emails={data.emails} mine={writer ?? 'the POC'} outgoing={outgoing?.text} />
               {!data.emails.length && !data.problem && (
-                <p>{c.status === 'QUEUED' || c.status === 'SENDING' ? 'The first email is on its way out.' : c.status === 'IN_REVIEW' ? 'The first email is waiting for a lead to approve it.' : 'SPARK has not emailed them yet.'} You can already talk about them in the team chat.</p>
+                <p>{c.status === 'QUEUED' || c.status === 'SENDING' ? 'The first email is on its way out.' : c.status === 'IN_REVIEW' ? 'The first email is waiting for an admin to approve it.' : 'SPARK has not emailed them yet.'} You can already talk about them in the team chat.</p>
               )}
 
               {outgoing ? null : (answering || followingUp) && data.lastId ? (

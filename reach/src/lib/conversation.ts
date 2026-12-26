@@ -133,7 +133,7 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
   if (!before) throw new HttpError(403, "Only this contact's POC can write to them, because it goes out from their inbox");
   if (!before.gmailThreadId) throw new HttpError(409, 'They have not been emailed from SPARK yet');
   const threadId = before.gmailThreadId;
-  if ((await getGlobalPause()).paused) throw new HttpError(409, 'All sending is paused. An admin can resume it on the Results page', 'E_PAUSED');
+  if ((await getGlobalPause()).paused) throw new HttpError(409, 'All sending is paused. A super admin can resume it on the Results page', 'E_PAUSED');
   if (user.paused || user.pausedKinds.includes(before.kind)) throw new HttpError(409, `Your sending is paused${user.pausedReason && user.pausedReason !== 'manual' ? `: ${user.pausedReason}` : ''}. Resume it from the Inbox first`, 'E_PAUSED');
   if ((await remainingForUser(user)).remaining < 1) throw new HttpError(409, "You've reached today's email limit", 'E_DAILY_LIMIT');
 

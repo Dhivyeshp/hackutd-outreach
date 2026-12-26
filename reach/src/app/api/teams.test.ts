@@ -253,4 +253,59 @@ describe('the Team page', () => {
     expect(list.map((p) => p.id)).toEqual(['admin', 'ian', 'iris']);
     expect((await call(ian, organizers.GET, '/organizers')).status).toBe(403);
   });
+  describe('for a lead', () => {
+    const both = person('both', ['FACULTY', 'SPONSOR']);
+    const boss = person('boss', ['SPONSOR'], ['SPONSOR']);
+    const gone = { ...person('gone', ['SPONSOR']), disabled: true };
+    beforeEach(() => db.state.users.push(both, boss, gone));
+    const patch = async (id: string, fields: object, who: object = iris) => {
+      db.state.writes = [];
+      const { status } = await call(who, organizers.PATCH, '/organizers', { id, ...fields }, 'PATCH');
+      return [status, db.state.writes[0]?.args.data];
+    };
+    const invite = async (email: string, body: object, who: object = iris) => {
+      db.state.writes = [];
+      const { status } = await call(who, organizers.POST, '/organizers', { email, ...body });
+      return [status, db.state.writes[0]?.method, db.state.writes[0]?.args.data];
+    };
+    it('runs the organizers on their team', async () => {
+      expect(await patch('ian', { dailyCap: 5, senderTitle: 'Lead' })).toEqual([200, { dailyCap: 5, senderTitle: 'Lead' }]);
+      expect(await patch('ian', { teams: [] })).toEqual([200, { teams: [] }]);
+      expect(await patch('ian', { paused: true })).toMatchObject([200, { paused: true, pausedByAdmin: true }]);
+    });
+    it('cannot hand out power or reach past their team', async () => {
+      for (const fields of [{ role: 'ADMIN' }, { role: 'ORGANIZER' }, { leads: ['SPONSOR'] }, { leads: [] }, { disabled: true }, { disabled: false }, { timezone: 'UTC' }, { teams: ['SPONSOR', 'FACULTY'] }]) expect(await patch('ian', fields)).toEqual([403, undefined]);
+      for (const id of ['mark', 'mara', 'admin', 'iris', 'boss', 'newbie', 'gone', 'nobody']) for (const fields of [{ dailyCap: 5 }, { teams: [] }, { teams: ['SPONSOR'] }, { paused: true }]) expect(await patch(id, fields)).toEqual([403, undefined]);
+      expect(await patch('ian', { dailyCap: 5 }, ian)).toEqual([403, undefined]);
+    });
+    it('only takes someone on both teams off their own', async () => {
+      expect(await patch('both', { teams: [] })).toEqual([200, { teams: ['FACULTY'] }]);
+      expect(await patch('both', { dailyCap: 1 })).toEqual([403, undefined]);
+    });
+    it('lifts their own pause, not a super admin or safety one', async () => {
+      const me = db.state.users.find((u) => u.id === 'ian')!;
+      const was = { paused: me.paused, pausedReason: me.pausedReason };
+      Object.assign(me, { paused: true, pausedReason: 'manual' });
+      expect(await patch('ian', { paused: false })).toEqual([403, undefined]);
+      expect(await patch('ian', { paused: true })).toEqual([200, undefined]);
+      Object.assign(me, { pausedReason: 'a team admin paused you' });
+      expect(await patch('ian', { paused: false })).toMatchObject([200, { paused: false }]);
+      Object.assign(me, was);
+    });
+    it('invites organizers to their own team only', async () => {
+      expect(await invite('new@acmutd.co', { teams: ['SPONSOR'] })).toMatchObject([201, 'create', { role: 'ORGANIZER', teams: ['SPONSOR'], leads: [] }]);
+      for (const body of [{}, { teams: ['FACULTY'] }, { teams: ['FACULTY', 'SPONSOR'] }, { teams: ['SPONSOR'], leads: ['SPONSOR'] }, { role: 'ADMIN' }, { role: 'ADMIN', teams: ['SPONSOR'] }]) expect((await invite('new@acmutd.co', body))[1]).toBeUndefined();
+      expect((await invite('new@acmutd.co', { teams: ['SPONSOR'] }, ian))[0]).toBe(403);
+    });
+    it('an invite never changes who someone already is', async () => {
+      for (const u of db.state.users) u.email = `${u.id}@acmutd.co`;
+      expect(await invite('mark@acmutd.co', { teams: ['SPONSOR'] })).toEqual([201, 'update', { teams: ['FACULTY', 'SPONSOR'] }]);
+      for (const who of ['admin', 'mara', 'boss', 'gone']) expect(await invite(`${who}@acmutd.co`, { teams: ['SPONSOR'] })).toEqual([403, undefined, undefined]);
+      for (const u of db.state.users) u.email = `${u.id}@example.org`;
+    });
+    it('sees settings only for people they manage', async () => {
+      const list = (await call(iris, organizers.GET, '/organizers')).data as { id: string; say: string | null; dailyCap?: number }[];
+      expect(list.map((p) => [p.id, p.say, p.dailyCap !== undefined])).toEqual([['admin', null, false], ['ian', 'manage', true], ['iris', null, false], ['both', 'remove', false], ['boss', null, false], ['gone', null, false]]);
+    });
+  });
 });

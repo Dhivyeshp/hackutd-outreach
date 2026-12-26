@@ -240,7 +240,7 @@ export default function ImportPage() {
           </table>
           {missing.length > 0 && (
             <p className="mt-3 text-sm text-muted">
-              Contacts for {missing.map(([p]) => p).join(', ')} are saved under that name but can&apos;t be emailed yet. {user.isAdmin ? <Link href="/admin/organizers" className={linkCls}>Put them on {TEAM[kind].name}</Link> : `Ask an admin to put them on ${TEAM[kind].name}`}, then paste the sheet again.
+              Contacts for {missing.map(([p]) => p).join(', ')} are saved under that name but can&apos;t be emailed yet. <Link href="/admin/organizers" className={linkCls}>Put them on {TEAM[kind].name}</Link>, then paste the sheet again.
             </p>
           )}
         </Section>
