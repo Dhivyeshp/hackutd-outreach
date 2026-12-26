@@ -91,6 +91,8 @@ function Frame({ children }: { children: ReactNode }) {
   const search = pathname === '/' ? (params.get('q') ?? '') : '';
   const folder = params.get('box');
   const current = pathname === '/admin/import' ? '/contacts' : pathname === '/review' || onContact ? '/todo' : pathname === '/' ? (search ? '' : folder && folder !== 'inbox' ? `/?box=${folder}` : '/') : pathname;
+  /** Your own Gmail isn't split by team, so the team switch has nothing to change here. */
+  const ownMail = pathname === '/' || onMail;
   const hasTeam = user.teams.length > 0;
   const unread = useUnread();
   useEffect(() => {
@@ -252,7 +254,7 @@ function Frame({ children }: { children: ReactNode }) {
           <button type="button" onClick={openSearch} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full px-3 py-1.5 text-xs text-[#55555c] hover:bg-black/[0.06] hover:text-ink">Find a contact <kbd className="font-sans">⌘K</kbd></button>
         </form>
         <div className="ml-auto flex shrink-0 items-center gap-3">
-          {teams}
+          {!ownMail && teams}
           <details className="group relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && e.currentTarget.removeAttribute('open')}>
             <summary aria-label="Account" title={user.email} className="relative grid size-9 cursor-pointer list-none place-items-center rounded-full bg-ink text-sm font-medium text-white [&::-webkit-details-marker]:hidden">
               {(user.name || user.email)[0]?.toUpperCase()}
@@ -293,7 +295,7 @@ function Frame({ children }: { children: ReactNode }) {
         )}
       </div>
       <CommandMenu pages={pages} />
-      {composing && <Compose key={kind} onClose={() => setComposing(false)} />}
+      {composing && <Compose key={kind} team={ownMail && teams} onClose={() => setComposing(false)} />}
       <TagPicker />
       <Toast />
     </div>

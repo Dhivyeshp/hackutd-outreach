@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '@/lib/client-api';
 import { KIND_ADJ } from '@/lib/kind';
 import { useKind } from './KindContext';
@@ -18,7 +18,7 @@ interface Person {
 const nameOf = (p: Person) => p.company || p.uni || p.name || p.email;
 
 /** The new-email window. Pick one person or fifty; the template is filled in for each and shown before anything goes. */
-export function Compose({ onClose }: { onClose: () => void }) {
+export function Compose({ team, onClose }: { team?: ReactNode; onClose: () => void }) {
   const { kind } = useKind();
   const [to, setTo] = useState<Person[]>([]);
   const [bulk, setBulk] = useState<string[]>([]);
@@ -76,6 +76,7 @@ export function Compose({ onClose }: { onClose: () => void }) {
     >
       <div className="flex items-center justify-between rounded-t-[7px] px-5 pb-1 pt-4">
         <h2 className="text-[15px] font-bold">New email</h2>
+        {team && <div className="ml-auto mr-4">{team}</div>}
         <button type="button" className="text-muted hover:text-ink" onClick={onClose}>Close</button>
       </div>
       <div className="relative border-b border-line px-5 py-3">
