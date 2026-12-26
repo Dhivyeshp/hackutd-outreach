@@ -14,6 +14,11 @@ const pages = new Map<string, Page>();
 
 export const cachedPage = (key: string) => pages.get(key);
 export const rowsOf = (page: Page) => page.threads.flatMap((t) => rows.get(t.id) ?? []);
+/** These conversations, whichever folder they are in. Ones no longer in Gmail are left out. */
+export async function loadRows(ids: string[]): Promise<MailRowData[]> {
+  for (let i = 0; i < ids.length; i += 30) (await api<{ rows: MailRowData[] }>('/api/mail/rows', { body: { ids: ids.slice(i, i + 30) } })).rows.forEach((r) => rows.set(r.id, r));
+  return ids.flatMap((id) => rows.get(id) ?? []);
+}
 export const nextTo = (id: string, by: number): MailRowData | undefined => {
   const at = order.indexOf(id);
   return at < 0 ? undefined : rows.get(order[at + by] ?? '');

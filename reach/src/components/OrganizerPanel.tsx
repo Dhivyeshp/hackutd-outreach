@@ -42,7 +42,7 @@ interface Split {
   empty: string;
 }
 const orgOf = (w: Who) => w.company || w.uni || w.name || w.email;
-const base = (w: Who) => ({ id: w.id, who: orgOf(w), about: { org: w.company || w.uni, name: w.name, email: w.email, title: w.title, stage: w.stage, notes: w.notes } });
+const base = (w: Who) => ({ id: w.id, tagging: { to: { contactId: w.id }, title: orgOf(w) }, who: orgOf(w), about: { org: w.company || w.uni, name: w.name, email: w.email, title: w.title, stage: w.stage, notes: w.notes } });
 
 function splitsOf({ chats, replies, followUps, fresh }: Data): Split[] {
   return [

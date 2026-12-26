@@ -5,10 +5,12 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/client-api';
 import { nextTo } from '@/lib/mailbox';
-import { draftOf, saveDraft, SENT_EVENT, sendSoon, useOutbox } from '@/lib/outbox';
+import { draftOf, say, saveDraft, SENT_EVENT, sendSoon, useOutbox } from '@/lib/outbox';
+import { openTags, useTags, type Tagging } from '@/lib/tags';
 import { EmailThread, type ThreadEmail } from './EmailThread';
 import { Glyph } from './Glyph';
 import { useKeys } from './Mailbox';
+import { TagBar } from './Tags';
 import { Button, linkCls, Loading, Notice, plural } from './ui';
 
 interface Data {
@@ -17,7 +19,9 @@ interface Data {
   lastId: string | null;
   answer: { to: string; others: string[] } | null;
   contact: string | null;
+  prompt: string | null;
 }
+const quiet = 'text-muted hover:text-ink hover:underline disabled:opacity-45';
 const round = 'grid size-9 place-items-center rounded-full text-[#55555c] hover:bg-black/[0.06] disabled:opacity-30 disabled:hover:bg-transparent';
 
 /** One conversation from your own Gmail, with a reply box under it. */
@@ -26,6 +30,7 @@ export function MailThread({ id }: { id: string }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
   const [text, setText] = useState(() => draftOf(key));
+  const [writing, setWriting] = useState(false);
   const outgoing = useOutbox().sending[key];
   const router = useRouter();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -51,11 +56,32 @@ export function MailThread({ id }: { id: string }) {
     const to = nextTo(id, by);
     if (to) router.replace(to.contact ? `/c/${to.contact}` : `/mail/${to.id}`);
   };
-  // Back to the same folder or search, not always the inbox.
-  const back = () => (nextTo(id, 0) ? router.back() : router.push('/'));
+  // Back to the same folder, search or tag, not always the inbox.
+  const back = () => (window.history.length > 1 ? router.back() : router.push('/'));
   const answer = data?.answer;
   const send = () => data && answer && sendSoon({ id: key, who: answer.to, url: `/api/mail/${id}`, page: `/mail/${id}`, body: { text, lastId: data.lastId }, text });
-  useKeys({ escape: back, u: back, j: () => open(1), k: () => open(-1), r: answer && !outgoing ? () => box.current?.focus() : undefined });
+  async function draft() {
+    if (text.trim() && !window.confirm('Replace what you have written with an AI draft?')) return;
+    setWriting(true);
+    try {
+      const r = await api<{ text: string }>(`/api/mail/${id}/draft`, { method: 'POST', body: {} });
+      setText(r.text);
+      saveDraft(key, r.text);
+      say('Here is a draft. Read it through before you send it.');
+    } catch (e) {
+      say((e as Error).message, { tone: 'red' });
+    } finally {
+      setWriting(false);
+    }
+  }
+  const copy = () =>
+    navigator.clipboard.writeText(data?.prompt ?? '').then(
+      () => say('Copied. Paste it into ChatGPT or any other AI, then bring the answer back here.'),
+      (e: Error) => say(e.message, { tone: 'red' }),
+    );
+  const canTag = !!useTags();
+  const tagging: Tagging | null = data && { to: data.contact ? { contactId: data.contact } : { threadId: id }, title: data.subject };
+  useKeys({ l: tagging && canTag ? () => openTags(tagging) : undefined, escape: back, u: back, j: () => open(1), k: () => open(-1), r: answer && !outgoing ? () => box.current?.focus() : undefined });
 
   if (!data) return error ? <div className="p-6"><Notice tone="red">{error}</Notice></div> : <Loading what="email" />;
   return (
@@ -70,6 +96,7 @@ export function MailThread({ id }: { id: string }) {
         <div className="page-in max-w-[60rem]">
           <div>
             <h1 className="break-words pb-3 pt-5 font-sans text-[22px] font-normal leading-tight tracking-normal">{data.subject}</h1>
+            {tagging && <div className="pb-2"><TagBar what={tagging} onOpen={() => openTags(tagging)} /></div>}
             <EmailThread emails={data.emails} mine="You" outgoing={outgoing?.text} />
             {data.contact ? (
               <p className="py-4 pl-[3.25rem] text-sm">This is one of your SPARK contacts. <Link className={linkCls} href={`/c/${data.contact}`}>Reply on their page</Link></p>
@@ -89,10 +116,10 @@ export function MailThread({ id }: { id: string }) {
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') e.currentTarget.blur();
-                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat && text.trim()) send();
+                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat && !writing && text.trim()) send();
                   }}
                 />
-                <div className="px-5 pb-4"><Button className="!rounded-full !px-6" disabled={!text.trim()} onClick={send} title="⌘ or Ctrl + Enter">Send</Button></div>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm"><Button className="!rounded-full !px-6" disabled={writing || !text.trim()} onClick={send} title="⌘ or Ctrl + Enter">Send</Button><button type="button" className={quiet} disabled={writing} onClick={draft}>{writing ? 'Writing…' : 'Draft with AI'}</button>{data.prompt && <button type="button" className={quiet} disabled={writing} onClick={copy}>Copy for ChatGPT</button>}</div>
               </div>
             ) : null}
           </div>

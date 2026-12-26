@@ -3,7 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '@/lib/client-api';
-import { cachedPage, loadPage, mailTime, rowsOf, walk, type Page } from '@/lib/mailbox';
+import { cachedPage, loadPage, mailTime, rowsOf, walk, type MailRowData, type Page } from '@/lib/mailbox';
 import { poll } from '@/lib/poll';
 import { useKeys } from './Mailbox';
 import { MailRows, type MailRow } from './MailList';
@@ -14,6 +14,31 @@ import { Loading, Notice } from './ui';
 const TITLE: Record<string, string> = { inbox: 'Inbox', starred: 'Starred', sent: 'Sent', drafts: 'Drafts', all: 'All mail', spam: 'Spam', trash: 'Trash' };
 const EMPTY: Record<string, string> = { inbox: 'Your inbox is empty.', starred: 'Nothing starred. Star an email in Gmail and it shows up here.', drafts: 'No drafts.' };
 const SIZE = 30;
+
+/** One Gmail conversation as a line in a list. */
+export const mailRow = (r: MailRowData, box: string): MailRow => ({
+  id: r.id,
+  href: r.contact ? `/c/${r.contact}` : `/mail/${r.id}`,
+  tagging: { to: r.contact ? { contactId: r.contact } : { threadId: r.id }, title: r.subject },
+  draftKey: r.contact ?? `mail.${r.id}`,
+  unread: r.unread,
+  starred: r.starred,
+  who: (
+    <>
+      {box === 'sent' || box === 'drafts' ? `To: ${r.to || 'nobody yet'}` : r.who || (r.draft ? '' : 'Unknown')}
+      {r.draft && <span className="text-[#b80045]">{r.who && box !== 'drafts' ? ', ' : ' '}Draft</span>}
+      {r.count > 1 && <span className="ml-1.5 text-xs font-normal text-muted">{r.count}</span>}
+    </>
+  ),
+  what: (
+    <>
+      {r.contact && <span className="mr-2 rounded-[4px] bg-blush px-1.5 py-0.5 text-xs font-medium text-[#b80045]">SPARK</span>}
+      <span className={r.unread ? 'font-bold text-ink' : 'text-ink'}>{r.subject}</span>
+      {r.snippet && <span className="font-normal text-muted"> - {r.snippet}</span>}
+    </>
+  ),
+  when: mailTime(r.at),
+});
 
 /** Your whole Gmail, straight from Google. */
 export function Inbox() {
@@ -58,28 +83,7 @@ function Folder({ box, q }: { box: string; q: string }) {
 
   const list = page ? rowsOf(page) : [];
   const from = trail.length * SIZE + 1;
-  const rows: MailRow[] = list.map((r) => ({
-    id: r.id,
-    href: r.contact ? `/c/${r.contact}` : `/mail/${r.id}`,
-    draftKey: r.contact ?? `mail.${r.id}`,
-    unread: r.unread,
-    starred: r.starred,
-    who: (
-      <>
-        {box === 'sent' || box === 'drafts' ? `To: ${r.to || 'nobody yet'}` : r.who || (r.draft ? '' : 'Unknown')}
-        {r.draft && <span className="text-[#b80045]">{r.who && box !== 'drafts' ? ', ' : ' '}Draft</span>}
-        {r.count > 1 && <span className="ml-1.5 text-xs font-normal text-muted">{r.count}</span>}
-      </>
-    ),
-    what: (
-      <>
-        {r.contact && <span className="mr-2 rounded-[4px] bg-blush px-1.5 py-0.5 text-xs font-medium text-[#b80045]">SPARK</span>}
-        <span className={r.unread ? 'font-bold text-ink' : 'text-ink'}>{r.subject}</span>
-        {r.snippet && <span className="font-normal text-muted"> - {r.snippet}</span>}
-      </>
-    ),
-    when: mailTime(r.at),
-  }));
+  const rows = list.map((r) => mailRow(r, box));
   const off = error instanceof ApiError && (error.code === 'E_GMAIL_NOT_CONNECTED' || error.code === 'E_GMAIL_AUTH');
 
   return (

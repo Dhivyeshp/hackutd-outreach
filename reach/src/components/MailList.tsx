@@ -5,8 +5,10 @@ import { useRouter } from 'next/navigation';
 import { useRef, useState, type ReactNode } from 'react';
 import { draftOf } from '@/lib/outbox';
 import { STAGE_LABEL, type Stage } from '@/lib/stage';
+import { openTags, useTags, type Tagging } from '@/lib/tags';
 import { Glyph } from './Glyph';
 import { useKeys } from './Mailbox';
+import { Chips } from './Tags';
 
 export interface Contact {
   org: string;
@@ -43,6 +45,8 @@ export interface MailRow {
   /** What a half-written reply is kept under, when it isn't the id. */
   draftKey?: string;
   starred?: boolean;
+  /** What its tags are kept on. Any list whose rows have this gets the chips and the L key. */
+  tagging?: Tagging;
   /** Shown beside the list while this row is current. */
   about?: Contact;
   /** Waiting on this person, so it stands out like an unread email. */
@@ -79,6 +83,7 @@ const hrefOf = (r: MailRow) => r.href ?? `/c/${r.id}`;
 /** One line per email. J and K move, Enter opens, and the row you're on shows its shortcuts where the time was. */
 export function MailRows({ rows, actionsFor }: { rows: MailRow[]; actionsFor?: (id: string) => RowAction[] }) {
   const router = useRouter();
+  const canTag = !!useTags();
   const [cursor, setCursor] = useState(0);
   const row = useRef<HTMLAnchorElement>(null);
   const at = Math.min(cursor, Math.max(rows.length - 1, 0));
@@ -90,7 +95,7 @@ export function MailRows({ rows, actionsFor }: { rows: MailRow[]; actionsFor?: (
     requestAnimationFrame(() => row.current?.focus());
   };
   const go = current && (() => router.push(hrefOf(current)));
-  useKeys({ j: () => move(1), arrowdown: () => move(1), k: () => move(-1), arrowup: () => move(-1), enter: go, o: go, ...Object.fromEntries(actions.map((a) => [a.k.toLowerCase(), a.run])) });
+  useKeys({ j: () => move(1), arrowdown: () => move(1), k: () => move(-1), arrowup: () => move(-1), enter: go, o: go, l: canTag && current?.tagging ? (() => openTags(current.tagging!)) : undefined, ...Object.fromEntries(actions.map((a) => [a.k.toLowerCase(), a.run])) });
 
   return (
     <div className="flex items-start">
@@ -103,10 +108,12 @@ export function MailRows({ rows, actionsFor }: { rows: MailRow[]; actionsFor?: (
                 <span className={`truncate ${r.unread ? 'font-bold' : ''}`}>{r.starred && <span role="img" aria-label="Starred" className="mr-1.5 inline-block align-[-3px] text-[#f4b400] [&_svg]:size-4"><Glyph name="star" solid /></span>}{r.who}</span>
                 <span className={`truncate max-sm:order-last max-sm:col-span-2 ${r.unread ? '' : 'text-muted'}`}>
                   {draftOf(r.draftKey ?? r.id) && <span className="mr-2 text-[#b80045]">Draft</span>}
+                  {r.tagging && <Chips to={r.tagging.to} />}
                   {r.what}
                 </span>
                 <span className={`text-xs tabular-nums ${r.unread ? 'font-bold text-ink' : 'text-muted'} md:pr-2 ${on && actions.length ? 'sm:hidden' : ''}`}>{r.when}</span>
               </Link>
+              {on && canTag && r.tagging && <button type="button" aria-label={`Tag ${r.tagging.title}`} title="Tag (L)" onClick={() => openTags(r.tagging!)} className={`mr-3 grid size-8 shrink-0 place-items-center rounded-full text-[#55555c] hover:bg-black/[0.07] hover:text-ink max-sm:hidden ${actions.length ? 'order-last -ml-4' : ''}`}><Glyph name="tag" /></button>}
               {on && actions.length > 0 && (
                 <span className="hidden shrink-0 gap-4 pr-6 text-xs sm:flex">
                   {actions.map((a) => (

@@ -85,6 +85,8 @@ model User {
   notices  Notice[]
   devices  PushDevice[]
   pushes   PushNote[]
+  labels   Label[]
+  labelled Labelled[]
 }
 
 /// One "send to these N people" action. Its emails go out from each contact's own POC.
@@ -162,6 +164,7 @@ model Contact {
   sendLogs SendLog[]
   comments Comment[]
   notices  Notice[]
+  labelled Labelled[]
 
   @@index([assignedToId, status])
   @@index([status, sentAt])
@@ -288,4 +291,33 @@ model PushNote {
   createdAt DateTime @default(now())
 
   @@index([userId, createdAt])
+}
+
+/// A coloured tag. The list is shared by everyone. Called Label here because "tagged" already means mentioning someone in the chat.
+model Label {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  color       Int        @default(0)
+  createdById String?
+  createdBy   User?      @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime   @default(now())
+  on          Labelled[]
+}
+
+/// One tag on one thing: a contact, seen by everyone who can open them, or a conversation in someone's own Gmail, seen only by them.
+model Labelled {
+  id        String   @id @default(cuid())
+  labelId   String
+  label     Label    @relation(fields: [labelId], references: [id], onDelete: Cascade)
+  contactId String?
+  contact   Contact? @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  threadId  String?
+  createdAt DateTime @default(now())
+
+  @@unique([labelId, contactId])
+  @@unique([labelId, userId, threadId])
+  @@index([contactId])
+  @@index([userId])
 }
