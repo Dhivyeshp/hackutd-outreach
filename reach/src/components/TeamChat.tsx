@@ -3,13 +3,16 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { splitTags, tagBeingTyped, type Taggable } from '@/lib/chat';
-import { api } from '@/lib/client-api';
+import { ApiError, api } from '@/lib/client-api';
 import { ACCEPT, MAX_FILE, MAX_FILES, splitLinks, typeOf, type ChatFileInfo } from '@/lib/file-types';
+import type { Live } from '@/lib/live';
 import { poll } from '@/lib/poll';
+import { typingLine } from '@/lib/typing';
 import { ChatFiles } from './ChatFiles';
 import { Glyph } from './Glyph';
 import { announceInbox } from './KindContext';
 import { Button, ago, areaCls } from './ui';
+import { useLiveChat } from './useLiveChat';
 
 interface Message {
   id: string;
@@ -22,7 +25,7 @@ interface Message {
 
 /** `url` serves the messages. `empty` says who a tag lets in. */
 export function TeamChat({ url, note = 'Only HackUTD sees this.', empty }: { url: string; note?: string; empty: string }) {
-  const [chat, setChat] = useState<{ people: Taggable[]; comments: Message[] } | null>(null);
+  const [chat, setChat] = useState<{ people: Taggable[]; comments: Message[]; live?: Live | null } | null>(null);
   const [text, setText] = useState('');
   const [tag, setTag] = useState<{ from: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
@@ -41,14 +44,29 @@ export function TeamChat({ url, note = 'Only HackUTD sees this.', empty }: { url
       announceInbox();
     } catch (e) {
       setError((e as Error).message);
+      // No longer allowed in, so stop listening too.
+      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) setChat((now) => now && { ...now, live: null });
     }
   }, [url]);
+  // Reading marks messages as read, so don't do it behind someone's back in a hidden tab: fetch when they come back.
+  const missed = useRef(false);
+  const changed = useCallback(() => {
+    if (document.visibilityState === 'visible') void load();
+    else missed.current = true;
+  }, [load]);
+  const { typing, connected, sayTyping, saidIt } = useLiveChat(chat?.live, changed);
   useEffect(() => {
     void load();
-    // Reading marks messages as read, so don't do it behind someone's back in a hidden tab.
-    const stop = poll(load, 10_000);
-    return stop;
+    const back = () => {
+      if (document.visibilityState !== 'visible' || !missed.current) return;
+      missed.current = false;
+      void load();
+    };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
   }, [load]);
+  // While live, the timer is only a safety net.
+  useEffect(() => poll(load, connected ? 30_000 : 10_000), [load, connected]);
   const count = chat?.comments.length ?? 0;
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
@@ -96,6 +114,7 @@ export function TeamChat({ url, note = 'Only HackUTD sees this.', empty }: { url
     try {
       await api(url, { body: { body: text, files: files.map((f) => f.id) } });
       setText('');
+      saidIt();
       setFiles([]);
       setTag(null);
       await load();
@@ -183,7 +202,7 @@ export function TeamChat({ url, note = 'Only HackUTD sees this.', empty }: { url
           placeholder="Message the team, @ to tag"
           maxLength={2000}
           value={text}
-          onChange={(e) => { setText(e.target.value); look(e.target); }}
+          onChange={(e) => { setText(e.target.value); look(e.target); if (e.target.value.trim()) sayTyping(); }}
           onClick={(e) => look(e.currentTarget)}
           onBlur={() => setTag(null)}
           onKeyDown={keys}
@@ -203,6 +222,7 @@ export function TeamChat({ url, note = 'Only HackUTD sees this.', empty }: { url
           <Button className="!h-8" disabled={!ready} onClick={post}>Post</Button>
           <button type="button" aria-label="Attach files" title="Attach files, or drop or paste them here" disabled={uploading} onClick={() => picker.current?.click()} className="grid size-8 place-items-center rounded-full hover:bg-wash disabled:opacity-50"><Glyph name="clip" /></button>
           {uploading && <span role="status" className="text-xs text-muted">Uploading…</span>}
+          <span role="status" className="min-w-0 truncate text-xs text-muted">{typingLine(typing)}</span>
           <input ref={picker} type="file" multiple hidden accept={ACCEPT} aria-label="Files to attach" onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ''; }} />
         </div>
       </div>
