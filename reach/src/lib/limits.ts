@@ -6,7 +6,7 @@ export const MAX_PER_MINUTE = 30;
 export const PROJECT_QUOTA_PAUSE_UNITS = 40_000_000;
 
 /** Gmail API quota units per call. */
-export const QUOTA_COST = { send: 100, threadsGet: 40, messagesGet: 20, messagesList: 5, historyList: 2 } as const;
+export const QUOTA_COST = { send: 100, threadsGet: 40, messagesGet: 20, attachmentsGet: 20, messagesList: 5, historyList: 2 } as const;
 
 export interface CapInput {
   dailyCap: number;

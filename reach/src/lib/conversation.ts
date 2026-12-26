@@ -1,10 +1,10 @@
 import type { Contact, User } from '@prisma/client';
-import { textToHtml, appendFooter, renderTemplate } from './template';
+import { isPlainHtml, textToHtml, appendFooter, renderTemplate } from './template';
 import { prisma } from './db';
 import { getCampaign, pauseEveryone, pauseUser } from './engine';
 import { followUpDue } from './follow-up';
 import { GmailClient, GmailError } from './gmail';
-import { addressOf, attachmentNames, headerValue, readableText } from './gmail-parse';
+import { addressOf, attachmentNames, findPart, headerValue, isPicture, readableText, richBody } from './gmail-parse';
 import { HttpError } from './http';
 import { buildMime, toBase64Url } from './mime';
 import { stripQuoted } from './reply';
@@ -21,6 +21,10 @@ export interface Email {
   from: string;
   at: Date;
   text: string;
+  /** The sender's own formatting, unsafe until EmailBody has shown it. Null when the text says it all. */
+  html: string | null;
+  forwarded: boolean;
+  pictures: { src: string; name: string }[];
   attachments: string[];
   automatic: boolean;
 }
@@ -29,14 +33,19 @@ type Threaded = Contact & { assignedTo: User | null };
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-function toEmail(m: Raw, poc: User): Email {
+function toEmail(m: Raw, poc: User, contactId: string): Email {
   const full = readableText(m.payload).trim();
+  const mine = isFrom(m, poc);
+  const { html, pictures } = richBody(m.payload, (part) => `/api/contacts/${contactId}/picture?m=${m.id}&p=${part}`);
   return {
     id: m.id ?? '',
-    mine: isFrom(m, poc),
+    mine,
     from: headerValue(m.payload, 'From'),
     at: receivedAt(m.internalDate),
     text: stripQuoted(full).replace(/\n{3,}/g, '\n\n').trim() || full,
+    html: html && !(mine && isPlainHtml(html)) ? html : null,
+    forwarded: /^\s*fwd?:/i.test(headerValue(m.payload, 'Subject')),
+    pictures,
     attachments: attachmentNames(m.payload),
     automatic: isAutomatic(m),
   };
@@ -63,7 +72,26 @@ export async function readConversation(c: Threaded): Promise<Email[]> {
   if (!c.gmailThreadId) return [];
   if (!poc?.encryptedRefreshToken || !poc.gmailConnected) throw new HttpError(409, `${poc?.name || 'The POC'} has to connect Gmail before these emails can be shown`, 'E_GMAIL_NOT_CONNECTED');
   const thread = { id: c.id, gmailThreadId: c.gmailThreadId };
-  return (await withGmail(poc, (gmail) => openThread(poc, thread, gmail))).map((m) => toEmail(m, poc));
+  return (await withGmail(poc, (gmail) => openThread(poc, thread, gmail))).map((m) => toEmail(m, poc, c.id));
+}
+
+/** Vercel can't answer with more than about 4.5 MB. */
+const MAX_PICTURE = 4_000_000;
+
+/** One picture out of this contact's conversation, and nothing else from the POC's inbox. */
+export async function readPicture(c: Threaded, messageId: string, partId: string): Promise<{ type: string; data: Buffer<ArrayBuffer> }> {
+  const poc = c.assignedTo;
+  const missing = new HttpError(404, "This picture isn't here any more");
+  if (!c.gmailThreadId || !poc?.encryptedRefreshToken || !poc.gmailConnected) throw missing;
+  return withGmail(poc, async (gmail) => {
+    const m = await gmail.getMessage(messageId);
+    const part = m.threadId === c.gmailThreadId ? findPart(m.payload, partId) : undefined;
+    if (!part || !isPicture(part)) throw missing;
+    const data = Buffer.from(part.body?.data ?? (part.body?.attachmentId ? await gmail.getAttachment(messageId, part.body.attachmentId) : ''), 'base64url');
+    if (!data.length) throw missing;
+    if (data.length > MAX_PICTURE) throw new HttpError(413, 'This picture is too big to show. Open it in Gmail');
+    return { type: part.mimeType!.toLowerCase(), data };
+  });
 }
 
 /** After ten minutes an unconfirmed send that still isn't in the thread clearly never left. */

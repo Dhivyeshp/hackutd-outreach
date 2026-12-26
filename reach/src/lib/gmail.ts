@@ -70,4 +70,10 @@ export class GmailClient {
     const res = await this.call(QUOTA_COST.messagesGet, () => this.api.users.messages.get({ userId: 'me', id, format: 'full' }));
     return res.data;
   }
+
+  /** One attached file, as base64url. */
+  async getAttachment(messageId: string, id: string): Promise<string> {
+    const res = await this.call(QUOTA_COST.attachmentsGet, () => this.api.users.messages.attachments.get({ userId: 'me', messageId, id }));
+    return res.data.data ?? '';
+  }
 }

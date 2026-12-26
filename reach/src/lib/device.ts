@@ -118,7 +118,12 @@ export async function turnOn(): Promise<void> {
   const { key } = await api<{ key: string }>('/api/push');
   // One left over from another copy of SPARK would be signed with the wrong key.
   await (await reg.pushManager.getSubscription())?.unsubscribe();
-  await tell(await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), true);
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }).catch((e: unknown) => {
+    // The browser couldn't sign up with its own notification service. Nothing SPARK sends can fix that.
+    if (!(e instanceof DOMException) || e.name !== 'AbortError') throw e;
+    throw new Error("Your browser couldn't reach its notification service. In Brave, turn on \"Use Google services for push messaging\" in Settings > Privacy and restart it. In other browsers, turn off any VPN or try another Wi-Fi.");
+  });
+  await tell(sub, true);
   set({ alerts: 'on' });
 }
 
