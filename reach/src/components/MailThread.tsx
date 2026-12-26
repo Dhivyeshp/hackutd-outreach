@@ -139,7 +139,7 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
                     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat) send();
                   }}
                 />
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm"><Button className="!rounded-full !px-6" disabled={!canSend} onClick={send} title="⌘ or Ctrl + Enter">Send</Button><button type="button" className={quiet} disabled={writing} onClick={draft}>{writing ? 'Writing…' : 'Draft with AI'}</button>{data.prompt && <button type="button" className={quiet} disabled={writing} onClick={copy}>Copy for ChatGPT</button>}</div>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm"><Button className="!rounded-full !px-6" disabled={!canSend} onClick={send} title="⌘ or Ctrl + Enter">Send</Button><button type="button" className="glow px-4 py-1.5 font-medium" aria-busy={writing} disabled={writing} onClick={draft}>{writing ? 'Writing…' : 'Draft with AI'}</button>{data.prompt && <button type="button" className={quiet} disabled={writing} onClick={copy}>Copy for ChatGPT</button>}</div>
               </div>
             ) : null}
           </div>

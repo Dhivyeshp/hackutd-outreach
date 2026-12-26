@@ -87,6 +87,21 @@ export function replyPushes(answers: readonly Answer[]): Push[] {
   return [{ title: `${latest.length} new replies`, body: `${names.join(', ')} and ${latest.length - 3} more`, url: '/todo', tag: 'replies' }];
 }
 
+/** Someone else is sending from these people's Gmail: tell each of them, and who it goes to. */
+export async function pushToSenders(by: { id: string; name: string; email: string }, batchId: string): Promise<void> {
+  const contacts = await prisma.contact.findMany({ where: { batchId, assignedToId: { not: by.id } }, select: { assignedToId: true, company: true, uni: true, name: true, email: true }, orderBy: { createdAt: 'asc' } });
+  const bySender = new Map<string, string[]>();
+  for (const c of contacts) if (c.assignedToId) bySender.set(c.assignedToId, [...(bySender.get(c.assignedToId) ?? []), c.company || c.name || c.uni || c.email]);
+  for (const [userId, to] of bySender) {
+    await pushTo([userId], {
+      title: `${by.name || by.email} is sending ${to.length === 1 ? 'an email' : `${to.length} emails`} from your Gmail`,
+      body: `To ${to.slice(0, 3).join(', ')}${to.length > 3 ? ` and ${to.length - 3} more` : ''}`,
+      url: '/activity',
+      tag: `sending-${batchId}`,
+    });
+  }
+}
+
 /** Someone's emails are waiting: tell whoever can approve them. */
 export async function pushToLeads(kind: Kind, asker: { id: string; name: string; email: string }, count: number): Promise<void> {
   const leads = await prisma.user.findMany({ where: { disabled: false, id: { not: asker.id }, OR: [{ role: 'ADMIN' }, { leads: { has: kind } }] }, select: { id: true } });

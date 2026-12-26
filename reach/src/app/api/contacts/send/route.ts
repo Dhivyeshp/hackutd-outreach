@@ -9,7 +9,7 @@ import { prisma } from '@/lib/db';
 import { hardBlock, waitReason } from '@/lib/delivery';
 import { getCampaign, runSendTick } from '@/lib/engine';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
-import { pushToLeads } from '@/lib/push';
+import { pushToLeads, pushToSenders } from '@/lib/push';
 import { assertTeam, visibleTo } from '@/lib/roles';
 import { senderOf } from '@/lib/sender';
 import { senderState } from '@/lib/senders';
@@ -93,6 +93,8 @@ export const POST = handle(async (req: Request) => {
     return ok(result);
   }
 
+  // On its own, so a notification that fails never holds up the emails.
+  after(() => pushToSenders(user, result.batchId));
   after(async () => {
     try {
       await runSendTick();
