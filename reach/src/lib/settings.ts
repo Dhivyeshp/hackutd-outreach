@@ -6,7 +6,7 @@ const todayKey = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: '
 
 export type PauseCause = 'quota' | 'bounce' | 'gmail' | 'manual';
 
-const upsertSetting = (key: string, value: string) =>
+export const upsertSetting = (key: string, value: string) =>
   prisma.setting.upsert({ where: { key }, update: { value }, create: { key, value } });
 
 export async function getSetting(key: string): Promise<string | null> {

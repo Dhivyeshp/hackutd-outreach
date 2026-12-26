@@ -288,7 +288,7 @@ describe('the Team page', () => {
       Object.assign(me, { paused: true, pausedReason: 'manual' });
       expect(await patch('ian', { paused: false })).toEqual([403, undefined]);
       expect(await patch('ian', { paused: true })).toEqual([200, undefined]);
-      Object.assign(me, { pausedReason: 'a team admin paused you' });
+      Object.assign(me, { pausedReason: 'a team lead paused you' });
       expect(await patch('ian', { paused: false })).toMatchObject([200, { paused: false }]);
       Object.assign(me, was);
     });

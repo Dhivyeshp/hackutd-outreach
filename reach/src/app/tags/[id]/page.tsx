@@ -12,7 +12,7 @@ export default async function Tag({ params }: { params: Promise<{ id: string }> 
   const [user, { id }] = await Promise.all([getCurrentUser(), params]);
   if (!user) redirect('/');
   return (
-    <Shell user={shellUser(user)}>
+    <Shell user={await shellUser(user)}>
       <TagPage key={id} id={id} />
     </Shell>
   );

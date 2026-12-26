@@ -1,11 +1,11 @@
-import { requireUser } from '@/lib/auth';
+import { requireSelf, requireUser } from '@/lib/auth';
 import { growFile, openFile } from '@/lib/chat-files';
 import { handle, ok, parseWith } from '@/lib/http';
 import { z } from 'zod';
 
 export const maxDuration = 30;
 
-export const GET = handle(async (_req: Request, ctx: { params: Promise<{ id: string }> }) => openFile(await requireUser(), (await ctx.params).id));
+export const GET = handle(async (_req: Request, ctx: { params: Promise<{ id: string }> }) => openFile(await requireSelf(), (await ctx.params).id));
 
 const start = z.coerce.number().int().min(1);
 

@@ -1,31 +1,9 @@
 import { NextResponse } from 'next/server';
 import { ZodError, type ZodType } from 'zod';
+import { codeForStatus, HttpError } from './http-error';
+import { assertViewAllows } from './view-as';
 
-/** Stable error codes, so a screenshot of an error is enough to find the cause. Default comes from the HTTP status. */
-const STATUS_CODES: Record<number, string> = {
-  400: 'E_BAD_REQUEST',
-  401: 'E_UNAUTHENTICATED',
-  403: 'E_FORBIDDEN',
-  404: 'E_NOT_FOUND',
-  409: 'E_CONFLICT',
-  415: 'E_BAD_CONTENT_TYPE',
-  429: 'E_RATE_LIMITED',
-  500: 'E_INTERNAL',
-  502: 'E_UPSTREAM',
-};
-export const codeForStatus = (status: number): string => STATUS_CODES[status] ?? `E_HTTP_${status}`;
-
-export class HttpError extends Error {
-  public code: string;
-  constructor(
-    public status: number,
-    message: string,
-    code?: string,
-  ) {
-    super(message);
-    this.code = code ?? codeForStatus(status);
-  }
-}
+export { codeForStatus, HttpError };
 
 export const ok = <T>(data: T, init?: ResponseInit) => NextResponse.json({ success: true, data }, init);
 
@@ -69,7 +47,10 @@ const isPrismaNotFound = (err: unknown) => typeof err === 'object' && err !== nu
 export function handle<A extends unknown[]>(fn: (...args: A) => Promise<Response>) {
   return async (...args: A): Promise<Response> => {
     try {
-      if (args[0] instanceof Request) assertSameOrigin(args[0]);
+      if (args[0] instanceof Request) {
+        assertSameOrigin(args[0]);
+        assertViewAllows(args[0]);
+      }
       return await fn(...args);
     } catch (err) {
       if (err instanceof HttpError) return fail(err.status, err.message, err.code);

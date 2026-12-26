@@ -12,7 +12,7 @@ export default async function SharedPage({ params }: { params: Promise<{ id: str
   const [user, { id }] = await Promise.all([getCurrentUser(), params]);
   if (!user) redirect('/');
   return (
-    <Shell user={shellUser(user)}>
+    <Shell user={await shellUser(user)}>
       <MailThread key={id} id={id} shared />
     </Shell>
   );

@@ -7,19 +7,22 @@ import { useEffect, useRef, useState, type ReactNode, useSyncExternalStore } fro
 import { CommandMenu, openSearch } from './CommandMenu';
 import { AlertsButton, AlertsOffer, InstallButton } from './AppSetup';
 import { Compose } from './Compose';
+import { DevMode, stopViewing } from './DevMode';
 import { KindBoundary, KindProvider, useInboxCount, useKind, useWaiting } from './KindContext';
 import { Glyph, type Icon } from './Glyph';
 import { useKeys } from './Mailbox';
 import { Dot, TagPicker } from './Tags';
 import { NoTeam } from './NoTeam';
 import { Toast } from './Toast';
+import { Tour, wasClosed } from './Tour';
 import { TEAM, type Kind } from '@/lib/kind';
 import { badge, checkAlerts, forgetBrowser, onOpen } from '@/lib/device';
 import { loadTags, useTags } from '@/lib/tags';
 import { checkUnread, useUnread } from '@/lib/mailbox';
-import { forgetDrafts } from '@/lib/outbox';
+import { forgetDrafts, say } from '@/lib/outbox';
 import { poll } from '@/lib/poll';
 import type { ShellUser } from '@/lib/shell-user';
+import { tourFor, type TourKind } from '@/lib/tour';
 
 interface NavItem {
   href: string;
@@ -62,11 +65,21 @@ const WIDE = new Set(['/admin/template', '/admin/organizers']);
 
 export function Shell({ user, children }: { user: ShellUser; children: ReactNode }) {
   // Neither the page nor the counters around it are rendered, so nothing is loaded.
-  if (!user.teams.length) return <NoTeam user={user} />;
+  if (!user.teams.length) return <>{user.viewed && <Viewing user={user} />}<NoTeam user={user} /></>;
   return (
     <KindProvider user={user}>
       <Frame>{children}</Frame>
     </KindProvider>
+  );
+}
+
+/** Always on screen while a super admin looks at SPARK as someone else. */
+function Viewing({ user }: { user: ShellUser }) {
+  return (
+    <div role="status" className="flex shrink-0 items-center justify-center gap-4 bg-ink px-4 py-2 text-sm text-white">
+      <span className="min-w-0 truncate">Viewing as <b>{user.name || user.email}</b>. Nothing you click is saved.</span>
+      <button type="button" className="shrink-0 rounded-full bg-white px-3.5 py-0.5 font-medium text-ink hover:bg-[#ffd9e6]" onClick={() => void stopViewing().catch((e: Error) => say(e.message, { tone: 'red' }))}>Stop viewing</button>
+    </div>
   );
 }
 
@@ -79,8 +92,8 @@ function Frame({ children }: { children: ReactNode }) {
   const panelKind = isLead ? kind : user.leads[0];
   const leadPages = panelKind ? LEAD : [];
   // The server refuses the data either way; this is so the page says why instead of showing errors.
-  const offLimits =
-    pathname.startsWith('/admin') && !isLead ? `You're not an admin of ${TEAM[kind].name}, so there is nothing to manage here. Switch to your own team.` : null;
+  const offLimits = user.viewed && (pathname === '/' || pathname.startsWith('/mail/') || pathname.startsWith('/shared/') || pathname.startsWith('/tags/')) ? `This is ${user.name || user.email}'s own Gmail, so it stays private. The rest of the menu works.` :
+    pathname.startsWith('/admin') && !isLead ? `You're not a lead of ${TEAM[kind].name}, so there is nothing to manage here. Switch to your own team.` : null;
   const waiting = useWaiting(user.leads.length > 0);
   // Import lives under Contacts, review and conversations under Inbox.
   const onContact = pathname.startsWith('/c/');
@@ -94,13 +107,13 @@ function Frame({ children }: { children: ReactNode }) {
   const hasTeam = user.teams.length > 0;
   const unread = useUnread();
   useEffect(() => {
-    if (!hasTeam) return;
+    if (!hasTeam || user.viewed) return;
     void checkUnread();
     const tags = () => loadTags().catch(() => {});
     void tags();
     const stops = [poll(checkUnread, 120_000), poll(tags, 60_000)];
     return () => stops.forEach((stop) => stop());
-  }, [hasTeam]);
+  }, [hasTeam, user.viewed]);
   const tags = useTags()?.labels ?? [];
   const inbox = useInboxCount();
   useEffect(() => void checkAlerts(), []);
@@ -108,6 +121,12 @@ function Frame({ children }: { children: ReactNode }) {
   const router = useRouter();
   useEffect(() => onOpen((url) => router.push(url)), [router]);
   const [composing, setComposing] = useState(false);
+  const [dev, setDev] = useState(false);
+  const [tour, setTour] = useState<{ tour: TourKind; seen?: TourKind | null; preview?: boolean } | null>(() => (wasClosed() ? null : user.welcome));
+  const showTour = () => {
+    drawer.current?.close();
+    setTour({ tour: tourFor({ role: user.isAdmin ? 'ADMIN' : 'ORGANIZER', leads: user.leads }) });
+  };
   const [slim, setSlim] = useState(false);
   useEffect(() => {
     try {
@@ -227,8 +246,11 @@ function Frame({ children }: { children: ReactNode }) {
     await forgetBrowser().catch(() => {});
     void signOut({ callbackUrl: '/' });
   };
+  const item = 'w-full rounded-full px-4 py-1.5 text-left hover:bg-black/[0.06]';
   const settings = (
     <>
+      <button type="button" className={item} onClick={showTour}>Show me around</button>
+      {user.isAdmin && !user.viewed && <button type="button" className={item} onClick={() => { drawer.current?.close(); setDev(true); }}>Dev mode</button>}
       <InstallButton className="w-full rounded-full px-4 py-1.5 text-left hover:bg-black/[0.06]" />
       <AlertsButton className="w-full rounded-full px-4 py-1.5 text-left hover:bg-black/[0.06]" />
     </>
@@ -237,6 +259,7 @@ function Frame({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex h-dvh flex-col bg-[#f6f8fc]">
+      {user.viewed && <Viewing user={user} />}
       <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2 md:hidden">
         <button type="button" aria-label="Menu" className="p-1.5" onClick={() => drawer.current?.showModal()}><Glyph name="menu" /></button>
         <span className="font-bold">{search ? 'Search' : ([...MAIL, ...OUTREACH, ...LEAD].find((i) => i.href === current)?.label ?? tags.find((t) => current === `/tags/${t.id}`)?.name ?? 'Email')}</span>
@@ -268,12 +291,12 @@ function Frame({ children }: { children: ReactNode }) {
             <summary aria-label="Account" title={user.email} className="relative grid size-9 cursor-pointer list-none place-items-center rounded-full bg-ink text-sm font-medium text-white [&::-webkit-details-marker]:hidden">
               {(user.name || user.email)[0]?.toUpperCase()}
               {/* Over the initial, which shows through when there is no picture. */}
-              <span aria-hidden className="absolute inset-0 rounded-full bg-[url(/api/me/picture)] bg-cover bg-center" />
+              {!user.viewed && <span aria-hidden className="absolute inset-0 rounded-full bg-[url(/api/me/picture)] bg-cover bg-center" />}
             </summary>
             <div tabIndex={-1} className="absolute right-0 top-11 z-40 w-72 rounded-2xl bg-white p-3 text-sm shadow-[0_4px_24px_rgb(0_0_0/0.2)]">
               <p className="px-4 pb-3 pt-2"><b className="block truncate font-bold">{user.name || user.email}</b>{user.name && <span className="block truncate text-muted">{user.email}</span>}</p>
               {settings}
-              <button type="button" onClick={leave} className="w-full rounded-full px-4 py-1.5 text-left hover:bg-black/[0.06]">Sign out</button>
+              {!user.viewed && <button type="button" onClick={leave} className={item}>Sign out</button>}
             </div>
           </details>
         </div>
@@ -291,7 +314,7 @@ function Frame({ children }: { children: ReactNode }) {
             <div className="mt-auto space-y-2 px-3 pt-6">
               {teams}
               {settings}
-              <div className="flex items-baseline justify-between gap-3 px-4"><span className="truncate" title={user.email}>{user.name || user.email}</span><button type="button" onClick={leave} className="shrink-0 text-[#555] hover:text-ink hover:underline">Sign out</button></div>
+              <div className="flex items-baseline justify-between gap-3 px-4"><span className="truncate" title={user.email}>{user.name || user.email}</span>{!user.viewed && <button type="button" onClick={leave} className="shrink-0 text-[#555] hover:text-ink hover:underline">Sign out</button>}</div>
             </div>
           </div>
         </dialog>
@@ -305,6 +328,8 @@ function Frame({ children }: { children: ReactNode }) {
       </div>
       <CommandMenu pages={pages} />
       {composing && <Compose team={ownMail && teams} reopen={() => setComposing(true)} onClose={() => setComposing(false)} />}
+      {dev && <DevMode onClose={() => setDev(false)} onTour={(t) => { setDev(false); setTour({ tour: t, preview: true }); }} />}
+      {tour && <Tour key={`${tour.tour}-${tour.preview}`} user={user} {...tour} onClose={() => setTour(null)} />}
       <TagPicker />
       <Toast />
     </div>

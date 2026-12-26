@@ -12,7 +12,7 @@ export default async function MailPage({ params }: { params: Promise<{ id: strin
   const [user, { id }] = await Promise.all([getCurrentUser(), params]);
   if (!user) redirect('/');
   return (
-    <Shell user={shellUser(user)}>
+    <Shell user={await shellUser(user)}>
       <MailThread key={id} id={id} />
     </Shell>
   );

@@ -12,7 +12,7 @@ export default async function ActivityPage() {
   const user = await getCurrentUser();
   if (!user) redirect('/');
   return (
-    <Shell user={shellUser(user)}>
+    <Shell user={await shellUser(user)}>
       <ActivityLog />
     </Shell>
   );

@@ -17,16 +17,16 @@ export const teamsOf = (u: Ranked): Kind[] => KINDS.filter((k) => canLead(u, k) 
 export const onTeam = (u: Ranked, kind: Kind): boolean => teamsOf(u).includes(kind);
 
 export function assertLead(u: Ranked, kind: Kind): void {
-  if (!canLead(u, kind)) throw new HttpError(403, `Only ${TEAM[kind].name} admins can do this`);
+  if (!canLead(u, kind)) throw new HttpError(403, `Only ${TEAM[kind].name} leads can do this`);
 }
 export function assertAnyLead(u: Ranked): void {
-  if (!ledKinds(u).length) throw new HttpError(403, 'Only admins can do this');
+  if (!ledKinds(u).length) throw new HttpError(403, 'Only leads can do this');
 }
 export function assertTeam(u: Ranked, kind: Kind): void {
-  if (!onTeam(u, kind)) throw new HttpError(403, `You're not on the ${TEAM[kind].name} team. An admin can add you`);
+  if (!onTeam(u, kind)) throw new HttpError(403, `You're not on the ${TEAM[kind].name} team. A lead can add you`);
 }
 export function assertAnyTeam(u: Ranked): void {
-  if (!teamsOf(u).length) throw new HttpError(403, "You're not on a team yet. An admin can add you to one");
+  if (!teamsOf(u).length) throw new HttpError(403, "You're not on a team yet. A lead can add you to one");
 }
 
 /** The same rule as onTeam, for looking people up: active people who can work with this team's contacts. */

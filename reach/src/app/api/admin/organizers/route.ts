@@ -8,7 +8,7 @@ import { assertAnyLead, ledKinds, sayOver, settleTeams, teamsOf } from '@/lib/ro
 import { allOrganizerStats } from '@/lib/stats';
 
 /** Kept apart from a super admin's pause and the safety ones, which a lead can't lift. */
-const TEAM_PAUSE = 'a team admin paused you';
+const TEAM_PAUSE = 'a team lead paused you';
 
 const domain = () => (process.env.ALLOWED_DOMAIN ?? 'acmutd.co').toLowerCase();
 
@@ -96,7 +96,7 @@ export const POST = handle(async (req: Request) => {
 
 /** A lead brings an organizer onto a team they run. Someone already here only gains the team: nothing else about them changes. */
 async function inviteToTeam(lead: SessionUser, body: z.infer<typeof invite>) {
-  if (body.role !== 'ORGANIZER' || body.leads.length) throw new HttpError(403, 'Only a super admin can make someone an admin');
+  if (body.role !== 'ORGANIZER' || body.leads.length) throw new HttpError(403, 'Only a super admin can make someone a lead');
   if (!body.teams.length) throw new HttpError(400, 'Pick a team for them');
   if (!body.teams.every((k) => lead.leads.includes(k))) throw new HttpError(403, 'You can only add people to your own team');
   const known = await prisma.user.findUnique({ where: { email: body.email } });

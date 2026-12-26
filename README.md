@@ -39,12 +39,14 @@ Next.js (App Router) · TypeScript · Tailwind · Prisma + Neon Postgres · Auth
 
 - **Admins** paste the contacts sheet in (or upload a CSV). Its "Assigned to" column decides each contact's POC.
 - **Organizers** sign in and click **Connect Gmail** once.
-- **Teams:** everyone is on Marketing (faculty), Industry (sponsors) or both, and sees nothing from a team they aren't on: no contacts, emails, chats, notices or counts. The server checks this on every request. Someone on no team only sees a page telling them to ask an admin.
-- **Team leads** run one team: they import, assign, edit the template, approve and see results for the team they lead. **Admins** see and run both teams, plus the Team page, where each person's access is set.
+- **Teams:** everyone is on Marketing (faculty), Industry (sponsors) or both, and sees nothing from a team they aren't on: no contacts, emails, chats, notices or counts. The server checks this on every request. Someone on no team only sees a page telling them to ask a lead.
+- **Team leads** run one team: they import, assign, edit the template, approve and see results for the team they lead. **Super admins** see and run both teams, plus the Team page, where each person's access is set.
 - On **Contacts**, tick people or type a number like 50 and press **Select**, then **Email these 50**. Each email goes out from that contact's POC. A lead can send for everyone on their team; an organizer can send only to their own contacts.
 - The first emails of a send go out straight away. The cron below sends the rest.
 - A cron hits `/api/cron/send` every 15 minutes from 8am to 7pm. Each organizer inside their 8am-7pm window sends a small batch (8-16s random gaps, about 22 per run, so roughly 90 an hour each).
 - A cron hits `/api/cron/track` every 30 minutes from 8am to 7pm to detect replies, bounces and opt-outs.
+- **Welcome tour:** opens once for everyone, with extra steps for leads and super admins, and again with only the new steps after a promotion. **Show me around** in the account menu replays it.
+- **Dev mode** (super admins, in the account menu) shows SPARK as someone on the team. It is read-only, and that person's own Gmail and chats about it stay closed. The server enforces both in `src/lib/view-as.ts`.
 - The **Marketing | Industry** switch at the bottom left (M and I, only for admins and people on both teams) picks whose list you are looking at: Marketing runs the faculty emails, Industry runs sponsorships. Your choice is remembered in your browser.
 - No open or click tracking. Every email gets a "reply STOP" line and the mailing address from the template.
 

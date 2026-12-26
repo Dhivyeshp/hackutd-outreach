@@ -73,7 +73,7 @@ export function DraftReview() {
   const at = Math.max(0, items.findIndex((d) => d.id === openId));
   const open = items[at];
   const queuedView = view === 'queued';
-  const done = page?.needsApproval ? 'sent to a team admin for approval.' : 'approved. They send during your next send window.';
+  const done = page?.needsApproval ? 'sent to a team lead for approval.' : 'approved. They send during your next send window.';
   /** Decide on the open email and move to the one after it. */
   const one = (decision: Decision, said: string) => {
     if (busy || !open) return;
@@ -130,7 +130,7 @@ export function DraftReview() {
                 variant="secondary"
                 disabled={busy}
                 onClick={() =>
-                  window.confirm(`Approve all ${page.counts.drafts} remaining ${kindWord} emails? ${page.needsApproval ? 'A team admin approves them before they send' : 'They send during your send windows'}, and you can still pull them back before they go.`) &&
+                  window.confirm(`Approve all ${page.counts.drafts} remaining ${kindWord} emails? ${page.needsApproval ? 'A team lead approves them before they send' : 'They send during your send windows'}, and you can still pull them back before they go.`) &&
                   decide({ all: true, decision: 'approve' }, done)
                 }
               >
@@ -146,7 +146,7 @@ export function DraftReview() {
       <p className="shrink-0 border-b border-line px-4 py-2 text-sm text-muted">
         {queuedView
           ? page.needsApproval
-            ? 'Marked emails wait for a team admin. The rest are approved and will send on their own. Pull any back or skip them here.'
+            ? 'Marked emails wait for a team lead. The rest are approved and will send on their own. Pull any back or skip them here.'
             : 'These are approved and will send automatically. A send run may take some at any moment. Pull any back or skip them here.'
           : stillToReview > 0
             ? `Nothing is sent until you approve it. Look through and approve ${stillToReview} more ${kindWord} email${stillToReview === 1 ? '' : 's'} first, then you can approve the rest at once.`

@@ -15,7 +15,7 @@ export default async function Home({ searchParams }: PageProps<'/'>) {
   if (!user) return <LoginScreen denied={params.error !== undefined} />;
   if (needsApp((await headers()).get('user-agent'))) return <AppOnly who={user.email} />;
   return (
-    <Shell user={shellUser(user)}>
+    <Shell user={await shellUser(user)}>
       <Inbox />
     </Shell>
   );

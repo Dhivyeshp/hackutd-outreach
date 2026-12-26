@@ -27,7 +27,7 @@ export const GET = handle(async (_req: Request, ctx: Ctx) => {
   const [comments, people] = await Promise.all([
     prisma.comment.findMany({ where: { contactId: c.id }, orderBy: { createdAt: 'desc' }, take: 200, include: { author: { select: { name: true, email: true } }, files: fileInfo } }),
     team(c.kind),
-    prisma.notice.updateMany({ where: { contactId: c.id, userId: user.id, readAt: null }, data: { readAt: new Date() } }),
+    !user.viewed && prisma.notice.updateMany({ where: { contactId: c.id, userId: user.id, readAt: null }, data: { readAt: new Date() } }),
   ]);
   return ok({
     live: liveFor('contact', c.id),

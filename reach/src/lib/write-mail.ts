@@ -30,7 +30,7 @@ async function assertMayWrite(user: User, c: Contact & { assignedTo: { name: str
   if (c.assignedToId !== user.id) throw new HttpError(409, c.assignedTo ? `${c.assignedTo.name || c.assignedTo.email} is POC for them. Tag them in the team chat instead` : 'They are on the contact list without a POC. Give them one on the Contacts page first');
   if (['IN_REVIEW', 'QUEUED', 'SENDING'].includes(c.status)) throw new HttpError(409, 'The template is already on its way to them. Take it back first if you want to write your own');
   if (!UNSENT.includes(c.status)) return;
-  if (needsApproval(await getCampaign(c.kind), user, c.kind)) throw new HttpError(409, 'First emails to your contacts need a team admin to approve them. Use the template, or ask your admin to write', 'E_NEEDS_APPROVAL');
+  if (needsApproval(await getCampaign(c.kind), user, c.kind)) throw new HttpError(409, 'First emails to your contacts need a team lead to approve them. Use the template, or ask your lead to write', 'E_NEEDS_APPROVAL');
   if ((await getGlobalPause()).paused) throw new HttpError(409, 'All sending to contacts is paused. A super admin can resume it on the Results page', 'E_PAUSED');
   if (user.paused || user.pausedKinds.includes(c.kind)) throw new HttpError(409, 'Your sending is paused. Resume it from the Inbox first', 'E_PAUSED');
   if ((await remainingForUser(user)).remaining < 1) throw new HttpError(409, "You've reached today's email limit", 'E_DAILY_LIMIT');

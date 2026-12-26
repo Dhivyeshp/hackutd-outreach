@@ -158,6 +158,9 @@ input[type='checkbox'] {
 @media (prefers-reduced-motion: no-preference) {
   .compose { animation: compose 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
   .compose.leaving { animation: compose-away 0.2s cubic-bezier(0.4, 0, 1, 1) forwards; }
+  .tour[open] { animation: pop 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+  .tour[open]::backdrop { animation: fade 0.25s ease-out backwards; }
+  .tour-step { animation: rise-small 0.35s ease-out backwards; }
   .suggest { animation: rise-small 0.14s ease-out backwards; }
   /* `backwards`, not `both`: a leftover transform would break the sticky parts of a page. */
   .rise,

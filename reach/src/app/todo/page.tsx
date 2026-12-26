@@ -12,7 +12,7 @@ export default async function TodoPage() {
   const user = await getCurrentUser();
   if (!user) redirect('/');
   return (
-    <Shell user={shellUser(user)}>
+    <Shell user={await shellUser(user)}>
       <OrganizerPanel />
     </Shell>
   );

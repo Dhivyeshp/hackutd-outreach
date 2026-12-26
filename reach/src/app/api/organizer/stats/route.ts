@@ -46,14 +46,15 @@ export const GET = handle(async (req: Request) => {
       orderBy: { createdAt: 'desc' },
       select: { name: true, approval: true, asked: true, approved: true, note: true, decidedAt: true, decidedBy: { select: { name: true, email: true } } },
     }),
-    unreadMailChats(user.id),
+    // About their own Gmail, so not for a super admin looking on.
+    user.viewed ? [] : unreadMailChats(user.id),
   ]);
   // One line per contact, with its newest message.
   const chats = unread.filter((n, i) => unread.findIndex((x) => x.contact.id === n.contact.id) === i);
   // What the lead said about the latest request, until the next request or two weeks pass. A plain yes needs no notice.
   const answered = lastAsk?.decidedAt && Date.now() - lastAsk.decidedAt.getTime() < 14 * 86_400_000 && (lastAsk.approved < lastAsk.asked || lastAsk.note) ? lastAsk : null;
   return ok({
-    answer: answered && { name: answered.name, asked: answered.asked, approved: answered.approved, note: answered.note, by: answered.decidedBy?.name || answered.decidedBy?.email || 'An admin' },
+    answer: answered && { name: answered.name, asked: answered.asked, approved: answered.approved, note: answered.note, by: answered.decidedBy?.name || answered.decidedBy?.email || 'A lead' },
     user: { name: user.name, email: user.email, role: user.role, gmailConnected: user.gmailConnected, paused: user.paused, pausedReason: user.pausedReason, pausedKinds: user.pausedKinds },
     stats: stats.get(user.id),
     limits,

@@ -162,7 +162,7 @@ export function OrganizerPanel() {
             {/* An empty inbox earns the full brand gradient. */}
             {clear && <div aria-hidden className="absolute inset-0 -z-10"><div className="drift size-full bg-[url(/brand/gradient.webp)] bg-[length:100%_100%]" /></div>}
             {clear && <p className="font-display text-4xl font-bold tracking-[-0.02em]">{stats.assigned ? "You're all caught up" : 'Nothing here yet'}</p>}
-            <p className="mt-2">{!clear ? open.empty : stats.assigned ? 'Replies and follow-ups land here as they come due.' : `A team admin hasn't given you any ${list} contacts yet.`}</p>
+            <p className="mt-2">{!clear ? open.empty : stats.assigned ? 'Replies and follow-ups land here as they come due.' : `A team lead hasn't given you any ${list} contacts yet.`}</p>
           </div>
         )}
       </div>

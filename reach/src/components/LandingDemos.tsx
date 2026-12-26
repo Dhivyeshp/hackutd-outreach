@@ -9,7 +9,7 @@ import { Glyph } from './Glyph';
  */
 
 /** Counts up while the element is on screen. Loops, or stops at the end. Someone who asked for less motion sees the `rest` moment. */
-function useClock(length: number, { loop = false, playing = true, rest = length }: { loop?: boolean; playing?: boolean; rest?: number } = {}) {
+export function useClock(length: number, { loop = false, playing = true, rest = length }: { loop?: boolean; playing?: boolean; rest?: number } = {}) {
   const ref = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -43,10 +43,10 @@ function useClock(length: number, { loop = false, playing = true, rest = length 
 }
 
 /** How far through something that starts at `from` and takes `ms`, from 0 to 1. */
-const part = (now: number, from: number, ms: number) => Math.min(1, Math.max(0, (now - from) / ms));
-const typed = (text: string, now: number, from: number, perLetter = 24) => text.slice(0, Math.floor(Math.max(0, now - from) / perLetter));
-const during = (now: number, from: number, ms = 260) => now >= from && now < from + ms;
-const Caret = () => <span className="ml-px inline-block h-[1.1em] w-px translate-y-[0.2em] bg-scarlet" />;
+export const part = (now: number, from: number, ms: number) => Math.min(1, Math.max(0, (now - from) / ms));
+export const typed = (text: string, now: number, from: number, perLetter = 24) => text.slice(0, Math.floor(Math.max(0, now - from) / perLetter));
+export const during = (now: number, from: number, ms = 260) => now >= from && now < from + ms;
+export const Caret = () => <span className="ml-px inline-block h-[1.1em] w-px translate-y-[0.2em] bg-scarlet" />;
 
 function PauseButton({ playing, onClick }: { playing: boolean; onClick: () => void }) {
   return (
