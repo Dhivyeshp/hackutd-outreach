@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { useSyncExternalStore } from 'react';
 import { downloadFor } from '@/lib/device';
-import { BrowserInstall } from './AppSetup';
 import { Scene, sceneButton, sceneLink } from './Scene';
 
 const never = () => () => {};
@@ -20,9 +19,9 @@ export function DownloadScreen() {
   if (os !== 'Mac' && os !== 'Windows') {
     return (
       <Scene title="Get SPARK">
-        <div className={os ? 'mt-8' : 'invisible mt-8'}>
-          <BrowserInstall className={sceneButton}>Install app</BrowserInstall>
-          <p className="mt-5 text-sm">Or <Link href="/" className={sceneLink}>use SPARK in your browser</Link></p>
+        <div className={os ? '' : 'invisible'}>
+          <p className="mt-3 text-sm text-white/85">SPARK is an app for Mac and Windows. Open this page on your computer to download it.</p>
+          <p className="mt-6 text-sm"><Link href="/" className={sceneLink}>Back to the front page</Link></p>
         </div>
       </Scene>
     );
@@ -33,7 +32,6 @@ export function DownloadScreen() {
       {/* In a frame, so this page stays put whatever the download does. */}
       <iframe src={href} title="Download" hidden />
       <a href={href} className={`${sceneButton} mt-8`}>Download SPARK for {os}</a>
-      <p className="mt-4 text-sm">Or <Link href="/" className={sceneLink}>use SPARK in your browser</Link></p>
       <ol className="mt-10 space-y-3 rounded-2xl bg-black/45 p-5 text-left text-sm leading-relaxed backdrop-blur-md">
         {STEPS[os].map((s, i) => (
           <li key={s} className="flex gap-3"><span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full bg-white/20 text-xs font-bold">{i + 1}</span>{s}</li>
