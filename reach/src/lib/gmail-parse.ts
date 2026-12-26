@@ -93,3 +93,5 @@ export function addressOf(headerFrom: string): string {
 
 /** The people in a To or Cc header. A comma inside a quoted name doesn't count. */
 export const people = (header: string): string[] => (header.match(/("[^"]*"|[^,"])+/g) ?? []).map((p) => p.trim()).filter(Boolean);
+/** The name in a From header, or the address when there is none. */
+export const nameOf = (from: string) => from.replace(/\s*<[^>]*>\s*$/, '').replace(/^"|"$/g, '').trim() || addressOf(from);

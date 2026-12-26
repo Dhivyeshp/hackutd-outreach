@@ -4,7 +4,7 @@ import { prisma } from './db';
 import { draftPrompt, type DraftInput } from './draft-reply';
 import { GmailError, type GmailClient } from './gmail';
 import { andOthers, NO_COPIES, tidyCopies, type Copies } from './copies';
-import { addressOf, headerValue, people } from './gmail-parse';
+import { addressOf, headerValue, nameOf, people } from './gmail-parse';
 import { htmlToText } from './html';
 import { HttpError } from './http';
 import { ownChat } from './mail-chat';
@@ -37,7 +37,6 @@ export interface Row {
   contact: string | null;
 }
 
-const nameOf = (from: string) => from.replace(/\s*<[^>]*>\s*$/, '').replace(/^"|"$/g, '').trim() || addressOf(from);
 
 export function rowOf(t: Thread, me: string, contact: string | null = null): Row | null {
   const messages = (t.messages ?? []).filter((m) => !m.labelIds?.includes('TRASH') || t.messages!.every((x) => x.labelIds?.includes('TRASH')));
