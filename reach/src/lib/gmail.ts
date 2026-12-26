@@ -66,6 +66,23 @@ export class GmailClient {
     return res.data.messages ?? [];
   }
 
+  /** Newest conversations first, for one folder or search. */
+  async listThreads(q: string, maxResults: number, pageToken?: string) {
+    const res = await this.call(QUOTA_COST.threadsList, () => this.api.users.threads.list({ userId: 'me', q, maxResults, pageToken, includeSpamTrash: /\bin:(spam|trash)\b/.test(q) }));
+    return { threads: res.data.threads ?? [], next: res.data.nextPageToken ?? null };
+  }
+
+  /** A conversation's senders, subject and labels, without its text. */
+  async getThreadHeaders(id: string) {
+    const res = await this.call(QUOTA_COST.threadsGet, () => this.api.users.threads.get({ userId: 'me', id, format: 'metadata', metadataHeaders: ['From', 'To', 'Subject'] }));
+    return res.data;
+  }
+
+  async inboxCounts(): Promise<{ total: number; unread: number }> {
+    const res = await this.call(QUOTA_COST.labelsGet, () => this.api.users.labels.get({ userId: 'me', id: 'INBOX' }));
+    return { total: res.data.threadsTotal ?? 0, unread: res.data.threadsUnread ?? 0 };
+  }
+
   async getMessage(id: string) {
     const res = await this.call(QUOTA_COST.messagesGet, () => this.api.users.messages.get({ userId: 'me', id, format: 'full' }));
     return res.data;

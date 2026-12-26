@@ -7,30 +7,18 @@ import { draftOf, saveDraft, say, SENT_EVENT, sendSoon, useOutbox } from '@/lib/
 import type { Kind } from '@/lib/kind';
 import { STAGE_LABEL, STAGES, type Stage } from '@/lib/stage';
 import { announceInbox } from './KindContext';
-import { EmailBody, Pictures } from './EmailBody';
+import { EmailThread, type ThreadEmail } from './EmailThread';
 import { KeyButton, useKeys } from './Mailbox';
 import { ContactCard } from './MailList';
 import { TeamChat } from './TeamChat';
-import { Button, Loading, Notice, ago, inputCls, linkCls, plural } from './ui';
+import { Button, Loading, Notice, inputCls, linkCls, plural } from './ui';
 
-interface Email {
-  id: string;
-  mine: boolean;
-  from: string;
-  at: string;
-  text: string;
-  html: string | null;
-  forwarded: boolean;
-  pictures: { src: string; name: string }[];
-  attachments: string[];
-  automatic: boolean;
-}
 interface Data {
   contact: { id: string; kind: Kind; email: string; name: string; org: string; title: string; notes: string; status: string; stage: Stage; followUps: number; answered: boolean; threadId: string | null };
   poc: string | null;
   mine: boolean;
   canEdit: boolean;
-  emails: Email[];
+  emails: ThreadEmail[];
   problem: string | null;
   lastId: string | null;
   followUp: { due: string; text: string } | null;
@@ -43,7 +31,6 @@ interface Work {
 }
 const day = (d: string) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
-const card = 'rounded-[8px] bg-white px-5 py-4 ring-1 ring-black/5';
 const quiet = 'text-muted hover:text-ink hover:underline disabled:opacity-45';
 
 /** One contact: the emails in the middle, what to do next under them, and the team's chat beside them. */
@@ -51,7 +38,6 @@ export function Conversation({ id }: { id: string }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
   const [text, setText] = useState('');
-  const [shown, setShown] = useState<string[]>([]);
   const outgoing = useOutbox().sending[id];
   const [busy, setBusy] = useState<'' | 'draft' | 'other'>('');
   const [near, setNear] = useState<{ next?: string; prev?: string }>({});
@@ -90,11 +76,14 @@ export function Conversation({ id }: { id: string }) {
     if (count) thread.current?.scrollTo({ top: thread.current.scrollHeight });
   }, [count]);
 
-  const open = (to?: string) => to && router.push(`/c/${to}`);
+  // Back to wherever they came from: the inbox, a search, or what needs them.
+  const back = () => (window.history.length > 1 ? router.back() : router.push('/todo'));
+  // Replace, so Back still leads to the list and not through everyone in between.
+  const open = (to?: string) => to && router.replace(`/c/${to}`);
   const canAnswer = !!data?.mine && data.contact.status === 'REPLIED';
   const canFollowUp = !!data?.mine && !!data.followUp && new Date(data.followUp.due) <= new Date();
   useKeys({
-    escape: () => router.push('/'),
+    escape: back,
     j: near.next ? () => open(near.next) : undefined,
     k: near.prev ? () => open(near.prev) : undefined,
     r: (canAnswer || canFollowUp) && !outgoing ? () => box.current?.focus() : undefined,
@@ -120,7 +109,7 @@ export function Conversation({ id }: { id: string }) {
       setBusy('');
     }
   }
-  const send = () => data && sendSoon({ id, who: data.contact.name || data.contact.org || data.contact.email, type: canAnswer ? 'reply' : 'followup', text, lastId: data.lastId });
+  const send = () => data && sendSoon({ id, who: data.contact.name || data.contact.org || data.contact.email, text, url: `/api/contacts/${id}/send`, page: `/c/${id}`, body: { type: canAnswer ? 'reply' : 'followup', text, lastId: data.lastId } });
   const draft = () =>
     run('draft', async () => {
       if (text.trim() && !window.confirm('Replace what you have written with an AI draft?')) return '';
@@ -155,12 +144,12 @@ export function Conversation({ id }: { id: string }) {
   return (
     <div className="flex min-h-0 flex-1">
       <section aria-label="Emails" className={`min-h-0 min-w-0 flex-1 flex-col ${tab === 'emails' ? 'flex' : 'hidden'} lg:flex`}>
-        <div ref={thread} className="min-h-0 flex-1 overflow-y-auto bg-[#f7f7f8] px-4 md:px-8">
-          <div className="page-in mx-auto max-w-[46rem] pb-10 pt-6 md:pt-8">
-            <div className="space-y-3">
-              <header className="!mb-5 px-1">
+        <div ref={thread} className="min-h-0 flex-1 overflow-y-auto px-4 md:px-8">
+          <div className="page-in max-w-[60rem] pb-10 pt-6 md:pt-8">
+            <div>
+              <header className="mb-2 px-1">
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-                  <h1 className="min-w-0 break-words text-2xl font-bold leading-tight">{title}</h1>
+                  <h1 className="min-w-0 break-words font-sans text-[22px] font-normal leading-tight tracking-normal">{title}</h1>
                   {data.canEdit ? (
                     <select className={`${inputCls} !w-auto`} aria-label="Status" disabled={!!busy} value={c.stage} onChange={(e) => setStage(e.target.value as Stage)}>
                       {STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
@@ -173,47 +162,17 @@ export function Conversation({ id }: { id: string }) {
                 {c.notes && <p className="mt-2 text-sm lg:hidden"><span className="text-muted">Notes: </span>{c.notes}</p>}
               </header>
               {data.problem && <Notice tone="red">{data.problem}</Notice>}
-              {data.emails.map((e, i) => {
-                const from = e.mine ? writer : e.from.replace(/\s*<.*>$/, '').replace(/^"|"$/g, '');
-                // Long threads fold to one line per older email, like any inbox.
-                if (i < data.emails.length - 2 && !shown.includes(e.id))
-                  return (
-                    <button key={e.id} type="button" onClick={() => setShown([...shown, e.id])} className={`flex w-full items-baseline gap-4 rounded-[8px] bg-white/60 px-5 py-2.5 text-left text-sm ring-1 ring-black/5 hover:bg-white ${i < data.emails.length - 3 && !shown.includes(data.emails[i + 1].id) ? '!mb-1' : ''}`}>
-                      <b className="w-36 shrink-0 truncate font-bold">{from}</b>
-                      <span className="min-w-0 flex-1 truncate text-muted">{e.text.replace(/\s+/g, ' ').slice(0, 200)}</span>
-                      <span className="shrink-0 text-xs text-muted">{ago(e.at)}</span>
-                    </button>
-                  );
-                return (
-                  <article key={e.id} className={card}>
-                    <p className="mb-1.5 flex items-baseline justify-between gap-4">
-                      <b className="text-sm font-bold">{from}</b>
-                      <span className="shrink-0 text-xs text-muted">{ago(e.at)}{e.automatic && ', automatic reply'}</span>
-                    </p>
-                    <EmailBody html={e.html} text={e.text} forwarded={e.forwarded} from={from ?? 'the POC'} />
-                    <Pictures items={e.pictures} />
-                    {e.attachments.length > 0 && <p className="mt-2 text-sm text-muted">Attached: {e.attachments.join(', ')}. Open it in Gmail.</p>}
-                  </article>
-                );
-              })}
+              <EmailThread emails={data.emails} mine={writer ?? 'the POC'} outgoing={outgoing?.text} />
               {!data.emails.length && !data.problem && (
                 <p>{c.status === 'QUEUED' || c.status === 'SENDING' ? 'The first email is on its way out.' : c.status === 'IN_REVIEW' ? 'The first email is waiting for a lead to approve it.' : 'SPARK has not emailed them yet.'} You can already talk about them in the team chat.</p>
               )}
 
-              {outgoing ? (
-                <article className={card}>
-                  <p className="mb-1.5 flex items-baseline justify-between gap-4">
-                    <b className="text-sm font-bold">You</b>
-                    <span className="shrink-0 text-sm text-muted">sending…</span>
-                  </p>
-                  <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-muted">{outgoing.text}</div>
-                </article>
-              ) : (answering || followingUp) && data.lastId ? (
-                <div className="rounded-[8px] bg-white shadow-[0_6px_24px_-10px_rgb(0_0_0/0.25)] ring-1 ring-black/10 focus-within:ring-black/30">
+              {outgoing ? null : (answering || followingUp) && data.lastId ? (
+                <div className="mt-3 rounded-xl bg-white shadow-[0_1px_3px_rgb(0_0_0/0.14),0_4px_12px_-4px_rgb(0_0_0/0.12)] ring-1 ring-black/5 focus-within:ring-black/25 sm:ml-[3.25rem]">
                   <p className="px-5 pt-4 text-sm text-muted">{answering ? `Reply to ${c.name || c.email}` : `No answer yet. Send ${c.followUps ? 'a second' : 'a'} follow-up?`}</p>
                   <textarea
                     ref={box}
-                    className="block max-h-[50dvh] min-h-28 w-full resize-none bg-transparent px-5 py-3 text-[15px] leading-relaxed outline-none [field-sizing:content] placeholder:text-[#767676]"
+                    className="block max-h-[50dvh] min-h-28 w-full resize-none bg-transparent px-5 py-3 text-[15px] leading-relaxed !outline-none [field-sizing:content] placeholder:text-[#767676]"
                     aria-label={answering ? 'Your reply' : 'Your follow-up'}
                     placeholder="Write your reply"
                     maxLength={10_000}
@@ -261,7 +220,7 @@ export function Conversation({ id }: { id: string }) {
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 bg-[#f7f7f8] px-4 py-2.5 text-xs text-muted md:px-8">
-          <KeyButton k="Esc" onClick={() => router.push('/')}>Inbox</KeyButton>
+          <KeyButton k="Esc" onClick={back}>Back</KeyButton>
           {(answering || followingUp) && data.lastId && <span className="hidden md:block"><KeyButton k="R" onClick={() => box.current?.focus()}>{answering ? 'Reply' : 'Edit'}</KeyButton></span>}
           {answering && !c.answered && <KeyButton k="E" disabled={!!busy} onClick={() => put('answered')}>No reply needed</KeyButton>}
           {followingUp && <KeyButton k="H" disabled={!!busy} onClick={() => put('later')}>Not now</KeyButton>}
@@ -273,7 +232,7 @@ export function Conversation({ id }: { id: string }) {
           </span>
         </div>
       </section>
-      <aside className={`min-h-0 w-full flex-col bg-white lg:flex lg:w-[300px] lg:shrink-0 ${tab === 'chat' ? 'flex' : 'hidden'}`}>
+      <aside className={`min-h-0 w-full flex-col border-l border-line bg-white lg:flex lg:w-[300px] lg:shrink-0 ${tab === 'chat' ? 'flex' : 'hidden'}`}>
         <button type="button" onClick={() => setTab('emails')} className={`${linkCls} mx-5 mt-4 self-start text-sm lg:hidden`}>Back to the emails</button>
         <div className="hidden max-h-[40%] shrink-0 overflow-y-auto border-b border-line px-5 pb-5 pt-6 lg:block">
           <ContactCard org={c.org} name={c.name} email={c.email} title={c.title} stage={c.stage} notes={c.notes} poc={data.poc} />

@@ -1,22 +1,24 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { signOut } from 'next-auth/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CommandMenu, openSearch } from './CommandMenu';
 import { AlertsButton, AlertsOffer, InstallButton } from './AppSetup';
 import { Compose } from './Compose';
 import { KindBoundary, KindProvider, useInboxCount, useKind, useWaiting } from './KindContext';
+import { Glyph, type Icon } from './Glyph';
 import { useKeys } from './Mailbox';
 import { NoTeam } from './NoTeam';
 import { Toast } from './Toast';
 import { TEAM, type Kind } from '@/lib/kind';
 import { badge, checkAlerts, forgetBrowser, onOpen } from '@/lib/device';
+import { checkUnread, useUnread } from '@/lib/mailbox';
 import { forgetDrafts } from '@/lib/outbox';
+import { poll } from '@/lib/poll';
 import type { ShellUser } from '@/lib/shell-user';
 
-type Icon = 'inbox' | 'sent' | 'people' | 'approve' | 'results' | 'template' | 'team' | 'write' | 'search' | 'menu';
 interface NavItem {
   href: string;
   label: string;
@@ -24,10 +26,18 @@ interface NavItem {
   /** Press G, then this. */
   k: string;
 }
-const EVERYONE: NavItem[] = [
+/** Your own Gmail, with what SPARK wants from you right under the inbox. */
+const MAIL: NavItem[] = [
   { href: '/', label: 'Inbox', k: 'I', icon: 'inbox' },
-  { href: '/activity', label: 'Sent', k: 'S', icon: 'sent' },
+  { href: '/todo', label: 'Needs you', k: 'N', icon: 'todo' },
+  { href: '/?box=starred', label: 'Starred', k: 'W', icon: 'star' },
+  { href: '/?box=sent', label: 'Sent', k: 'S', icon: 'sent' },
+  { href: '/?box=drafts', label: 'Drafts', k: 'D', icon: 'draft' },
+  { href: '/?box=all', label: 'All mail', k: 'M', icon: 'all' },
+];
+const OUTREACH: NavItem[] = [
   { href: '/contacts', label: 'Contacts', k: 'P', icon: 'people' },
+  { href: '/activity', label: 'Tracking', k: 'E', icon: 'activity' },
 ];
 const LEAD: NavItem[] = [
   { href: '/admin/approvals', label: 'Approvals', k: 'A', icon: 'approve' },
@@ -35,8 +45,9 @@ const LEAD: NavItem[] = [
   { href: '/admin/template', label: 'Template', k: 'T', icon: 'template' },
   { href: '/admin/organizers', label: 'Team', k: 'O', icon: 'team' },
 ];
+const SLIM = 'spark.slim';
 /** Pages that fill the window and scroll inside: the inboxes, the sheet and the board. */
-const FULL = new Set(['/', '/activity', '/contacts', '/admin/approvals', '/review']);
+const FULL = new Set(['/', '/todo', '/activity', '/contacts', '/admin/approvals', '/review']);
 /** Pages built around a wide table or two columns. */
 const WIDE = new Set(['/admin/template', '/admin/organizers']);
 
@@ -53,6 +64,7 @@ export function Shell({ user, children }: { user: ShellUser; children: ReactNode
 function Frame({ children }: { children: ReactNode }) {
   const { kind, setKind, user } = useKind();
   const pathname = usePathname();
+  const params = useSearchParams();
   const isLead = user.leads.includes(kind);
   const leadPages = isLead ? LEAD.filter((i) => user.isAdmin || i.href !== '/admin/organizers') : [];
   // The server refuses the data either way; this is so the page says why instead of showing errors.
@@ -65,23 +77,49 @@ function Frame({ children }: { children: ReactNode }) {
   const waiting = useWaiting(user.leads.length > 0);
   // Import lives under Contacts, review and conversations under Inbox.
   const onContact = pathname.startsWith('/c/');
-  const current = pathname === '/admin/import' ? '/contacts' : pathname === '/review' || onContact ? '/' : pathname;
+  const onMail = pathname.startsWith('/mail/');
+  const search = pathname === '/' ? (params.get('q') ?? '') : '';
+  const folder = params.get('box');
+  const current = pathname === '/admin/import' ? '/contacts' : pathname === '/review' || onContact ? '/todo' : pathname === '/' ? (search ? '' : folder && folder !== 'inbox' ? `/?box=${folder}` : '/') : onMail ? '' : pathname;
+  const hasTeam = user.teams.length > 0;
+  const unread = useUnread();
+  useEffect(() => {
+    if (!hasTeam) return;
+    void checkUnread();
+    return poll(checkUnread, 120_000);
+  }, [hasTeam]);
   const inbox = useInboxCount();
-  const menuCount = waiting.FACULTY + waiting.SPONSOR;
   useEffect(() => void checkAlerts(), []);
   useEffect(() => badge(inbox), [inbox]);
   const router = useRouter();
   useEffect(() => onOpen((url) => router.push(url)), [router]);
   const [composing, setComposing] = useState(false);
+  const [slim, setSlim] = useState(false);
+  useEffect(() => {
+    try {
+      setSlim(localStorage.getItem(SLIM) === '1');
+    } catch {
+      /* stays wide */
+    }
+  }, []);
+  const turnSlim = () => {
+    setSlim(!slim);
+    try {
+      localStorage.setItem(SLIM, slim ? '0' : '1');
+    } catch {
+      /* only until reload */
+    }
+  };
+  const find = useRef<HTMLInputElement>(null);
   const drawer = useRef<HTMLDialogElement>(null);
   const compose = () => {
     drawer.current?.close();
     setComposing(true);
   };
-  useKeys({ c: composing ? undefined : compose, '/': openSearch });
+  useKeys({ c: composing ? undefined : compose, '/': () => (find.current?.offsetParent ? find.current.focus() : openSearch()) });
 
   // G then a letter goes to a page. Caught first, so the letter doesn't also do what it does on this screen.
-  const pages = [...EVERYONE, ...leadPages];
+  const pages = [...MAIL, ...OUTREACH, ...leadPages];
   const goTo = useRef<(k: string) => boolean>(() => false);
   useEffect(() => {
     goTo.current = (k) => {
@@ -106,7 +144,7 @@ function Frame({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
-  const full = (FULL.has(pathname) || onContact) && !offLimits;
+  const full = (FULL.has(pathname) || onContact || onMail) && !offLimits;
   const body = (
     <KindBoundary keep={pathname === '/admin/import'}>
       {offLimits ? <p className="text-sm">{offLimits}</p> : children}
@@ -116,87 +154,112 @@ function Frame({ children }: { children: ReactNode }) {
   // One contact belongs to one team, so switching leaves it for the other team's inbox.
   const pickTeam = (k: Kind) => {
     setKind(k);
-    if (onContact) router.push('/');
+    if (onContact) router.push('/todo');
   };
-  const link = (item: NavItem) => {
-    const n = item.href === '/' ? inbox : item.href === '/admin/approvals' ? waiting[kind] : 0;
+  const link = (item: NavItem, small: boolean) => {
+    const on = current === item.href;
+    const n = item.href === '/' ? unread : item.href === '/todo' ? inbox : item.href === '/admin/approvals' ? waiting[kind] : 0;
     return (
-      <Link key={item.href} href={item.href} onClick={() => drawer.current?.close()} aria-current={current === item.href ? 'page' : undefined} className={`flex items-center gap-3 rounded-[6px] px-3 py-1.5 ${current === item.href ? 'bg-black/[0.06] font-bold' : 'hover:bg-black/[0.04]'}`}>
+      <Link key={item.href} href={item.href} onClick={() => drawer.current?.close()} aria-current={on ? 'page' : undefined} aria-label={small ? item.label : undefined} title={`${item.label} (G then ${item.k})`} className={`relative flex h-8 items-center rounded-full text-ink ${small ? 'mx-auto w-14 justify-center' : 'gap-4 pl-4 pr-4'} ${on ? 'bg-[#ffd9e6] font-bold' : 'hover:bg-black/[0.06]'}`}>
         <Glyph name={item.icon} />
-        {item.label}
-        {n > 0 && <span className="text-xs tabular-nums text-muted" aria-label={`${n} waiting`}>{n}</span>}
-        <Kbd>G {item.k}</Kbd>
+        {!small && <span className={`truncate ${n > 0 ? 'font-bold' : ''}`}>{item.label}</span>}
+        {n > 0 && (small ? <span aria-hidden className="absolute right-3 top-1 size-2 rounded-full bg-scarlet ring-2 ring-[#f6f8fc]" /> : <span className={`ml-auto text-xs tabular-nums ${on ? 'font-bold' : ''}`} aria-label={`${n} waiting`}>{n.toLocaleString()}</span>)}
       </Link>
     );
   };
-  const side = (
-    <div className="flex h-full flex-col overflow-y-auto px-3 pb-4 text-sm">
-      {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG, nothing to optimise */}
-      <img src="/brand/hackutd-on-light.svg" alt="HackUTD" width={98} height={28} className={`mx-3 mb-5 mt-5 shrink-0 self-start`} />
-      <nav aria-label="Main" className="space-y-0.5">
-        {EVERYONE.map(link)}
-        {leadPages.length > 0 && <p className="px-3 pb-1 pt-5 text-xs text-muted">Leading {TEAM[kind].name}</p>}
-        {leadPages.map(link)}
-      </nav>
-      <div className="mt-auto space-y-3 pt-6 text-sm">
-        <div className="space-y-0.5">
-          <InstallButton className="w-full rounded-[6px] px-3 py-1.5 text-left hover:bg-black/[0.04]" />
-          <AlertsButton className="w-full rounded-[6px] px-3 py-1.5 text-left hover:bg-black/[0.04]" />
-        </div>
-        {user.teams.length > 1 && (
-          <div role="group" aria-label="Team" className="grid grid-cols-2 rounded-[6px] bg-black/[0.07] p-0.5">
-            {user.teams.map((k) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={kind === k}
-                title={TEAM[k].does}
-                onClick={() => pickTeam(k)}
-                className={`rounded-[5px] py-1 ${kind === k ? 'bg-white font-bold shadow-sm' : 'text-[#555] hover:text-ink'}`}
-              >
-                {TEAM[k].name}
-                {kind !== k && waiting[k] > 0 && <span className="ml-1.5 text-xs font-bold text-ink" aria-label={`${waiting[k]} to approve`}>{waiting[k]}</span>}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="flex items-baseline justify-between gap-3 px-3">
-          <span className="truncate" title={user.email}>{user.name || user.email}</span>
-          <button type="button" onClick={async () => { forgetDrafts(); badge(0); await forgetBrowser().catch(() => {}); void signOut({ callbackUrl: '/' }); }} className="shrink-0 text-[#555] hover:text-ink hover:underline">Sign out</button>
-        </div>
-      </div>
+  const nav = (small: boolean) => (
+    <nav aria-label="Main" className={small ? '' : 'pr-3'}>
+      {MAIL.map((i) => link(i, small))}
+      {small ? <hr className="mx-4 my-3 border-black/10" /> : <p className="pb-1.5 pl-4 pt-5 text-[13px] font-medium">Outreach</p>}
+      {OUTREACH.map((i) => link(i, small))}
+      {leadPages.length > 0 && (small ? <hr className="mx-4 my-3 border-black/10" /> : <p className="pb-1.5 pl-4 pt-5 text-[13px] font-medium">Leading {TEAM[kind].name}</p>)}
+      {leadPages.map((i) => link(i, small))}
+    </nav>
+  );
+  const teams = user.teams.length > 1 && (
+    <div role="group" aria-label="Team" className="flex rounded-full bg-black/[0.07] p-0.5 text-sm">
+      {user.teams.map((k) => (
+        <button key={k} type="button" aria-pressed={kind === k} title={TEAM[k].does} onClick={() => pickTeam(k)} className={`flex-1 rounded-full px-3.5 py-1 ${kind === k ? 'bg-white font-bold shadow-sm' : 'text-[#555] hover:text-ink'}`}>
+          {TEAM[k].name}
+          {kind !== k && waiting[k] > 0 && <span className="ml-1.5 text-xs font-bold text-ink" aria-label={`${waiting[k]} to approve`}>{waiting[k]}</span>}
+        </button>
+      ))}
     </div>
   );
+  const leave = async () => {
+    forgetDrafts();
+    badge(0);
+    await forgetBrowser().catch(() => {});
+    void signOut({ callbackUrl: '/' });
+  };
+  const settings = (
+    <>
+      <InstallButton className="w-full rounded-full px-4 py-1.5 text-left hover:bg-black/[0.06]" />
+      <AlertsButton className="w-full rounded-full px-4 py-1.5 text-left hover:bg-black/[0.06]" />
+    </>
+  );
+  const logo = <img src="/brand/hackutd-on-light.svg" alt="HackUTD" width={105} height={30} className="shrink-0" />; // eslint-disable-line @next/next/no-img-element -- a small static SVG
 
   return (
-    <div className="flex h-dvh flex-col">
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2 md:hidden">
-          <button type="button" aria-label="Menu" className="p-1.5" onClick={() => drawer.current?.showModal()}><Glyph name="menu" /></button>
-          <span className="font-bold">{[...EVERYONE, ...LEAD].find((i) => i.href === current)?.label}</span>
-          <button type="button" className="ml-auto p-1.5" aria-label="Search" onClick={openSearch}><Glyph name="search" /></button>
-          <button type="button" className="p-1.5" aria-label="New email" onClick={compose}><Glyph name="write" /></button>
-        </header>
-        {/* All that stays on screen: the menu, search, a new email, and which team's mail this is. */}
-        <div className="hidden w-14 shrink-0 flex-col items-center gap-1 py-3.5 md:flex">
-          <RailButton label={menuCount ? `Menu, ${menuCount} to approve` : 'Menu'} icon="menu" dot={menuCount > 0} onClick={() => drawer.current?.showModal()} />
-          <RailButton label="New email" hint="C" icon="write" onClick={compose} />
-          <RailButton label="Search" hint="⌘K" icon="search" onClick={openSearch} />
-          {user.teams.length > 1 && (
-            <div role="group" aria-label="Team" className="mt-auto space-y-1.5">
-              {user.teams.map((k) => (
-                <button key={k} type="button" aria-label={TEAM[k].name} aria-pressed={kind === k} title={`${TEAM[k].name}, ${TEAM[k].does.toLowerCase()}`} onClick={() => pickTeam(k)} className={`flex size-8 items-center justify-center rounded-[8px] text-xs font-bold ${kind === k ? 'bg-ink text-white' : 'bg-black/[0.06] text-muted hover:text-ink'}`}>
-                  {TEAM[k].name[0]}
-                </button>
-              ))}
-            </div>
-          )}
+    <div className="flex h-dvh flex-col bg-[#f6f8fc]">
+      <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2 md:hidden">
+        <button type="button" aria-label="Menu" className="p-1.5" onClick={() => drawer.current?.showModal()}><Glyph name="menu" /></button>
+        <span className="font-bold">{search ? 'Search' : ([...MAIL, ...OUTREACH, ...LEAD].find((i) => i.href === current)?.label ?? 'Email')}</span>
+        <button type="button" className="ml-auto p-1.5" aria-label="Search" onClick={openSearch}><Glyph name="search" /></button>
+        <button type="button" className="p-1.5" aria-label="New email" onClick={compose}><Glyph name="write" /></button>
+      </header>
+      <header className="hidden h-16 shrink-0 items-center gap-4 pl-4 pr-4 md:flex">
+        <div className={`flex shrink-0 items-center gap-3 ${slim ? '' : 'lg:w-56'}`}>
+          <button type="button" aria-label="Main menu" aria-expanded={!slim} title="Main menu" onClick={turnSlim} className="grid size-10 place-items-center rounded-full text-[#55555c] hover:bg-black/[0.06]"><Glyph name="menu" /></button>
+          {logo}
         </div>
-        <dialog ref={drawer} aria-label="Menu" onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()} className="drawer m-0 h-dvh max-h-none w-64 bg-white p-0 text-ink shadow-2xl backdrop:bg-black/20">{side}</dialog>
+        <form
+          role="search"
+          className="relative max-w-[720px] flex-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = find.current?.value.trim();
+            router.push(q ? `/?${new URLSearchParams({ q })}` : '/');
+            find.current?.blur();
+          }}
+        >
+          <span aria-hidden className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#55555c]"><Glyph name="search" /></span>
+          <input key={search} ref={find} defaultValue={search} type="search" aria-label="Search mail" placeholder="Search mail" autoComplete="off" onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.blur()} className="h-12 w-full rounded-full bg-[#e9eef6] pl-12 pr-44 text-[15px] !outline-none placeholder:text-[#5c5f66] focus:bg-white focus:shadow-[0_1px_4px_rgb(0_0_0/0.28)]" />
+          <button type="button" onClick={openSearch} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full px-3 py-1.5 text-xs text-[#55555c] hover:bg-black/[0.06] hover:text-ink">Find a contact <kbd className="font-sans">⌘K</kbd></button>
+        </form>
+        <div className="ml-auto flex shrink-0 items-center gap-3">
+          {teams}
+          <details className="group relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && e.currentTarget.removeAttribute('open')}>
+            <summary aria-label="Account" title={user.email} className="grid size-9 cursor-pointer list-none place-items-center rounded-full bg-ink text-sm font-medium text-white [&::-webkit-details-marker]:hidden">{(user.name || user.email)[0]?.toUpperCase()}</summary>
+            <div tabIndex={-1} className="absolute right-0 top-11 z-40 w-72 rounded-2xl bg-white p-3 text-sm shadow-[0_4px_24px_rgb(0_0_0/0.2)]">
+              <p className="px-4 pb-3 pt-2"><b className="block truncate font-bold">{user.name || user.email}</b>{user.name && <span className="block truncate text-muted">{user.email}</span>}</p>
+              {settings}
+              <button type="button" onClick={leave} className="w-full rounded-full px-4 py-1.5 text-left hover:bg-black/[0.06]">Sign out</button>
+            </div>
+          </details>
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1 md:pb-3 md:pr-3">
+        <div className={`hidden shrink-0 flex-col overflow-y-auto pb-4 text-sm md:flex ${slim ? 'w-[72px]' : 'w-60'}`}>
+          <button type="button" aria-label="New email" title="New email (C)" onClick={compose} className={`mb-4 mt-1 flex h-14 shrink-0 items-center rounded-2xl bg-[#ffc7da] font-medium transition-shadow hover:shadow-[0_2px_6px_rgb(0_0_0/0.22)] ${slim ? 'mx-auto w-14 justify-center' : 'ml-2 gap-3 self-start pl-4 pr-6'}`}><Glyph name="write" />{!slim && 'Compose'}</button>
+          {nav(slim)}
+        </div>
+        <dialog ref={drawer} aria-label="Menu" onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()} className="drawer m-0 h-dvh max-h-none w-72 bg-[#f6f8fc] p-0 text-ink shadow-2xl backdrop:bg-black/20">
+          <div className="flex h-full flex-col overflow-y-auto pb-4 text-sm">
+            <div className="p-5">{logo}</div>
+            {nav(false)}
+            <div className="mt-auto space-y-2 px-3 pt-6">
+              {teams}
+              {settings}
+              <div className="flex items-baseline justify-between gap-3 px-4"><span className="truncate" title={user.email}>{user.name || user.email}</span><button type="button" onClick={leave} className="shrink-0 text-[#555] hover:text-ink hover:underline">Sign out</button></div>
+            </div>
+          </div>
+        </dialog>
         {full ? (
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col">{pathname === '/' && <AlertsOffer />}{body}</main>
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white md:rounded-2xl">{(pathname === '/' || pathname === '/todo') && <AlertsOffer />}{body}</main>
         ) : (
-          <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 md:px-8">
+          <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-white px-4 py-6 md:rounded-2xl md:px-8">
             <div className={`page-in ${WIDE.has(pathname) ? 'max-w-[1600px]' : 'max-w-5xl'}`}>{body}</div>
           </main>
         )}
@@ -207,33 +270,6 @@ function Frame({ children }: { children: ReactNode }) {
     </div>
   );
 }
-
-function RailButton({ label, hint, icon, dot, onClick }: { label: string; hint?: string; icon: Icon; dot?: boolean; onClick: () => void }) {
-  return (
-    <button type="button" aria-label={label} title={hint ? `${label} (${hint})` : label} onClick={onClick} className="relative flex size-9 items-center justify-center rounded-[8px] text-[#55555c] hover:bg-black/[0.05] hover:text-ink">
-      <Glyph name={icon} />
-      {dot && <span aria-hidden className="absolute right-1 top-1 size-2 rounded-full bg-scarlet ring-2 ring-white" />}
-    </button>
-  );
-}
-
-const Kbd = ({ children }: { children: ReactNode }) => <kbd aria-hidden className="ml-auto hidden font-sans text-[11px] text-muted md:inline">{children}</kbd>;
-
-const PATHS: Record<Icon, string> = {
-  inbox: 'M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6z',
-  sent: 'M21 3 3 10.5l7 3 3 7.5zM21 3 10 13.5',
-  people: 'M4 4h16v16H4zM4 9.5h16M4 14.5h16M10 9.5V20',
-  approve: 'M4 12.5 9.5 18 20 6.5',
-  results: 'M5 20v-7M12 20V4M19 20v-11',
-  template: 'M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h5',
-  team: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 6M18 14.8c2.2.8 3.5 2.6 3.5 5.2',
-  write: 'M4 20l1-4.5L16.5 4l3.5 3.5L8.5 19zM14 6.5l3.5 3.5',
-  search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 21 21',
-  menu: 'M3 6h18M3 12h18M3 18h18',
-};
-export const Glyph = ({ name }: { name: Icon }) => (
-  <svg aria-hidden viewBox="0 0 24 24" width={18} height={18} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round" className="shrink-0"><path d={PATHS[name]} /></svg>
-);
 
 export function PageTitle({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (

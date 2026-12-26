@@ -1,4 +1,5 @@
 import type { Contact, User } from '@prisma/client';
+import { z } from 'zod';
 import { isPlainHtml, textToHtml, appendFooter, renderTemplate } from './template';
 import { prisma } from './db';
 import { getCampaign, pauseEveryone, pauseUser } from './engine';
@@ -21,6 +22,7 @@ export interface Email {
   /** From the POC or anyone else at HackUTD. */
   ours: boolean;
   from: string;
+  to: string;
   at: Date;
   text: string;
   /** The sender's own formatting, unsafe until EmailBody has shown it. Null when the text says it all. */
@@ -30,20 +32,22 @@ export interface Email {
   attachments: string[];
   automatic: boolean;
 }
-type Raw = Awaited<ReturnType<typeof openThread>>[number];
+export type Raw = Awaited<ReturnType<typeof openThread>>[number];
 type Threaded = Contact & { assignedTo: User | null };
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-function toEmail(m: Raw, poc: User, c: Contact): Email {
+/** `pictures` is the address that serves this conversation's pictures. */
+export function toEmail(m: Raw, poc: Pick<User, 'email'>, contactEmail: string, pictureUrl: string): Email {
   const full = readableText(m.payload).trim();
   const mine = isFrom(m, poc);
-  const { html, pictures } = richBody(m.payload, (part) => `/api/contacts/${c.id}/picture?m=${m.id}&p=${part}`);
+  const { html, pictures } = richBody(m.payload, (part) => `${pictureUrl}?m=${m.id}&p=${part}`);
   return {
     id: m.id ?? '',
     mine,
-    ours: mine || isTeammate(m, c.email),
+    ours: mine || isTeammate(m, contactEmail),
     from: headerValue(m.payload, 'From'),
+    to: headerValue(m.payload, 'To'),
     at: receivedAt(m.internalDate),
     text: stripQuoted(full).replace(/\n{3,}/g, '\n\n').trim() || full,
     html: html && !(mine && isPlainHtml(html)) ? html : null,
@@ -58,7 +62,7 @@ const gmailProblem = (e: GmailError) =>
   new HttpError(e.kind === 'rate_limit' ? 429 : 502, e.kind === 'auth' ? "This POC's Gmail needs to be connected again from the Inbox" : isStaging() ? e.message : `Gmail said: ${e.message}`, `E_GMAIL_${e.kind.toUpperCase()}`);
 
 /** Run something against the POC's Gmail, count its quota, and turn Gmail's errors into something readable. */
-async function withGmail<T>(poc: User, work: (gmail: GmailClient) => Promise<T>): Promise<T> {
+export async function withGmail<T>(poc: User, work: (gmail: GmailClient) => Promise<T>): Promise<T> {
   const gmail = GmailClient.forRefreshToken(poc.encryptedRefreshToken!);
   try {
     return await work(gmail);
@@ -75,25 +79,26 @@ export async function readConversation(c: Threaded): Promise<Email[]> {
   if (!c.gmailThreadId) return [];
   if (!poc?.encryptedRefreshToken || !poc.gmailConnected) throw new HttpError(409, `${poc?.name || 'The POC'} has to connect Gmail before these emails can be shown`, 'E_GMAIL_NOT_CONNECTED');
   const thread = { id: c.id, email: c.email, gmailThreadId: c.gmailThreadId };
-  return (await withGmail(poc, (gmail) => openThread(poc, thread, gmail))).map((m) => toEmail(m, poc, c));
+  return (await withGmail(poc, (gmail) => openThread(poc, thread, gmail))).map((m) => toEmail(m, poc, c.email, `/api/contacts/${c.id}/picture`));
 }
 
 /** Vercel can't answer with more than about 4.5 MB. */
 const MAX_PICTURE = 4_000_000;
 
-/** One picture out of this contact's conversation, and nothing else from the POC's inbox. */
-export async function readPicture(c: Threaded, messageId: string, partId: string): Promise<{ type: string; data: Buffer<ArrayBuffer> }> {
-  const poc = c.assignedTo;
+export const pictureQuery = z.object({ m: z.string().regex(/^\w{1,64}$/), p: z.string().regex(/^[\d.]{1,32}$/) });
+
+/** One picture out of this conversation, and nothing else from the POC's inbox. */
+export async function readPicture(poc: User | null, threadId: string | null, messageId: string, partId: string): Promise<Response> {
   const missing = new HttpError(404, "This picture isn't here any more");
-  if (!c.gmailThreadId || !poc?.encryptedRefreshToken || !poc.gmailConnected) throw missing;
+  if (!threadId || !poc?.encryptedRefreshToken || !poc.gmailConnected) throw missing;
   return withGmail(poc, async (gmail) => {
     const m = await gmail.getMessage(messageId);
-    const part = m.threadId === c.gmailThreadId ? findPart(m.payload, partId) : undefined;
+    const part = m.threadId === threadId ? findPart(m.payload, partId) : undefined;
     if (!part || !isPicture(part)) throw missing;
     const data = Buffer.from(part.body?.data ?? (part.body?.attachmentId ? await gmail.getAttachment(messageId, part.body.attachmentId) : ''), 'base64url');
     if (!data.length) throw missing;
     if (data.length > MAX_PICTURE) throw new HttpError(413, 'This picture is too big to show. Open it in Gmail');
-    return { type: part.mimeType!.toLowerCase(), data };
+    return new Response(data, { headers: { 'Content-Type': part.mimeType!.toLowerCase(), 'Content-Disposition': 'inline', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'private, max-age=86400' } });
   });
 }
 
@@ -101,7 +106,7 @@ export async function readPicture(c: Threaded, messageId: string, partId: string
 const CLAIM_MS = 10 * 60_000;
 
 /** One send per state of the conversation, so a double click or two open tabs can't write twice. */
-async function claim(key: string, userId: string): Promise<boolean> {
+export async function claim(key: string, userId: string): Promise<boolean> {
   await prisma.processedMessage.deleteMany({ where: { id: key, createdAt: { lt: new Date(Date.now() - CLAIM_MS) } } });
   const res = await prisma.processedMessage.createMany({ data: [{ id: key, userId }], skipDuplicates: true });
   return res.count === 1;

@@ -154,16 +154,39 @@ input[type='checkbox'] {
     animation: pop 0.16s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
   }
 
-  /* On the landing page: tied to scrolling. Browsers without scroll timelines just show everything in place. */
-  @supports (animation-timeline: view()) {
-    .reveal,
-    .grow {
-      animation: reveal linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 90%;
+  /* On the landing page: words come into focus, panels settle. All on one long, soft curve. */
+  html:has(.landing-bar) {
+    scroll-behavior: smooth;
+  }
+  .in {
+    --slow: cubic-bezier(0.16, 1, 0.3, 1);
+    transition: opacity 0.9s var(--slow), transform 1.1s var(--slow), filter 0.9s var(--slow);
+  }
+  .in.word { transition-delay: calc(var(--i) * 55ms); }
+  .in.soft { transition-delay: 0.22s; }
+  .in.unseen { opacity: 0; }
+  .in.word.unseen { transform: translateY(0.45em); filter: blur(10px); }
+  .in.soft.unseen { transform: translateY(18px); filter: blur(6px); }
+  .in.panel.unseen { transform: translateY(56px) scale(0.965); }
+  .focus-in {
+    animation: focus-in 1s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i) * 70ms) backwards;
+  }
+  .arrive {
+    perspective: 1600px;
+    animation: arrive 1.3s cubic-bezier(0.16, 1, 0.3, 1) 0.55s backwards;
+  }
+  /* These two follow the scrollbar. Browsers that can't do that show the finished state. */
+  @supports (animation-timeline: scroll()) {
+    .tilt {
+      transform-origin: 50% 0;
+      animation: tilt linear both;
+      animation-timeline: scroll();
+      animation-range: 0 420px;
     }
-    .grow {
-      animation-name: grow;
+    .landing-bar {
+      animation: bar linear both;
+      animation-timeline: scroll();
+      animation-range: 0 80px;
     }
   }
   .press {
@@ -204,11 +227,18 @@ input[type='checkbox'] {
 @keyframes drawer {
   from { transform: translateX(-100%); }
 }
-@keyframes reveal {
-  from { opacity: 0; transform: translateY(48px); }
+@keyframes focus-in {
+  from { opacity: 0; transform: translateY(0.45em); filter: blur(12px); }
 }
-@keyframes grow {
-  from { transform: translateY(40px) scale(0.86); }
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(80px); }
+}
+@keyframes tilt {
+  from { transform: rotateX(9deg) scale(0.955); }
+}
+@keyframes bar {
+  from { box-shadow: 0 1px 0 rgb(0 0 0 / 0); }
+  to { box-shadow: 0 1px 0 rgb(0 0 0 / 0.09); }
 }
 @keyframes dashes {
   to { stroke-dashoffset: -28; }

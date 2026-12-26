@@ -119,7 +119,7 @@ export const POST = handle(async (req: Request) => {
       pushTo([askedBy], {
         title: result.sent ? `${lead.name || lead.email} approved ${result.sent} of ${total}` : `${lead.name || lead.email} sent your emails back`,
         body: choice.note || (result.sent ? 'They go out from your Gmail, one at a time' : 'Open to see which ones'),
-        url: '/',
+        url: '/todo',
         tag: `decided-${choice.batchId}`,
       }),
     );

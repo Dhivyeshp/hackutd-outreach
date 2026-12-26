@@ -6,7 +6,7 @@ import { getCurrentUser } from '@/lib/auth';
 import { shellUser } from '@/lib/shell-user';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Sent mail' };
+export const metadata: Metadata = { title: 'Tracking' };
 
 export default async function ActivityPage() {
   const user = await getCurrentUser();
