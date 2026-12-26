@@ -20,12 +20,26 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export class GmailClient {
   units = 0;
 
-  private constructor(private readonly api: gmail_v1.Gmail) {}
+  private constructor(
+    private readonly api: gmail_v1.Gmail,
+    private readonly token: () => Promise<string | null | undefined>,
+  ) {}
 
   static forRefreshToken(encryptedRefreshToken: string): GmailClient {
     const auth = new google.auth.OAuth2(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET);
     auth.setCredentials({ refresh_token: decryptSecret(encryptedRefreshToken) });
-    return new GmailClient(google.gmail({ version: 'v1', auth }));
+    return new GmailClient(google.gmail({ version: 'v1', auth }), async () => (await auth.getAccessToken()).token);
+  }
+
+  /** This person's Google profile picture, if they have one. */
+  async profilePicture(): Promise<{ data: ArrayBuffer; type: string } | null> {
+    const signal = AbortSignal.timeout(8_000);
+    const about = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: `Bearer ${await this.token()}` }, signal });
+    const { picture } = (about.ok ? await about.json() : {}) as { picture?: string };
+    if (!picture || !/^https:\/\/[\w.-]+\.googleusercontent\.com\//.test(picture)) return null;
+    const res = await fetch(picture, { signal });
+    const type = res.headers.get('content-type') ?? '';
+    return res.ok && /^image\/(png|jpeg|webp|gif)$/.test(type) ? { data: await res.arrayBuffer(), type } : null;
   }
 
   private async call<T>(cost: number, fn: () => Promise<T>): Promise<T> {
