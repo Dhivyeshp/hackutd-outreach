@@ -26,7 +26,7 @@ export const mailRow = (r: MailRowData, box: string): MailRow => ({
   who: (
     <>
       {box === 'sent' || box === 'drafts' ? `To: ${r.to || 'nobody yet'}` : r.who || (r.draft ? '' : 'Unknown')}
-      {r.draft && <span className="text-[#b80045]">{r.who && box !== 'drafts' ? ', ' : ' '}Draft</span>}
+      {r.draft && <>{r.who && box !== 'drafts' ? ', ' : ' '}<span className="text-[#b80045]">Draft</span></>}
       {r.count > 1 && <span className="ml-1.5 text-xs font-normal text-muted">{r.count}</span>}
     </>
   ),
@@ -88,7 +88,7 @@ function Folder({ box, q }: { box: string; q: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4 text-sm">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4 md:pl-5 text-sm">
         <h1 className="font-sans text-[15px] font-bold tracking-normal">{q ? `Results for "${q}"` : TITLE[box]}</h1>
         <button type="button" aria-label="Refresh" title="Refresh" disabled={busy} onClick={() => void load()} className="ml-1 grid size-8 place-items-center rounded-full text-[#55555c] hover:bg-black/[0.06]"><span className={busy ? 'animate-spin' : ''}><Glyph name="refresh" /></span></button>
         {list.length > 0 && (
