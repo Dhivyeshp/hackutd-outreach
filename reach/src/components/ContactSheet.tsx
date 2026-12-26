@@ -325,7 +325,7 @@ export function ContactSheet() {
         </table>
         {!rows.length && (
           <p className="p-6 text-muted">
-            {grandTotal || q || owner ? 'No contacts match these filters.' : isLead ? <>No {KIND_LABEL[kind].toLowerCase()} yet. <Link className={linkCls} href="/admin/import">Paste your Google Sheet</Link> to get started.</> : 'No contacts assigned to you yet. Your team lead can assign some.'}
+            {grandTotal || q || owner ? 'No contacts match these filters.' : isLead ? <>No {KIND_LABEL[kind].toLowerCase()} yet. <Link className={linkCls} href="/admin/import">Paste your Google Sheet</Link> to get started.</> : 'No contacts assigned to you yet. A team admin can assign some.'}
           </p>
         )}
       </div>

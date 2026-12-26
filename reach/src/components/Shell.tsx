@@ -77,14 +77,10 @@ function Frame({ children }: { children: ReactNode }) {
   const isLead = user.leads.includes(kind);
   /** The admin panel is about one team at a time: the one showing, or theirs if they don't lead that one. */
   const panelKind = isLead ? kind : user.leads[0];
-  const leadPages = panelKind ? LEAD.filter((i) => user.isAdmin || i.href !== '/admin/organizers') : [];
+  const leadPages = panelKind ? LEAD : [];
   // The server refuses the data either way; this is so the page says why instead of showing errors.
   const offLimits =
-    pathname === '/admin/organizers' && !user.isAdmin
-      ? 'Only admins can manage the team. Ask one to invite someone or change a role.'
-      : pathname.startsWith('/admin') && !isLead
-        ? `You don't lead ${TEAM[kind].name}, so there is nothing to manage here. Switch to your own team.`
-        : null;
+    pathname.startsWith('/admin') && !isLead ? `You're not an admin of ${TEAM[kind].name}, so there is nothing to manage here. Switch to your own team.` : null;
   const waiting = useWaiting(user.leads.length > 0);
   // Import lives under Contacts, review and conversations under Inbox.
   const onContact = pathname.startsWith('/c/');

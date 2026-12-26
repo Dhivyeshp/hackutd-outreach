@@ -47,7 +47,7 @@ export function LoginScreen({ denied }: { denied: boolean }) {
 
         <div className="mx-auto mt-24 grid max-w-6xl gap-5 px-5 md:mt-36 md:grid-cols-2">
           <Card id="chat" title="Talk about an email next to the email" demo={<ChatDemo />}>Tag whoever knows the sponsor, and they can open the conversation and answer right there. The sponsor never sees a word of it.</Card>
-          <Card id="approvals" title="Leads read it before a sponsor does" demo={<ApproveDemo />}>The team lead opens each first email exactly as it will arrive and leaves out any that aren&apos;t ready. The rest go out one at a time, from each POC&apos;s own address.</Card>
+          <Card id="approvals" title="An admin reads it before a sponsor does" demo={<ApproveDemo />}>A team admin opens each first email exactly as it will arrive and leaves out any that aren&apos;t ready. The rest go out one at a time, from each POC&apos;s own address.</Card>
         </div>
 
         <section className="mx-auto mt-5 max-w-6xl px-5">

@@ -108,7 +108,7 @@ export const PATCH = handle(async (req: Request) => {
 
   if (assignedToId !== undefined) {
     const led = ledKinds(user);
-    if (!led.length) throw new HttpError(403, 'Only team leads can change the POC');
+    if (!led.length) throw new HttpError(403, 'Only admins can change the POC');
     if (assignedToId) {
       const poc = await prisma.user.findFirst({ where: { id: assignedToId, disabled: false } });
       if (!poc) throw new HttpError(400, 'That person is not an active organizer');

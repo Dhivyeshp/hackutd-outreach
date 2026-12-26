@@ -181,7 +181,7 @@ export default function TemplatePage() {
               <input type="checkbox" checked={c.active} onChange={(e) => set('active', e.target.checked)} /> Campaign active
             </label>
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={c.needsApproval} onChange={(e) => set('needsApproval', e.target.checked)} /> POCs need the team lead&apos;s approval before their emails go out
+              <input type="checkbox" checked={c.needsApproval} onChange={(e) => set('needsApproval', e.target.checked)} /> POCs need a team admin&apos;s approval before their emails go out
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={c.allowNonValid} onChange={(e) => set('allowNonValid', e.target.checked)} /> Also send to risky or unknown addresses

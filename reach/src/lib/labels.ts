@@ -47,7 +47,7 @@ export async function createLabel(user: SessionUser, name: string) {
 export async function assertEditable(user: SessionUser, id: string) {
   const label = await prisma.label.findUnique({ where: { id } });
   if (!label) throw new HttpError(404, "This tag doesn't exist any more");
-  if (label.createdById !== user.id && !ledKinds(user).length) throw new HttpError(403, 'Only whoever made this tag, a team lead or an admin can change it');
+  if (label.createdById !== user.id && !ledKinds(user).length) throw new HttpError(403, 'Only whoever made this tag or an admin can change it');
 }
 
 export async function changeLabel(user: SessionUser, id: string, change: { name?: string; color?: number }) {

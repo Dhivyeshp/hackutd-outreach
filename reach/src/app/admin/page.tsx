@@ -68,7 +68,7 @@ export default function ResultsPage() {
   return (
     <div className="space-y-12">
       <div>
-        <PageTitle actions={data.isAdmin && !data.global.paused && <Button variant="danger" onClick={() => window.confirm('Stop all sending, for everyone, until an admin resumes it?') && act('pause_all')}>Pause everyone</Button>}>
+        <PageTitle actions={data.isAdmin && !data.global.paused && <Button variant="danger" onClick={() => window.confirm('Stop all sending, for everyone, until a super admin resumes it?') && act('pause_all')}>Pause everyone</Button>}>
           {KIND_ADJ[kind]} results
         </PageTitle>
         <div className="mb-6 space-y-3 empty:hidden">
@@ -77,7 +77,7 @@ export default function ResultsPage() {
             <Notice tone="red">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span>All sending is paused: {data.global.reason || 'no reason recorded'}</span>
-                {data.isAdmin ? <Button variant="secondary" onClick={() => act('resume_all')}>Resume everyone</Button> : 'An admin can resume it.'}
+                {data.isAdmin ? <Button variant="secondary" onClick={() => act('resume_all')}>Resume everyone</Button> : 'A super admin can resume it.'}
               </div>
             </Notice>
           )}

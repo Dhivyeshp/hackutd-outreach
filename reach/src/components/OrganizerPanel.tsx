@@ -123,7 +123,7 @@ export function OrganizerPanel() {
   const delivered = stats.sent - stats.bounced;
   const clear = splits.every((s) => !s.total);
   const notices: ReactNode[] = [
-    data.globalPaused !== null && <Notice key="all" tone="red">All sending is paused{data.globalPaused ? `: ${data.globalPaused}` : ''}. An admin can resume it on the Results page.</Notice>,
+    data.globalPaused !== null && <Notice key="all" tone="red">All sending is paused{data.globalPaused ? `: ${data.globalPaused}` : ''}. A super admin can resume it on the Results page.</Notice>,
     (user.paused || kindPaused) && <Notice key="own">Your {list} emails are paused{user.paused && user.pausedReason && user.pausedReason !== 'manual' ? `: ${user.pausedReason}` : ''}.</Notice>,
     answer && (
       <Notice key="answer" tone={answer.approved ? 'green' : 'amber'}>
@@ -162,7 +162,7 @@ export function OrganizerPanel() {
             {/* An empty inbox earns the full brand gradient. */}
             {clear && <div aria-hidden className="absolute inset-0 -z-10"><div className="drift size-full bg-[url(/brand/gradient.webp)] bg-[length:100%_100%]" /></div>}
             {clear && <p className="font-display text-4xl font-bold tracking-[-0.02em]">{stats.assigned ? "You're all caught up" : 'Nothing here yet'}</p>}
-            <p className="mt-2">{!clear ? open.empty : stats.assigned ? 'Replies and follow-ups land here as they come due.' : `Your team lead hasn't given you any ${list} contacts yet.`}</p>
+            <p className="mt-2">{!clear ? open.empty : stats.assigned ? 'Replies and follow-ups land here as they come due.' : `A team admin hasn't given you any ${list} contacts yet.`}</p>
           </div>
         )}
       </div>
