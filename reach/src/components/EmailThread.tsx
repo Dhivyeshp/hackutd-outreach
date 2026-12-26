@@ -43,7 +43,7 @@ export function EmailThread({ emails, mine, outgoing }: { emails: ThreadEmail[];
                 <b className="min-w-0 truncate text-sm font-bold">{from}</b>
                 <span className="shrink-0 text-xs text-muted" title={new Date(e.at).toLocaleString()}>{mailTime(e.at)}{e.automatic && ', automatic reply'}</span>
               </p>
-              {e.to && <p className="mb-3 truncate text-xs text-muted" title={e.to}>to {e.to.split(',').map((t) => nameIn(t.trim())).join(', ')}</p>}
+              {e.to && <p className="mb-3 truncate text-xs text-muted" title={e.to}>to {e.to.split(',').map((t) => nameIn(t.trim())).join(', ')}{e.cc && <span title={e.cc}>, cc {e.cc.split(',').map((t) => nameIn(t.trim())).join(', ')}</span>}</p>}
               <EmailBody html={e.html} text={e.text} forwarded={e.forwarded} from={from} />
               <Pictures items={e.pictures} />
               {e.attachments.length > 0 && <p className="mt-2 text-sm text-muted">Attached: {e.attachments.join(', ')}. Open it in Gmail.</p>}

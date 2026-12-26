@@ -1,7 +1,8 @@
 import { requireUser } from '@/lib/auth';
+import { messageBody } from '@/lib/chat-files';
 import { handle, parseBody, parseWith } from '@/lib/http';
 import { startChat } from '@/lib/inbox';
-import { deleteFromChat, messageBody, ownChat, readChat, writeChat } from '@/lib/mail-chat';
+import { deleteFromChat, ownChat, readChat, writeChat } from '@/lib/mail-chat';
 import { threadId } from '@/lib/thread-id';
 
 export const maxDuration = 30;
@@ -16,8 +17,8 @@ export const GET = handle(async (_req: Request, ctx: Ctx) => {
 
 export const POST = handle(async (req: Request, ctx: Ctx) => {
   const user = await requireUser();
-  const { body } = await parseBody(req, messageBody);
-  return writeChat(user, await startChat(user, await idOf(ctx)), body);
+  const message = await parseBody(req, messageBody);
+  return writeChat(user, await startChat(user, await idOf(ctx)), message);
 });
 
 export const DELETE = handle(async (req: Request, ctx: Ctx) => {

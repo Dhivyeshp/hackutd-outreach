@@ -8,6 +8,8 @@ import type { Kind } from '@/lib/kind';
 import { STAGE_LABEL, STAGES, type Stage } from '@/lib/stage';
 import { announceInbox } from './KindContext';
 import { openTags, useTags, type Tagging } from '@/lib/tags';
+import { andOthers } from '@/lib/copies';
+import { CopyLine, useCopies } from './CopyLine';
 import { EmailThread, type ThreadEmail } from './EmailThread';
 import { KeyButton, useKeys } from './Mailbox';
 import { ContactCard } from './MailList';
@@ -24,6 +26,8 @@ interface Data {
   emails: ThreadEmail[];
   problem: string | null;
   lastId: string | null;
+  /** Everyone else on the email a reply would answer. */
+  others: string[];
   followUp: { due: string; text: string } | null;
   followedUpEnough: boolean;
   prompt: string | null;
@@ -45,6 +49,9 @@ export function Conversation({ id }: { id: string }) {
   const [busy, setBusy] = useState<'' | 'draft' | 'other'>('');
   const [near, setNear] = useState<{ next?: string; prev?: string }>({});
   const [tab, setTab] = useState<'emails' | 'chat'>('emails');
+
+  const copying = useCopies(id, data?.others ?? []);
+  const { reload } = copying;
 
   const router = useRouter();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -69,9 +76,14 @@ export function Conversation({ id }: { id: string }) {
   }, [id]);
   useEffect(() => {
     void load();
-    const sent = (e: Event) => (e as CustomEvent<string>).detail === id && void load();
+    const sent = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== id) return;
+      reload();
+      void load();
+    };
     window.addEventListener(SENT_EVENT, sent);
     return () => window.removeEventListener(SENT_EVENT, sent);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only reads this contact's draft
   }, [load, id]);
   // Open on the newest email, like any inbox.
   const count = (data?.emails.length ?? 0) + (outgoing ? 1 : 0);
@@ -93,6 +105,7 @@ export function Conversation({ id }: { id: string }) {
     j: near.next ? () => open(near.next) : undefined,
     k: near.prev ? () => open(near.prev) : undefined,
     r: (canAnswer || canFollowUp) && !outgoing ? () => box.current?.focus() : undefined,
+    a: canAnswer && !outgoing ? () => { copying.everyone(); box.current?.focus(); } : undefined,
     m: comment,
     e: canAnswer && !data?.contact.answered && !busy ? () => put('answered') : undefined,
     h: canFollowUp && !busy ? () => put('later') : undefined,
@@ -115,7 +128,9 @@ export function Conversation({ id }: { id: string }) {
       setBusy('');
     }
   }
-  const send = () => data && sendSoon({ id, who: data.contact.name || data.contact.org || data.contact.email, text, url: `/api/contacts/${id}/send`, page: `/c/${id}`, body: { type: canAnswer ? 'reply' : 'followup', text, lastId: data.lastId } });
+  const canSend = !busy && !!text.trim() && !(canAnswer && copying.unfinished);
+  const whoTo = data ? data.contact.name || data.contact.org || data.contact.email : '';
+  const send = () => data && canSend && sendSoon({ id, who: canAnswer ? andOthers(whoTo, copying.copies) : whoTo, text, url: `/api/contacts/${id}/send`, page: `/c/${id}`, body: { type: canAnswer ? 'reply' : 'followup', text, lastId: data.lastId, ...(canAnswer ? copying.copies : {}) } });
   const draft = () =>
     run('draft', async () => {
       if (text.trim() && !window.confirm('Replace what you have written with an AI draft?')) return '';
@@ -179,7 +194,7 @@ export function Conversation({ id }: { id: string }) {
 
               {outgoing ? null : (answering || followingUp) && data.lastId ? (
                 <div className="mt-3 rounded-xl bg-white shadow-[0_1px_3px_rgb(0_0_0/0.14),0_4px_12px_-4px_rgb(0_0_0/0.12)] ring-1 ring-black/5 focus-within:ring-black/25">
-                  <p className="px-5 pt-4 text-sm text-muted">{answering ? `Reply to ${c.name || c.email}` : `No answer yet. Send ${c.followUps ? 'a second' : 'a'} follow-up?`}</p>
+                  {answering ? <CopyLine to={c.name || c.email} state={copying} /> : <p className="px-5 pt-4 text-sm text-muted">No answer yet. Send {c.followUps ? 'a second' : 'a'} follow-up?</p>}
                   <textarea
                     ref={box}
                     className="block max-h-[50dvh] min-h-28 w-full resize-none bg-transparent px-5 py-3 text-[15px] leading-relaxed !outline-none [field-sizing:content] placeholder:text-[#767676]"
@@ -194,11 +209,11 @@ export function Conversation({ id }: { id: string }) {
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Escape') e.currentTarget.blur();
-                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat && !busy && text.trim()) send();
+                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat) send();
                     }}
                   />
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm">
-                    <Button disabled={!!busy || !text.trim()} onClick={send} title="⌘ or Ctrl + Enter">{answering ? 'Send reply' : 'Send follow-up'}</Button>
+                    <Button disabled={!canSend} onClick={send} title="⌘ or Ctrl + Enter">{answering ? 'Send reply' : 'Send follow-up'}</Button>
                     {answering && <button type="button" className={quiet} disabled={!!busy} onClick={draft}>{busy === 'draft' ? 'Writing…' : 'Draft with AI'}</button>}
                     {answering && data.prompt && <button type="button" className={quiet} disabled={!!busy} onClick={copy}>Copy for ChatGPT</button>}
                     {followingUp && <button type="button" className={quiet} disabled={!!busy} onClick={() => setStage('GHOSTED')}>Give up on them</button>}

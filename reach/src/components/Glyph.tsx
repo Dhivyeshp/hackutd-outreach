@@ -18,6 +18,7 @@ const PATHS = {
   refresh: 'M20 12a8 8 0 1 1-2.5-5.8M20 3.5V8h-4.5',
   left: 'M14.5 6 8.5 12l6 6',
   right: 'M9.5 6l6 6-6 6',
+  clip: 'M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8',
   back: 'M20 12H5M11 6l-6 6 6 6',
 };
 export type Icon = keyof typeof PATHS;

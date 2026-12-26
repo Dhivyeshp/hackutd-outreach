@@ -3,7 +3,8 @@ import { claim, toEmail, withGmail, type Email } from './conversation';
 import { prisma } from './db';
 import { draftPrompt, type DraftInput } from './draft-reply';
 import { GmailError, type GmailClient } from './gmail';
-import { addressOf, headerValue } from './gmail-parse';
+import { andOthers, NO_COPIES, tidyCopies, type Copies } from './copies';
+import { addressOf, headerValue, people } from './gmail-parse';
 import { htmlToText } from './html';
 import { HttpError } from './http';
 import { ownChat } from './mail-chat';
@@ -37,7 +38,6 @@ export interface Row {
 }
 
 const nameOf = (from: string) => from.replace(/\s*<[^>]*>\s*$/, '').replace(/^"|"$/g, '').trim() || addressOf(from);
-const people = (header: string): string[] => (header.match(/("[^"]*"|[^,"])+/g) ?? []).map((p) => p.trim()).filter(Boolean);
 
 export function rowOf(t: Thread, me: string, contact: string | null = null): Row | null {
   const messages = (t.messages ?? []).filter((m) => !m.labelIds?.includes('TRASH') || t.messages!.every((x) => x.labelIds?.includes('TRASH')));
@@ -96,7 +96,7 @@ export const countsFor = async (user: User) => {
   return withGmail(user, (gmail) => gmail.inboxCounts());
 };
 
-/** Who an answer goes to: whoever wrote last, or whoever you wrote to when nobody has answered. `others` would not get it. */
+/** Who an answer goes to: whoever wrote last, or whoever you wrote to when nobody has answered. `others` are the rest of the people on it. */
 export function answerTo(messages: readonly Parameters<typeof isFrom>[0][], me: string): { to: string; others: string[] } | null {
   const last = messages.at(-1);
   if (!last) return null;
@@ -163,7 +163,7 @@ export async function startChat(user: User, id: string) {
 }
 
 /** Answer an ordinary email from your own inbox. Conversations with SPARK contacts are answered on the contact's page, where they are tracked. */
-export async function answerMail(user: User, id: string, text: string, lastId: string): Promise<{ to: string }> {
+export async function answerMail(user: User, id: string, text: string, lastId: string, copies: Copies = NO_COPIES): Promise<{ to: string }> {
   connected(user);
   if (await prisma.contact.findFirst({ where: { gmailThreadId: id, assignedToId: user.id }, select: { id: true } })) throw new HttpError(409, 'This is one of your SPARK contacts. Open them to reply');
   return withGmail(user, async (gmail) => {
@@ -172,6 +172,7 @@ export async function answerMail(user: User, id: string, text: string, lastId: s
     if (!writable || !last?.id || last.id !== lastId) throw new HttpError(409, 'A new email came in since you opened this. Have a look before you send', 'E_CHANGED');
     const answer = answerTo(messages, user.email);
     if (!answer) throw new HttpError(409, "There's nobody to reply to here");
+    const others = tidyCopies(copies, [answer.to, user.email]);
     const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
     const subject = oneLine(headerValue(messages[0].payload, 'Subject')) || '(no subject)';
     const messageId = oneLine(headerValue(last.payload, 'Message-ID'));
@@ -180,6 +181,7 @@ export async function answerMail(user: User, id: string, text: string, lastId: s
         fromName: user.name || user.email,
         fromEmail: user.email,
         to: answer.to,
+        ...others,
         subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
         text,
         html: textToHtml(text),
@@ -196,6 +198,6 @@ export async function answerMail(user: User, id: string, text: string, lastId: s
       await prisma.processedMessage.deleteMany({ where: { id: key } });
       throw e;
     }
-    return { to: answer.to };
+    return { to: andOthers(answer.to, others) };
   });
 }

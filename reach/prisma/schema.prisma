@@ -90,6 +90,7 @@ model User {
   mailChats    MailChat[]
   mailComments MailComment[]
   mailNotices  MailNotice[]
+  chatFiles    ChatFile[]
 }
 
 /// One "send to these N people" action. Its emails go out from each contact's own POC.
@@ -203,13 +204,14 @@ model Campaign {
 
 /// Team chat about one contact. Never sent to the contact.
 model Comment {
-  id        String   @id @default(cuid())
+  id        String     @id @default(cuid())
   contactId String
-  contact   Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  contact   Contact    @relation(fields: [contactId], references: [id], onDelete: Cascade)
   authorId  String?
-  author    User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  author    User?      @relation(fields: [authorId], references: [id], onDelete: SetNull)
   body      String
-  createdAt DateTime @default(now())
+  createdAt DateTime   @default(now())
+  files     ChatFile[]
   notices   Notice[]
 
   @@index([contactId, createdAt])
@@ -348,6 +350,7 @@ model MailComment {
   body      String
   createdAt DateTime     @default(now())
   notices   MailNotice[]
+  files     ChatFile[]
 
   @@index([chatId, createdAt])
 }
@@ -367,4 +370,24 @@ model MailNotice {
   @@unique([commentId, userId])
   @@index([userId, readAt])
   @@index([chatId, userId])
+}
+
+/// A picture or document in a team chat. On no message yet while it is being written.
+model ChatFile {
+  id            String       @id @default(cuid())
+  ownerId       String?
+  owner         User?        @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  commentId     String?
+  comment       Comment?     @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  mailCommentId String?
+  mailComment   MailComment? @relation(fields: [mailCommentId], references: [id], onDelete: Cascade)
+  name          String
+  type          String
+  size          Int
+  data          Bytes
+  createdAt     DateTime     @default(now())
+
+  @@index([commentId])
+  @@index([mailCommentId])
+  @@index([ownerId, createdAt])
 }

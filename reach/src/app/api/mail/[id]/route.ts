@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth';
+import { copiesSchema } from '@/lib/copies';
 import { handle, ok, parseBody, parseWith } from '@/lib/http';
 import { answerMail, readMail } from '@/lib/inbox';
 import { threadId } from '@/lib/thread-id';
@@ -13,10 +14,10 @@ export const GET = handle(async (_req: Request, ctx: Ctx) => {
   return ok(await readMail(user, parseWith(threadId, (await ctx.params).id)));
 });
 
-const answer = z.object({ text: z.string().trim().min(1, 'Write something first').max(10_000), lastId: threadId });
+const answer = z.object({ text: z.string().trim().min(1, 'Write something first').max(10_000), lastId: threadId, ...copiesSchema });
 
 export const POST = handle(async (req: Request, ctx: Ctx) => {
   const user = await requireUser();
-  const { text, lastId } = await parseBody(req, answer);
-  return ok(await answerMail(user, parseWith(threadId, (await ctx.params).id), text, lastId));
+  const { text, lastId, cc, bcc } = await parseBody(req, answer);
+  return ok(await answerMail(user, parseWith(threadId, (await ctx.params).id), text, lastId, { cc, bcc }));
 });

@@ -1,14 +1,12 @@
 import type { MailChat, User } from '@prisma/client';
 import { after } from 'next/server';
-import { z } from 'zod';
 import { taggedIds, whoToTell } from './chat';
+import { attach, fileInfo, inShort } from './chat-files';
 import { prisma } from './db';
 import { HttpError, ok } from './http';
 import { pushTo } from './push';
 
 /** Team chat about an email in someone's own Gmail. Private to them until they tag a teammate, who can then read that conversation. */
-
-export const messageBody = z.object({ body: z.string().trim().min(1, 'Write something first').max(2_000) });
 
 /** Anyone who can use SPARK. Someone not on a team yet couldn't open it. */
 const REACHABLE = { disabled: false, OR: [{ role: 'ADMIN' as const }, { teams: { isEmpty: false } }, { leads: { isEmpty: false } }] };
@@ -26,13 +24,13 @@ export const ownChat = (user: { id: string }, threadId: string) => prisma.mailCh
 export async function readChat(user: { id: string }, chat: MailChat | null) {
   const [people, comments] = await Promise.all([
     everyone(),
-    chat ? prisma.mailComment.findMany({ where: { chatId: chat.id }, orderBy: { createdAt: 'desc' }, take: 200, include: { author: { select: { name: true, email: true } } } }) : [],
+    chat ? prisma.mailComment.findMany({ where: { chatId: chat.id }, orderBy: { createdAt: 'desc' }, take: 200, include: { author: { select: { name: true, email: true } }, files: fileInfo } }) : [],
     chat && prisma.mailNotice.updateMany({ where: { chatId: chat.id, userId: user.id, readAt: null }, data: { readAt: new Date() } }),
   ]);
-  return ok({ people, comments: comments.reverse().map((m) => ({ id: m.id, body: m.body, at: m.createdAt, by: m.author?.name || m.author?.email || 'Someone who left', mine: m.authorId === user.id })) });
+  return ok({ people, comments: comments.reverse().map((m) => ({ id: m.id, body: m.body, files: m.files, at: m.createdAt, by: m.author?.name || m.author?.email || 'Someone who left', mine: m.authorId === user.id })) });
 }
 
-export async function writeChat(user: { id: string; name: string; email: string }, chat: MailChat, body: string) {
+export async function writeChat(user: { id: string; name: string; email: string }, chat: MailChat, { body, files }: { body: string; files: string[] }) {
   const [people, before, sharedWith] = await Promise.all([
     everyone(),
     prisma.mailComment.findMany({ where: { chatId: chat.id, authorId: { not: null } }, distinct: ['authorId'], select: { authorId: true } }),
@@ -43,10 +41,14 @@ export async function writeChat(user: { id: string; name: string; email: string 
   const able = new Set([chat.ownerId, ...tagged, ...sharedWith.map((s) => s.userId)]);
   const active = new Set(people.map((p) => p.id));
   const tell = whoToTell({ authorId: user.id, tagged, pocId: chat.ownerId, talking: before.map((b) => b.authorId!) }).filter((t) => able.has(t.userId) && active.has(t.userId));
-  await prisma.mailComment.create({ data: { chatId: chat.id, authorId: user.id, body, notices: { create: tell.map((t) => ({ ...t, chatId: chat.id })) } } });
+  const sent = await prisma.$transaction(async (tx) => {
+    const m = await tx.mailComment.create({ data: { chatId: chat.id, authorId: user.id, body, notices: { create: tell.map((t) => ({ ...t, chatId: chat.id })) } } });
+    await attach(tx, user.id, files, { mailCommentId: m.id });
+    return tx.chatFile.findMany({ where: { mailCommentId: m.id }, ...fileInfo });
+  });
   const by = user.name || user.email;
   const to = (t: (typeof tell)[number]) =>
-    pushTo([t.userId], { title: t.tagged ? `${by} tagged you on ${chat.subject}` : `${by} on ${chat.subject}`, body, url: t.userId === chat.ownerId ? `/mail/${chat.threadId}` : `/shared/${chat.id}`, tag: `mail-chat-${chat.id}` });
+    pushTo([t.userId], { title: t.tagged ? `${by} tagged you on ${chat.subject}` : `${by} on ${chat.subject}`, body: inShort(body, sent), url: t.userId === chat.ownerId ? `/mail/${chat.threadId}` : `/shared/${chat.id}`, tag: `mail-chat-${chat.id}` });
   after(() => Promise.all(tell.map(to)));
   return ok({ told: tell.length });
 }
@@ -65,7 +67,7 @@ export async function unreadMailChats(userId: string) {
     where: { userId, readAt: null },
     orderBy: { comment: { createdAt: 'desc' } },
     take: 100,
-    select: { tagged: true, chat: { select: { id: true, ownerId: true, threadId: true, subject: true } }, comment: { select: { body: true, createdAt: true, author: { select: { name: true, email: true } } } } },
+    select: { tagged: true, chat: { select: { id: true, ownerId: true, threadId: true, subject: true } }, comment: { select: { files: fileInfo, body: true, createdAt: true, author: { select: { name: true, email: true } } } } },
   });
   return unread
     .filter((n, i) => unread.findIndex((x) => x.chat.id === n.chat.id) === i)
@@ -75,7 +77,7 @@ export async function unreadMailChats(userId: string) {
       subject: n.chat.subject,
       tagged: unread.some((x) => x.chat.id === n.chat.id && x.tagged),
       by: n.comment.author?.name || n.comment.author?.email || 'Someone who left',
-      body: n.comment.body,
+      body: inShort(n.comment.body, n.comment.files),
       at: n.comment.createdAt,
     }));
 }
