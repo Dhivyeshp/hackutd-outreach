@@ -20,9 +20,9 @@ interface Step {
   action?: ReactNode;
 }
 const Framed = ({ children }: { children: ReactNode }) => (
-  <div className="relative isolate flex h-full overflow-hidden pl-8 pt-10"><Backdrop />{children}</div>
+  <div className="relative isolate flex h-full items-center overflow-hidden px-9 [&>:last-child]:rounded-2xl [&>:last-child]:shadow-[0_24px_60px_-12px_rgb(40_10_60/0.4)]"><Backdrop />{children}</div>
 );
-const Paper = ({ children }: { children: ReactNode }) => <div className="w-full rounded-tl-xl bg-white p-6 text-sm leading-relaxed shadow-[0_0_30px_rgb(0_0_0/0.15)]">{children}</div>;
+const Paper = ({ children }: { children: ReactNode }) => <div className="w-full bg-white p-7 text-[15px] leading-relaxed">{children}</div>;
 const Rows = ({ head, rows }: { head: string; rows: [string, string][] }) => (
   <Framed><Paper><p className="pb-2 text-[15px] font-bold">{head}</p>{rows.map(([a, b]) => <p key={a} className="flex justify-between gap-4 border-t border-line py-2.5"><b className="truncate">{a}</b><span className="shrink-0 text-muted">{b}</span></p>)}</Paper></Framed>
 );
@@ -48,7 +48,7 @@ function stepsFor(user: ShellUser, tour: TourKind, seen: TourKind | null, previe
     { from: 'organizer', title: 'Ask your team next to the email', text: 'Type @ and a name in the team chat to bring someone in. They can read the conversation and add notes or files. The person you are emailing never sees it.', picture: <Framed><ChatDemo /></Framed> },
     { from: 'admin', title: 'Read first emails before they go', text: 'Requests from your team wait under Approvals. Open each email exactly as it will arrive, leave out the ones that are not ready, and approve the rest.', picture: <Framed><ApproveDemo /></Framed> },
     { from: 'admin', title: 'Bring in contacts and pick a POC', text: 'On Contacts, import a sheet and AI sorts out the columns. Then give each contact a POC, the organizer whose Gmail the email comes from. To move someone, tick them and pick another POC.', picture: <Rows head="Contacts" rows={[['Northwind', 'Priya'], ['Cobalt Bank', 'Marcus'], ['Atlas & Co', 'pick a POC']]} /> },
-    { from: 'admin', title: 'Set the template and see what works', text: 'Template holds the first email, up to three follow-ups and any attachments. Try two versions, and Results shows which one gets more replies and whether the gap is big enough to trust.', picture: <div className="flex h-full items-center bg-[#e6e6e4] px-8"><div className="w-full"><ResultsDemo /></div></div> },
+    { from: 'admin', title: 'Set the template and see what works', text: 'Template holds the first email, up to three follow-ups and any attachments. Try two versions, and Results shows which one gets more replies and whether the gap is big enough to trust.', picture: <Framed><div className="w-full overflow-hidden bg-white"><ResultsDemo /></div></Framed> },
     { from: 'admin', title: 'Invite your team', text: <>Add organizers on the Team page with their @acmutd.co address, then tell them to sign in. SPARK doesn&apos;t email the invite. {!preview && tour === 'admin' && led && <>You run {led}, so the other team&apos;s panel stays with its own leads.</>}</>, picture: <Rows head="Team" rows={[['Priya', 'Industry organizer'], ['Marcus', 'Industry organizer'], ['Ruth', 'Industry lead']]} /> },
     { from: 'super', title: 'You have both teams, and the off switch', text: 'Switch between Marketing and Industry at the top. On Results you can pause all sending at once and start it again. Only super admins can do that, or make someone a lead.', picture: <Rows head="Results" rows={[['All sending', 'paused'], ['Marketing', '12 waiting'], ['Industry', '4 waiting']]} /> },
     { from: 'super', title: 'See SPARK the way someone else does', text: 'Click your picture, then Dev mode, and pick a person. You see their menu, contacts and lists. You can look but not change anything, and their own Gmail stays private.', picture: <Rows head="Dev mode" rows={[['Priya', 'View'], ['Marcus', 'View'], ['Ruth', 'View']]} /> },
@@ -91,6 +91,7 @@ export function Tour({ user, tour, seen = null, preview = false, onClose }: { us
   const steps = stepsFor(user, tour, seen, preview);
   const key = `${tour}-${seen ?? ''}`;
   const [at, setAt] = useState(0);
+  const [back, setBack] = useState(false);
   const box = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -102,6 +103,7 @@ export function Tour({ user, tour, seen = null, preview = false, onClose }: { us
   useEffect(() => title.current?.focus(), [at]);
   const go = (n: number) => {
     if (n < 0 || n >= steps.length) return;
+    setBack(n < at);
     setAt(n);
     if (!preview) keepPlace(`${key}|${n}`);
   };
@@ -126,13 +128,16 @@ export function Tour({ user, tour, seen = null, preview = false, onClose }: { us
         if (e.key === 'ArrowRight') go(at + 1);
         if (e.key === 'ArrowLeft') go(at - 1);
       }}
-      className="tour m-auto max-h-[calc(100dvh-2rem)] w-[min(58rem,calc(100vw-2rem))] overflow-hidden rounded-2xl bg-white p-0 text-ink shadow-2xl backdrop:bg-black/40"
+      className="tour m-auto max-h-[calc(100dvh-2rem)] w-[min(62rem,calc(100vw-2rem))] overflow-hidden rounded-3xl bg-white p-0 text-ink shadow-[0_0_0_1px_rgb(0_0_0/0.05),0_40px_100px_-20px_rgb(60_20_60/0.35)]"
     >
-      <div className="grid max-h-[calc(100dvh-2rem)] overflow-y-auto md:h-[32rem] md:grid-cols-2">
+      <div className="grid max-h-[calc(100dvh-2rem)] overflow-y-auto md:h-[35rem] md:grid-cols-[1fr_1.1fr]">
         <div className="flex flex-col p-7 md:order-1 md:p-10">
-          <p className="text-sm text-muted">{at + 1} of {steps.length}</p>
-          <div key={at} className="tour-step flex-1">
-            <h2 ref={title} id="tour-title" tabIndex={-1} className="landing-title mt-4 text-[2rem] text-balance !outline-none">{step.title}</h2>
+          <div className="flex items-center gap-4 text-sm text-muted">
+            <div aria-hidden className="h-1 flex-1 overflow-hidden rounded-full bg-[#ececea]"><div className="h-full origin-left rounded-full bg-scarlet transition-transform duration-500 ease-out motion-reduce:transition-none" style={{ transform: `scaleX(${(at + 1) / steps.length})` }} /></div>
+            <p className="tabular-nums">{at + 1} of {steps.length}</p>
+          </div>
+          <div key={at} data-back={back || undefined} className="tour-step flex flex-1 flex-col md:justify-center">
+            <h2 ref={title} id="tour-title" tabIndex={-1} className="landing-title mt-6 text-[2.25rem] text-balance md:mt-0 !outline-none">{step.title}</h2>
             <p className="mt-4 text-[16px] leading-relaxed text-[#4a4a50] text-pretty">{step.text}</p>
             {step.action && <div className="mt-6">{step.action}</div>}
           </div>
@@ -142,7 +147,9 @@ export function Tour({ user, tour, seen = null, preview = false, onClose }: { us
             <Button onClick={() => (last ? box.current?.close() : go(at + 1))}>{last ? 'Start using SPARK' : 'Next'}</Button>
           </div>
         </div>
-        <div key={`p${at}`} aria-hidden className="tour-step hidden overflow-hidden bg-[#e6e6e4] md:order-2 md:block md:h-[32rem]">{step.picture}</div>
+        <div aria-hidden className="m-3 ml-0 hidden overflow-hidden rounded-2xl bg-[#e6e6e4] md:order-2 md:block md:h-[33.5rem]">
+          <div key={at} className="tour-picture h-full">{step.picture}</div>
+        </div>
       </div>
     </dialog>
   );
