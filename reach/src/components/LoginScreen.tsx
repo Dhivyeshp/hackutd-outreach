@@ -38,7 +38,7 @@ export function LoginScreen({ denied }: { denied: boolean }) {
 
       <main>
         <section className="mx-auto max-w-6xl px-5 pt-14 text-center md:pt-20">
-          <h1 className="landing-title mx-auto max-w-4xl text-[clamp(2.75rem,7vw,5.25rem)] text-balance"><Words now>Email 50 sponsors. Forget none of them.</Words></h1>
+          <h1 className="landing-title mx-auto max-w-4xl text-[clamp(2.75rem,7vw,5.25rem)] text-balance"><Words now>Outreach that sounds like you.</Words></h1>
           <p className="rise mx-auto mt-6 max-w-xl text-lg leading-relaxed text-[#55555c] text-pretty [animation-delay:0.4s]">SPARK is how HackUTD writes to sponsors and professors: from your own Gmail, with your team right beside you.</p>
           <div className="rise mx-auto mt-9 max-w-md [animation-delay:0.5s]">
             {denied && <div className="mb-5 text-left"><Notice tone="red">That sign-in didn&apos;t work. Use the @acmutd.co account you were invited with. If you did, ask a lead to check your invite.</Notice></div>}

@@ -2,7 +2,7 @@
 
 # SPARK
 
-**Email 50 sponsors. Forget none of them.**
+**Outreach that sounds like you.**
 
 SPARK is how HackUTD writes to sponsors and professors:<br>from each organizer's own Gmail, with the whole team right beside them.
 
@@ -10,7 +10,7 @@ SPARK is how HackUTD writes to sponsors and professors:<br>from each organizer's
 
 [**Website**](https://reach-wheat.vercel.app) · [**Download for Mac or Windows**](https://reach-wheat.vercel.app/download) · [**Guide**](docs/guide.md)
 
-<img src="docs/images/landing.webp" alt="The SPARK landing page: Email 50 sponsors. Forget none of them.">
+<img src="docs/images/landing.webp" alt="The SPARK landing page: Outreach that sounds like you.">
 
 </div>
 
