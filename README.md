@@ -209,13 +209,7 @@ If **Sent mail** shows a red scheduler warning, cron-job.org has stopped calling
 
 The app isn't signed with an Apple or Microsoft certificate, so each computer warns the first time. On a Mac: System Settings, Privacy & Security, Open Anyway. It looks for news every 45 seconds while running. On a Mac it keeps running after the window is closed, until Quit; on Windows closing the window quits it.
 
-To release a new app version, raise `version` in `desktop/package.json`, commit, and push a tag:
-
-```bash
-git tag desktop-v1.0.1 && git push origin desktop-v1.0.1
-```
-
-GitHub builds both files and publishes them. To run it against a local copy: `cd desktop && npm install && SPARK_URL=http://localhost:3000 npm start`. macOS only hands the sign-in back to an installed app, so sign-in can't be finished that way.
+To release a new app version, raise `version` in `desktop/package.json`, push it to `main`, then on GitHub open Actions > Desktop app > Run workflow. GitHub builds both files and publishes them. To run it against a local copy: `cd desktop && npm install && SPARK_URL=http://localhost:3000 npm start`. macOS only hands the sign-in back to an installed app, so sign-in can't be finished that way.
 
 Phones and other computers can install SPARK from the browser instead.
 

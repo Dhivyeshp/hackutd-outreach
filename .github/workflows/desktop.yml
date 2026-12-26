@@ -1,7 +1,9 @@
 name: Desktop app
 
-# Push a tag like desktop-v1.0.0 to build the Mac and Windows apps and publish them as a release.
+# Builds the Mac and Windows apps and publishes them as a release. Start it with Run workflow on GitHub's Actions tab,
+# or push a tag like desktop-v1.0.0. The version comes from desktop/package.json.
 on:
+  workflow_dispatch:
   push:
     tags: ['desktop-v*']
 
@@ -40,9 +42,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: files, merge-multiple: true }
       - env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" files/SPARK.dmg files/SPARK-Setup.exe --repo "$GITHUB_REPOSITORY" --title "SPARK ${TAG#desktop-v}" --notes "Download SPARK.dmg for a Mac or SPARK-Setup.exe for Windows."
+        run: |
+          version=$(jq -r .version desktop/package.json)
+          tag="desktop-v$version"
+          # Run again for the same version: replace the files.
+          gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --title "SPARK $version" --notes "Download SPARK.dmg for a Mac or SPARK-Setup.exe for Windows."
+          gh release upload "$tag" files/SPARK.dmg files/SPARK-Setup.exe --clobber
