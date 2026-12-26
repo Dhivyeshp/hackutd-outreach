@@ -51,6 +51,22 @@ h2 {
   background-size: 200% 100%;
 }
 
+/* The AI button: brand colours around the edge and a soft glow that moves through them. Faster and stronger while it writes. */
+.glow {
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    linear-gradient(90deg, #6c17fe, #ff005e, #ff7a1b, #6c17fe) 0 0 / 200% 100% border-box;
+  box-shadow: 0 0 12px rgb(255 0 94 / 0.28);
+}
+.glow:hover:enabled {
+  box-shadow: 0 0 20px rgb(255 0 94 / 0.5);
+}
+.glow[aria-busy='true'] {
+  box-shadow: 0 0 22px rgb(108 23 254 / 0.6);
+}
+
 input[type='checkbox'] {
   accent-color: var(--color-scarlet);
 }
@@ -123,6 +139,12 @@ input[type='checkbox'] {
     animation: fade 0.22s ease-out;
   }
 
+  .glow:not(:hover) {
+    animation: glow 5s ease-in-out infinite;
+  }
+  .glow[aria-busy='true'] {
+    animation: glow-busy 1.2s ease-in-out infinite;
+  }
   /* The comet travels the way its tail points. */
   .comet {
     animation: comet 0.7s cubic-bezier(0.15, 0.8, 0.25, 1) backwards;
@@ -252,4 +274,15 @@ input[type='checkbox'] {
 @keyframes drift {
   from { transform: scale(1.02); }
   to { transform: scale(1.18) translate(-3%, -4%); }
+}
+
+@keyframes glow {
+  0%, 100% { background-position: 0 0, 0 0; box-shadow: 0 0 10px rgb(108 23 254 / 0.3); }
+  35% { box-shadow: 0 0 16px rgb(255 0 94 / 0.42); }
+  50% { background-position: 0 0, 100% 0; }
+  70% { box-shadow: 0 0 14px rgb(255 122 27 / 0.42); }
+}
+@keyframes glow-busy {
+  0%, 100% { background-position: 0 0, 0 0; box-shadow: 0 0 12px rgb(108 23 254 / 0.55); }
+  50% { background-position: 0 0, 100% 0; box-shadow: 0 0 26px rgb(255 0 94 / 0.75); }
 }

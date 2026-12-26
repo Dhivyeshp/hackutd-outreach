@@ -214,7 +214,7 @@ export function Conversation({ id }: { id: string }) {
                   />
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm">
                     <Button disabled={!canSend} onClick={send} title="⌘ or Ctrl + Enter">{answering ? 'Send reply' : 'Send follow-up'}</Button>
-                    {answering && <button type="button" className={quiet} disabled={!!busy} onClick={draft}>{busy === 'draft' ? 'Writing…' : 'Draft with AI'}</button>}
+                    {answering && <button type="button" className="glow px-4 py-1.5 font-medium" aria-busy={busy === 'draft'} disabled={!!busy} onClick={draft}>{busy === 'draft' ? 'Writing…' : 'Draft with AI'}</button>}
                     {answering && data.prompt && <button type="button" className={quiet} disabled={!!busy} onClick={copy}>Copy for ChatGPT</button>}
                     {followingUp && <button type="button" className={quiet} disabled={!!busy} onClick={() => setStage('GHOSTED')}>Give up on them</button>}
                   </div>
