@@ -75,7 +75,9 @@ function Frame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const params = useSearchParams();
   const isLead = user.leads.includes(kind);
-  const leadPages = isLead ? LEAD.filter((i) => user.isAdmin || i.href !== '/admin/organizers') : [];
+  /** The admin panel is about one team at a time: the one showing, or theirs if they don't lead that one. */
+  const panelKind = isLead ? kind : user.leads[0];
+  const leadPages = panelKind ? LEAD.filter((i) => user.isAdmin || i.href !== '/admin/organizers') : [];
   // The server refuses the data either way; this is so the page says why instead of showing errors.
   const offLimits =
     pathname === '/admin/organizers' && !user.isAdmin
@@ -143,6 +145,7 @@ function Frame({ children }: { children: ReactNode }) {
   useEffect(() => {
     goTo.current = (k) => {
       const page = pages.find((p) => p.k.toLowerCase() === k);
+      if (page && page.href.startsWith('/admin')) setKind(panelKind);
       if (page) router.push(page.href);
       return !!page;
     };
@@ -175,11 +178,12 @@ function Frame({ children }: { children: ReactNode }) {
     setKind(k);
     if (onContact) router.push('/todo');
   };
-  const link = (item: NavItem, small: boolean) => {
+  const otherTeam: Kind = panelKind === 'FACULTY' ? 'SPONSOR' : 'FACULTY';
+  const link = (item: NavItem, small: boolean, first?: () => void) => {
     const on = current === item.href;
-    const n = item.href === '/' ? unread : item.href === '/todo' ? inbox : item.href === '/admin/approvals' ? waiting[kind] : 0;
+    const n = item.href === '/' ? unread : item.href === '/todo' ? inbox : item.href === '/admin/approvals' ? waiting[panelKind] : 0;
     return (
-      <Link key={item.href} href={item.href} onClick={() => drawer.current?.close()} aria-current={on ? 'page' : undefined} aria-label={small ? item.label : undefined} title={`${item.label} (G then ${item.k})`} className={`flex items-center rounded-full text-ink ${small ? 'mx-auto mb-1 h-9 w-12 justify-center' : 'mb-0.5 h-9 gap-4 px-4'} ${on ? 'bg-[#ffd9e6] font-bold' : 'hover:bg-black/[0.06]'}`}>
+      <Link key={item.href} href={item.href} onClick={() => { first?.(); drawer.current?.close(); }} aria-current={on ? 'page' : undefined} aria-label={small ? item.label : undefined} title={`${item.label} (G then ${item.k})`} className={`flex items-center rounded-full text-ink ${small ? 'mx-auto mb-1 h-9 w-12 justify-center' : 'mb-0.5 h-9 gap-4 px-4'} ${on ? 'bg-[#ffd9e6] font-bold' : 'hover:bg-black/[0.06]'}`}>
         <span className="relative grid">
           <Glyph name={item.icon} />
           {small && n > 0 && <span aria-hidden className={`absolute -right-0.5 -top-0.5 size-[7px] rounded-full bg-scarlet ring-[1.5px] ${on ? 'ring-[#ffd9e6]' : 'ring-[#f6f8fc]'}`} />}
@@ -198,8 +202,17 @@ function Frame({ children }: { children: ReactNode }) {
       {!small && tags.map((t) => (
         <Link key={t.id} href={`/tags/${t.id}`} onClick={() => drawer.current?.close()} aria-current={current === `/tags/${t.id}` ? 'page' : undefined} className={`mb-0.5 flex h-9 items-center gap-4 rounded-full pl-5 pr-4 ${current === `/tags/${t.id}` ? 'bg-[#ffd9e6] font-bold' : 'hover:bg-black/[0.06]'}`}><Dot color={t.color} /><span className="ml-1 truncate">{t.name}</span></Link>
       ))}
-      {leadPages.length > 0 && (small ? <hr className="mx-4 my-3 border-black/10" /> : <p className="pb-1.5 pl-4 pt-5 text-[13px] font-medium">Leading {TEAM[kind].name}</p>)}
-      {leadPages.map((i) => link(i, small))}
+      {leadPages.length > 0 && (small ? <hr className="mx-4 my-3 border-black/10" /> : (
+        <div className="flex items-baseline justify-between gap-2 pb-1.5 pl-4 pr-4 pt-5 text-[13px]">
+          <p className="font-medium">Admin panel</p>
+          {user.leads.length > 1 ? (
+            <button type="button" aria-label={`Showing ${TEAM[panelKind].name}. Switch to ${TEAM[otherTeam].name}`} title={`Switch to ${TEAM[otherTeam].name}`} onClick={() => pickTeam(otherTeam)} className="flex items-center gap-1 text-muted hover:text-ink">{TEAM[panelKind].name}<span aria-hidden className="text-[11px]">⇄</span>{waiting[otherTeam] > 0 && <span role="img" aria-label={`${waiting[otherTeam]} to approve in ${TEAM[otherTeam].name}`} className="size-[7px] rounded-full bg-scarlet" />}</button>
+          ) : (
+            <span className="text-muted">{TEAM[panelKind].name}</span>
+          )}
+        </div>
+      ))}
+      {leadPages.map((i) => link(i, small, () => setKind(panelKind)))}
     </nav>
   );
   const teams = user.teams.length > 1 && (
