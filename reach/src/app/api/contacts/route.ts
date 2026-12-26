@@ -7,6 +7,7 @@ import { getCampaign } from '@/lib/engine';
 import { TEAM } from '@/lib/kind';
 import { HttpError, handle, ok, parseBody, parseWith } from '@/lib/http';
 import { assertAnyTeam, assertLead, assertTeam, canLead, ledKinds, onTeam, peopleOn, visibleTo } from '@/lib/roles';
+import { inSheet, sheetTabs } from '@/lib/sheets';
 import { STAGES } from '@/lib/stage';
 
 const PAGE = 100;
@@ -23,6 +24,8 @@ const query = z.object({
   stage: z.enum(STAGES).optional(),
   /** A user id, or "none" for contacts without a POC account. */
   owner: z.string().max(64).optional(),
+  /** A sheet id, or "none" for contacts imported before sheets had names. */
+  sheet: z.string().max(64).optional(),
   page: z.coerce.number().int().min(0).max(1000).default(0),
   /** Return the first cards of every status instead of a page of rows. */
   board: z.enum(['1']).optional(),
@@ -36,10 +39,11 @@ export const GET = handle(async (req: Request) => {
   const f = parseWith(query, Object.fromEntries([...new URL(req.url).searchParams].filter(([, v]) => v !== '')));
   assertTeam(user, f.kind);
   const text = { contains: f.q.trim(), mode: 'insensitive' as const };
+  const seen: Prisma.ContactWhereInput = { AND: [visibleTo(user), { kind: f.kind, status: { not: 'DUPLICATE' } }] };
   const base: Prisma.ContactWhereInput = {
     AND: [
-      visibleTo(user),
-      { kind: f.kind, status: { not: 'DUPLICATE' } },
+      seen,
+      inSheet(f.sheet),
       f.owner ? { assignedToId: f.owner === 'none' ? null : f.owner } : {},
       f.q.trim() ? { OR: [{ email: text }, { name: text }, { company: text }, { uni: text }, { pocName: text }, { notes: text }] } : {},
     ],
@@ -65,7 +69,7 @@ export const GET = handle(async (req: Request) => {
   }
 
   const orderBy: Prisma.ContactOrderByWithRelationInput[] = f.kind === 'SPONSOR' ? [{ company: 'asc' }, { email: 'asc' }] : [{ uni: 'asc' }, { email: 'asc' }];
-  const [rows, total, byStage, people] = await Promise.all([
+  const [rows, total, byStage, people, sheets] = await Promise.all([
     f.board
       ? Promise.all(STAGES.map((stage) => prisma.contact.findMany({ where: { AND: [base, { stage }] }, orderBy, take: COLUMN, select: ROW }))).then((c) => c.flat())
       : prisma.contact.findMany({ where, orderBy, skip: f.page * PAGE, take: PAGE, select: ROW }),
@@ -79,11 +83,13 @@ export const GET = handle(async (req: Request) => {
           select: { id: true, name: true, email: true, gmailConnected: true, role: true, leads: true, teams: true },
         })
       : [user],
+    sheetTabs(f.kind, seen),
   ]);
   return ok({
     rows,
     total,
     pageSize: PAGE,
+    sheets,
     isLead: canLead(user, f.kind),
     stages: Object.fromEntries(byStage.map((s) => [s.stage, s._count._all])),
     people: people.map((p) => ({ id: p.id, name: p.name || p.email, gmailConnected: p.gmailConnected, onTeam: onTeam(p, f.kind) })),

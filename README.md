@@ -180,7 +180,7 @@ Other tables: `Comment` (team chat), `Notice` (who was told about a message, and
 | Route | Who | What |
 |---|---|---|
 | `/` | Everyone | Your numbers, replies to sort, next email, test email, pause/resume |
-| `/contacts` | Everyone | The contact sheet: filter, edit cells, pick people, send. Leads see their team's, organizers see their own |
+| `/contacts` | Everyone | The contact sheet, with a tab for each imported sheet: filter, edit cells, pick people, send. Leads see their team's, organizers see their own |
 | `/activity` | Everyone | **Sent mail**: the state of every email, past sends, retry or cancel, scheduler health |
 | `/review` | Everyone | Approve drafts one by one instead of sending from Contacts |
 | `/admin/approvals` | Lead | Approve or send back POCs' emails, and see where everyone stands |
@@ -342,7 +342,7 @@ flowchart LR
 
 **Add organizers:** Admin > Team > type their @acmutd.co email, pick their access and press **Invite**. They can then sign in. Only invited accounts (and `ADMIN_EMAIL`) get in.
 
-**Import contacts:** Contacts > Import from Google Sheets. Select all in the sheet, copy, paste. Section headings are skipped, a cell with several addresses becomes one contact each, and rows with no address are listed. When a contact has no name, a clear `first.last@` address supplies one. Paste the sheet again any time to refresh POC, status and notes; blank cells never erase anything, and the POC is fixed once a contact has been emailed.
+**Import contacts:** Contacts > Import from Google Sheets. Select all in the sheet, copy, paste. Section headings are skipped, a cell with several addresses becomes one contact each, and rows with no address are listed. When a contact has no name, a clear `first.last@` address supplies one. Give each sheet a name: it becomes a tab along the bottom of Contacts, next to **All sheets**, and a contact can be in several. Importing under a name you already used adds to that sheet. Contacts from before sheets had names are under **Earlier imports**. Paste the sheet again any time to refresh POC, status and notes; blank cells never erase anything, and the POC is fixed once a contact has been emailed.
 
 | Sponsor CSV column | Maps to |
 |---|---|

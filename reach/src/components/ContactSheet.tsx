@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { api } from '@/lib/client-api';
-import { KIND_ADJ, KIND_LABEL } from '@/lib/kind';
+import { KIND_ADJ, KIND_LABEL, type Kind } from '@/lib/kind';
+import { keepSheet, savedSheet } from '@/lib/open-sheet';
 import { STAGE_LABEL, STAGES, type Stage } from '@/lib/stage';
 import { ContactBoard, type Card } from './ContactBoard';
 import { useKind } from './KindContext';
@@ -33,6 +34,7 @@ interface Data {
   total: number;
   pageSize: number;
   isLead: boolean;
+  sheets: { id: string; name: string; count: number }[];
   stages: Partial<Record<Stage, number>>;
   people: { id: string; name: string; gmailConnected: boolean; onTeam: boolean }[];
 }
@@ -100,6 +102,9 @@ export function ContactSheet() {
   const [q, setQ] = useState('');
   const [stage, setStage] = useState<Stage | ''>('');
   const [owner, setOwner] = useState('');
+  // Each team keeps its own open sheet. Empty means all of them.
+  const [open, setOpen] = useState<Record<Kind, string>>(() => ({ FACULTY: savedSheet('FACULTY'), SPONSOR: savedSheet('SPONSOR') }));
+  const sheet = open[kind];
   const [page, setPage] = useState(0);
   const [view, setView] = useState<View>(savedView);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -109,7 +114,7 @@ export function ContactSheet() {
   // Only the newest request may fill the table, or a slow earlier search could overwrite it.
   const latest = useRef(0);
 
-  const filters = useCallback(() => new URLSearchParams({ kind, q, stage, owner }), [kind, q, stage, owner]);
+  const filters = useCallback(() => new URLSearchParams({ kind, q, stage, owner, sheet }), [kind, q, stage, owner, sheet]);
   const load = useCallback(async () => {
     const mine = ++latest.current;
     const params = filters();
@@ -117,11 +122,14 @@ export function ContactSheet() {
     else params.set('page', String(page));
     try {
       const d = await api<Data>(`/api/contacts?${params}`);
-      if (mine === latest.current) setData(d);
+      if (mine !== latest.current) return;
+      setData(d);
+      // Remembered from before, but it isn't one this person can open now.
+      if (sheet && !d.sheets.some((s) => s.id === sheet)) setOpen((o) => ({ ...o, [kind]: '' }));
     } catch (e) {
       setMsg({ tone: 'red', text: (e as Error).message });
     }
-  }, [filters, page, view]);
+  }, [filters, page, view, sheet, kind]);
 
   useEffect(() => void load(), [load]);
   useEffect(() => {
@@ -151,6 +159,13 @@ export function ContactSheet() {
     } catch {
       /* storage unavailable: it just won't be remembered */
     }
+  }
+  function openSheet(id: string) {
+    setOpen((o) => ({ ...o, [kind]: id }));
+    keepSheet(kind, id);
+    setPage(0);
+    setPicked(new Set());
+    setMsg(null);
   }
   /** The card lands right away; the reload after saving puts it back if the server said no. */
   function move(id: string, to: Stage) {
@@ -325,17 +340,27 @@ export function ContactSheet() {
         </table>
         {!rows.length && (
           <p className="p-6 text-muted">
-            {grandTotal || q || owner ? 'No contacts match these filters.' : isLead ? <>No {KIND_LABEL[kind].toLowerCase()} yet. <Link className={linkCls} href="/admin/import">Paste your Google Sheet</Link> to get started.</> : 'No contacts assigned to you yet. A team lead can assign some.'}
+            {grandTotal || q || owner || sheet ? 'No contacts match these filters.' : isLead ? <>No {KIND_LABEL[kind].toLowerCase()} yet. <Link className={linkCls} href="/admin/import">Paste your Google Sheet</Link> to get started.</> : 'No contacts assigned to you yet. A team lead can assign some.'}
           </p>
         )}
       </div>
       )}
 
-      {view === 'sheet' && (
-        <div className="flex shrink-0 items-center gap-4 border-t border-zinc-300 px-4 py-1 text-[13px] text-muted">
-          <span>{plural(data.total, 'row')}</span>
-          {pages > 1 && (
-            <span className="ml-auto flex items-center gap-3">
+      {(view === 'sheet' || data.sheets.length > 0) && (
+        <div className="flex shrink-0 items-stretch gap-4 border-t border-zinc-300 bg-wash pr-4 text-[13px] text-muted">
+          {data.sheets.length > 0 && (
+            <div role="group" aria-label="Sheets" className="flex min-w-0 overflow-x-auto">
+              {[{ id: '', name: 'All sheets', count: 0 }, ...data.sheets].map((s) => (
+                <button key={s.id} type="button" aria-pressed={sheet === s.id} title={s.name} onClick={() => openSheet(s.id)} className={`flex shrink-0 items-center gap-1.5 border-r border-zinc-300 px-4 py-1.5 transition-colors duration-200 ${sheet === s.id ? 'bg-white font-bold text-ink shadow-[inset_0_2px_0_var(--color-scarlet)]' : 'hover:bg-white hover:text-ink'}`}>
+                  <span className="max-w-48 truncate">{s.name}</span>
+                  {s.id && <span className="font-normal tabular-nums text-muted">{s.count.toLocaleString()}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+          {view === 'sheet' && <span className={`shrink-0 self-center py-1 ${data.sheets.length ? '' : 'pl-4'}`}>{plural(data.total, 'row')}</span>}
+          {view === 'sheet' && pages > 1 && (
+            <span className="ml-auto flex shrink-0 items-center gap-3">
               <button type="button" className="underline underline-offset-4 disabled:no-underline disabled:opacity-40" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
               Page {page + 1} of {pages}
               <button type="button" className="underline underline-offset-4 disabled:no-underline disabled:opacity-40" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</button>

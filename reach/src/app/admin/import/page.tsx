@@ -11,6 +11,7 @@ import { matchPoc } from '@/lib/contact-cell';
 import { guessMapping, importRows, parseCsv, type ContactField, type Mapping } from '@/lib/csv-import';
 import { KIND_LABEL, TEAM, type Kind } from '@/lib/kind';
 import { countEmails, tidySheet, toGrid, type SheetLayout } from '@/lib/sheet-layout';
+import { keepSheet } from '@/lib/open-sheet';
 import { STAGES, STAGE_LABEL, type Stage } from '@/lib/stage';
 
 type FieldDef = [ContactField, string];
@@ -29,6 +30,7 @@ interface Person {
   gmailConnected: boolean;
 }
 interface Result {
+  sheetId: string | null;
   summary: { imported: number; updated: number; duplicates: number; undeliverable: number; notOnTeam: string[] };
 }
 interface Scan {
@@ -48,6 +50,7 @@ export default function ImportPage() {
   const [reading, setReading] = useState(false);
   const [mapping, setMapping] = useState<Mapping>({});
   const [owners, setOwners] = useState<Record<string, string | null>>({});
+  const [name, setName] = useState('');
   const [updateExisting, setUpdate] = useState(true);
   const [everyone, setPeople] = useState<Person[]>([]);
   // Only this team's people can be given its contacts.
@@ -121,7 +124,13 @@ export default function ImportPage() {
       }
     });
   const setStatus = (at: number, stage: Stage) => setRead((r) => r && { ...r, layout: { ...r.layout, statuses: r.layout.statuses.map((s, i) => (i === at ? { ...s, stage } : s)) } });
-  const doImport = () => run(async () => setResult(await api<Result>('/api/admin/contacts/import', { body: { csv: text, mapping, kind, owners, updateExisting } })));
+  const doImport = () =>
+    run(async () => {
+      const r = await api<Result>('/api/admin/contacts/import', { body: { csv: text, sheet: name, mapping, kind, owners, updateExisting } });
+      setResult(r);
+      // Contacts opens on the sheet that was just brought in.
+      if (r.sheetId) keepSheet(kind, r.sheetId);
+    });
   const doScan = (dryRun: boolean) => run(async () => setScan(await api<Scan>('/api/admin/contacts/check', { body: { kind, dryRun } })));
   const doAssign = () =>
     run(async () => {
@@ -147,7 +156,7 @@ export default function ImportPage() {
         <textarea className={`${areaCls} h-32 whitespace-pre font-mono text-xs`} aria-label="Pasted sheet" placeholder="Paste here" value={pasted} disabled={reading} onChange={(e) => paste(e.target.value)} />
         <label className="mt-2 block text-sm text-muted">
           Or choose a CSV file:{' '}
-          <input type="file" accept=".csv,.tsv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) paste(await f.text()); }} />
+          <input type="file" accept=".csv,.tsv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; paste(await f.text()); setName(f.name.replace(/\.[^.]+$/, '').slice(0, 60)); }} />
         </label>
         {pasted.trim() && !layout && (
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -267,8 +276,13 @@ export default function ImportPage() {
               <ul className="mt-2 space-y-1 text-muted">{preview.rejected.slice(0, 50).map((r) => <li key={r.row}>{layout ? '' : `Row ${r.row}: `}{r.value || 'blank'}</li>)}</ul>
             </details>
           )}
+          <label className="mt-5 block max-w-md text-sm">
+            <span className="mb-1 block font-medium">Name this sheet</span>
+            <input className={inputCls} maxLength={60} placeholder={kind === 'SPONSOR' ? 'Fall sponsors' : 'UTD faculty'} value={name} onChange={(e) => setName(e.target.value)} />
+            <span className="mt-1 block text-muted">It gets its own tab on Contacts. Use the name of a sheet you already have to add to it.</span>
+          </label>
           <div className="mt-5 flex flex-wrap items-center gap-4">
-            <Button disabled={busy} onClick={doImport}>{busy ? 'Importing…' : `Import ${plural(preview.contacts.length, 'contact')}`}</Button>
+            <Button disabled={busy || !name.trim()} onClick={doImport}>{busy ? 'Importing…' : `Import ${plural(preview.contacts.length, 'contact')}`}</Button>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={updateExisting} onChange={(e) => setUpdate(e.target.checked)} /> Update POC, status and notes on contacts already in SPARK
             </label>

@@ -6,12 +6,15 @@ import type { Kind } from '@/lib/kind';
 import { prisma } from '@/lib/db';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
 import { checkDomains, domainOf } from '@/lib/mx';
+import { addToSheet } from '@/lib/sheets';
 
 export const maxDuration = 60;
 
 const column = z.string().max(200).optional();
 const schema = z.object({
   kind: z.enum(['FACULTY', 'SPONSOR']).default('FACULTY'),
+  /** What to call this sheet on Contacts. The same name again adds to that sheet. */
+  sheet: z.string().trim().min(1, 'Give this sheet a name').max(60),
   csv: z.string().min(1).max(4_000_000),
   mapping: z.object({
     email: z.string().min(1).max(200),
@@ -72,7 +75,7 @@ export const POST = handle(async (req: Request) => {
   const user = await requireUser();
   assertAnyLead(user);
   if (Number(req.headers.get('content-length') ?? 0) > 5_000_000) throw new HttpError(413, 'CSV too large (max about 4 MB)');
-  const { csv, mapping, kind, owners, updateExisting } = await parseBody(req, schema);
+  const { csv, sheet, mapping, kind, owners, updateExisting } = await parseBody(req, schema);
   assertLead(user, kind);
   const { headers, rows } = parseCsv(csv);
   if (!headers.includes(mapping.email)) throw new HttpError(400, `Column "${mapping.email}" not found`);
@@ -127,5 +130,7 @@ export const POST = handle(async (req: Request) => {
     created += res.count;
   }
   const updated = updateExisting ? await refreshExisting(result.known, kind, mapping, ownerOf) : 0;
-  return ok({ summary: { ...result.summary, imported: created - undeliverable, undeliverable, updated, notOnTeam }, rejected: result.rejected.slice(0, 25) });
+  const inIt = [...result.contacts, ...result.known].map((c) => c.email);
+  const sheetId = inIt.length ? await addToSheet(kind, sheet, inIt) : null;
+  return ok({ sheetId, summary: { ...result.summary, imported: created - undeliverable, undeliverable, updated, notOnTeam }, rejected: result.rejected.slice(0, 25) });
 });

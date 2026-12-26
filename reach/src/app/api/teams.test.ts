@@ -4,7 +4,7 @@ import type { Kind } from '@/lib/kind';
 /** The routes run for real against this pretend database, so what is tested is who gets what, not how the query is written. */
 const db = vi.hoisted(() => {
   type Row = Record<string, unknown>;
-  const state = { me: {} as Row, users: [] as Row[], contacts: [] as Row[], notices: [] as Row[], writes: [] as { model: string; method: string; args: Row }[], reads: 0 };
+  const state = { me: {} as Row, users: [] as Row[], contacts: [] as Row[], sheets: [] as { id: string; name: string; kind: string; holds: string[] }[], notices: [] as Row[], writes: [] as { model: string; method: string; args: Row }[], reads: 0 };
   const matches = (row: Row, where: Row = {}): boolean =>
     Object.entries(where).every(([key, want]) => {
       if (want === undefined) return true;
@@ -16,6 +16,8 @@ const db = vi.hoisted(() => {
       if (want === null || typeof want !== 'object') return has === want;
       const w = want as Row;
       if ('some' in w) return (has as Row[]).some((r) => matches(r, w.some as Row));
+      if ('none' in w) return !(has as Row[]).some((r) => matches(r, w.none as Row));
+      if ('equals' in w) return String(has).toLowerCase() === String(w.equals).toLowerCase();
       if ('is' in w) return !!has && matches(has as Row, w.is as Row);
       if ('has' in w) return (has as unknown[]).includes(w.has);
       if ('in' in w) return (w.in as unknown[]).includes(has);
@@ -27,8 +29,9 @@ const db = vi.hoisted(() => {
   const rowsOf = (model: string): Row[] => {
     const of = (id: unknown) => state.notices.filter((n) => n.contactId === id);
     if (model === 'user') return state.users.map((u) => ({ ...u, contacts: state.contacts.filter((c) => c.assignedToId === u.id) }));
-    if (model === 'contact') return state.contacts.map((c) => ({ ...c, notices: of(c.id), assignedTo: state.users.find((u) => u.id === c.assignedToId) ?? null, _count: { comments: 0 } }));
+    if (model === 'contact') return state.contacts.map((c) => ({ ...c, notices: of(c.id), sheets: state.sheets.filter((s) => s.holds.includes(c.id as string)).map((s) => ({ sheetId: s.id })), assignedTo: state.users.find((u) => u.id === c.assignedToId) ?? null, _count: { comments: 0 } }));
     if (model === 'notice') return state.notices.map((n) => ({ ...n, contact: state.contacts.find((c) => c.id === n.contactId), comment: { body: 'hi', createdAt: new Date(), author: null } }));
+    if (model === 'sheet') return state.sheets.map((s) => ({ ...s, contacts: s.holds.map((id) => ({ contact: state.contacts.find((c) => c.id === id) })) }));
     return [];
   };
   const READS = ['findMany', 'findFirst', 'findUnique', 'findUniqueOrThrow', 'count', 'groupBy'];
@@ -36,6 +39,10 @@ const db = vi.hoisted(() => {
     const found = rowsOf(model).filter((r) => matches(r, args.where as Row));
     if (READS.includes(method)) state.reads++;
     else state.writes.push({ model, method, args });
+    if (method === 'findMany' && model === 'sheet') {
+      const counted = (args.select as { _count: { select: { contacts: { where: Row } } } })._count.select.contacts.where;
+      return found.map((s) => ({ ...s, _count: { contacts: (s.contacts as Row[]).filter((c) => matches(c, counted)).length } }));
+    }
     if (method === 'findMany') return found;
     if (method === 'findFirst' || method.startsWith('findUnique')) return found[0] ?? null;
     if (method === 'count') return found.length;
@@ -80,6 +87,7 @@ beforeEach(() => {
     users: [admin, mark, mara, ian, iris, newbie],
     // Mark still has an Industry contact from before the split.
     contacts: [contact('prof', 'FACULTY', 'mark'), contact('acme', 'SPONSOR', 'ian'), contact('left', 'SPONSOR', 'mark'), contact('free', 'SPONSOR', null)],
+    sheets: [],
     notices: [
       { id: 'n1', contactId: 'acme', userId: 'mark', tagged: true, readAt: null },
       { id: 'n2', contactId: 'prof', userId: 'ian', tagged: true, readAt: null },
@@ -153,7 +161,7 @@ describe('one team', () => {
   });
   it('keeps a lead from importing, checking or sharing out for the other team', async () => {
     const csv = 'email\nx@example.com';
-    expect((await call(iris, importer.POST, '/import', { csv, mapping: { email: 'email' } })).status).toBe(403);
+    expect((await call(iris, importer.POST, '/import', { sheet: 'Fall', csv, mapping: { email: 'email' } })).status).toBe(403);
     expect((await call(iris, organize.POST, '/organize', { csv, kind: 'FACULTY' })).status).toBe(403);
     expect((await call(iris, check.POST, '/check', { dryRun: true })).status).toBe(403);
     expect((await call(iris, assign.POST, '/assign', {})).status).toBe(403);
@@ -222,9 +230,43 @@ describe('choosing a POC', () => {
     expect(db.state.writes.map((w) => w.args.data)).toEqual([{ assignedToId: 'ian' }]);
   });
   it('imports the rest of the sheet when one name is not on the team', async () => {
-    const res = await call(iris, importer.POST, '/import', { kind: 'SPONSOR', csv: 'email,poc\na@example.com,Mark\nb@example.com,Ian', mapping: { email: 'email', poc: 'poc' }, owners: { Mark: 'mark', Ian: 'ian' } });
+    const res = await call(iris, importer.POST, '/import', { kind: 'SPONSOR', sheet: 'Fall', csv: 'email,poc\na@example.com,Mark\nb@example.com,Ian', mapping: { email: 'email', poc: 'poc' }, owners: { Mark: 'mark', Ian: 'ian' } });
     expect(res).toMatchObject({ status: 200, data: { summary: { imported: 2, notOnTeam: ['Mark'] } } });
     expect((db.state.writes[0].args.data as { pocName: string; assignedToId: string | null }[]).map((c) => [c.pocName, c.assignedToId])).toEqual([['Mark', null], ['Ian', 'ian']]);
+  });
+});
+
+describe('sheets', () => {
+  type Seen = { rows: { id: string }[]; sheets: { id: string; name: string; count: number }[] };
+  const open = async (who: object, kind: Kind, sheet = '') => {
+    const d = (await call(who, contacts.GET, `/contacts?kind=${kind}&sheet=${sheet}`)).data as unknown as Seen;
+    return { rows: d.rows.map((r) => r.id), tabs: d.sheets.map((s) => `${s.name} ${s.count}`) };
+  };
+  beforeEach(() => {
+    db.state.sheets = [
+      { id: 's1', name: 'Fall', kind: 'SPONSOR', holds: ['acme'] },
+      { id: 's2', name: 'Spring', kind: 'SPONSOR', holds: ['acme', 'left'] },
+    ];
+  });
+  it('shows one sheet at a time, all of them, or what came before', async () => {
+    const tabs = ['Earlier imports 1', 'Fall 1', 'Spring 2'];
+    expect(await open(iris, 'SPONSOR')).toEqual({ rows: ['acme', 'left', 'free'], tabs });
+    expect(await open(iris, 'SPONSOR', 's2')).toEqual({ rows: ['acme', 'left'], tabs });
+    expect(await open(iris, 'SPONSOR', 'none')).toEqual({ rows: ['free'], tabs });
+  });
+  it('shows an organizer only sheets with their own contacts, and nobody the other team', async () => {
+    db.state.sheets[1].holds = ['left'];
+    expect(await open(ian, 'SPONSOR')).toEqual({ rows: ['acme'], tabs: ['Fall 1'] });
+    expect(await open(ian, 'SPONSOR', 's2')).toEqual({ rows: [], tabs: ['Fall 1'] });
+    expect(await open(mark, 'FACULTY', 's1')).toEqual({ rows: [], tabs: [] });
+  });
+  const bring = (sheet: string) => call(iris, importer.POST, '/import', { kind: 'SPONSOR', sheet, csv: 'email\nacme@example.com\nprof@example.com', mapping: { email: 'email' } });
+  it('adds to the sheet of the same name, including contacts already here but not the other team\'s', async () => {
+    db.state.contacts.forEach((c) => (c.email = `${c.id}@example.com`));
+    expect((await bring('fall ')).data).toMatchObject({ sheetId: 's1' });
+    expect(db.state.writes.filter((w) => w.model === 'sheet')).toEqual([]);
+    expect(db.state.writes.find((w) => w.model === 'sheetContact')!.args.data).toEqual([{ sheetId: 's1', contactId: 'acme' }]);
+    expect((await bring(' ')).status).toBe(400);
   });
 });
 
