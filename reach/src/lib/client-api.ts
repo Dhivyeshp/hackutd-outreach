@@ -17,7 +17,7 @@ export class ApiError extends Error {
 }
 
 /** Call a SPARK API route and unwrap the {success,data,error} envelope. Throws ApiError on failure. */
-export async function api<T>(url: string, init?: { method?: string; body?: unknown; file?: File }): Promise<T> {
+export async function api<T>(url: string, init?: { method?: string; body?: unknown; file?: Blob }): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {

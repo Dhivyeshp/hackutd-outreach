@@ -7,6 +7,7 @@ import { composeEmail } from '@/lib/compose';
 import { prisma } from '@/lib/db';
 import { getCampaign } from '@/lib/engine';
 import { HttpError, handle, ok, parseBody, parseWith } from '@/lib/http';
+import { templateFileNames } from '@/lib/mail-files';
 import { pushToLeads } from '@/lib/push';
 import { assertTeam } from '@/lib/roles';
 import { senderOf } from '@/lib/sender';
@@ -64,6 +65,7 @@ export const GET = handle(async (req: Request) => {
     countReviewed(user.id, kind),
   ]);
   const page = rows.slice(0, PAGE_SIZE);
+  const attachments = await templateFileNames(kind);
   return ok({
     view,
     needsApproval: needsApproval(campaign, user, kind),
@@ -81,6 +83,7 @@ export const GET = handle(async (req: Request) => {
         // Which A/B version this contact gets; null when no test is running.
         variant: abActive(campaign) ? variant : null,
         ...composeEmail(contentFor(campaign, variant), c, senderOf(user)),
+        attachments,
       };
     }),
   });

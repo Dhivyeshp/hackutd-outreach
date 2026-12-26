@@ -10,4 +10,4 @@ export function proxy(req: NextRequest) {
 }
 
 // Not for the site's own files: scripts, icons, pictures and the service worker.
-export const config = { matcher: ['/((?!_next/|brand/|icons/|sw\\.js$|manifest\\.webmanifest$|icon\\.svg$|apple-icon\\.png$|favicon\\.ico$).*)'] };
+export const config = { matcher: ['/((?!_next/|_vercel/|brand/|icons/|sw\\.js$|manifest\\.webmanifest$|icon\\.svg$|apple-icon\\.png$|favicon\\.ico$).*)'] };

@@ -8,6 +8,7 @@ import { addressOf, headerValue, nameOf, people } from './gmail-parse';
 import { htmlToText } from './html';
 import { HttpError } from './http';
 import { ownChat } from './mail-chat';
+import { forgetFiles, pickedFiles } from './mail-files';
 import { buildMime, toBase64Url } from './mime';
 import { visibleTo } from './roles';
 import { textToHtml } from './template';
@@ -162,9 +163,10 @@ export async function startChat(user: User, id: string) {
 }
 
 /** Answer an ordinary email from your own inbox. Conversations with SPARK contacts are answered on the contact's page, where they are tracked. */
-export async function answerMail(user: User, id: string, text: string, lastId: string, copies: Copies = NO_COPIES): Promise<{ to: string }> {
+export async function answerMail(user: User, id: string, text: string, lastId: string, copies: Copies = NO_COPIES, fileIds: readonly string[] = []): Promise<{ to: string }> {
   connected(user);
   if (await prisma.contact.findFirst({ where: { gmailThreadId: id, assignedToId: user.id }, select: { id: true } })) throw new HttpError(409, 'This is one of your SPARK contacts. Open them to reply');
+  const files = await pickedFiles(user.id, fileIds);
   return withGmail(user, async (gmail) => {
     const { messages, writable } = await openMail(gmail, id);
     const last = messages.at(-1);
@@ -181,6 +183,7 @@ export async function answerMail(user: User, id: string, text: string, lastId: s
         fromEmail: user.email,
         to: answer.to,
         ...others,
+        files,
         subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
         text,
         html: textToHtml(text),
@@ -197,6 +200,7 @@ export async function answerMail(user: User, id: string, text: string, lastId: s
       await prisma.processedMessage.deleteMany({ where: { id: key } });
       throw e;
     }
+    await forgetFiles(user.id, fileIds);
     return { to: andOthers(answer.to, others) };
   });
 }

@@ -23,6 +23,7 @@ interface Draft {
   text: string;
   html: string;
   isHtmlTemplate: boolean;
+  attachments: string[];
   inReview: boolean;
   variant: 'A' | 'B' | null;
 }

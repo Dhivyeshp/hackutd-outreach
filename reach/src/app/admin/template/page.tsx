@@ -6,6 +6,8 @@ import { Loading, Button, Notice, Section, Tabs, areaCls, inputCls } from '@/com
 import { KIND_ADJ } from '@/lib/kind';
 import { api } from '@/lib/client-api';
 import { EmailPreview } from '@/components/EmailPreview';
+import { AttachButton, AttachedFiles, useAttach } from '@/components/Attach';
+import { MAX_MAIL, sizeText, type ChatFileInfo } from '@/lib/file-types';
 import { useKind } from '@/components/KindContext';
 import { contentFor, type Variant } from '@/lib/ab';
 import { composeEmail } from '@/lib/compose';
@@ -15,6 +17,7 @@ interface Campaign {
   subject: string;
   body: string;
   followUpBody: string;
+  followUpMore: string[];
   htmlBody: string | null;
   mailingAddress: string;
   allowNonValid: boolean;
@@ -58,14 +61,17 @@ export default function TemplatePage() {
   const [version, setVersion] = useState<Variant>('A');
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
+  const [files, setFiles] = useState<ChatFileInfo[]>([]);
+  const attaching = useAttach(files, setFiles);
 
   useEffect(() => {
     setC(null);
     setError('');
     setVersion('A');
-    api<{ campaign: Campaign; sample: Sample | null }>(`/api/admin/template?kind=${kind}`)
+    api<{ campaign: Campaign; files: ChatFileInfo[]; sample: Sample | null }>(`/api/admin/template?kind=${kind}`)
       .then((d) => {
         setC(d.campaign);
+        setFiles(d.files);
         setSample(d.sample ?? FALLBACK_SAMPLES[kind]);
       })
       .catch((e: Error) => setError(e.message));
@@ -79,7 +85,7 @@ export default function TemplatePage() {
     if (!c) return;
     setError('');
     try {
-      await api('/api/admin/template', { method: 'PUT', body: { ...c, kind } });
+      await api('/api/admin/template', { method: 'PUT', body: { ...c, kind, files: files.map((f) => f.id) } });
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } catch (e) {
@@ -98,7 +104,7 @@ export default function TemplatePage() {
 
   return (
     <>
-    <PageTitle actions={<Button onClick={save}>{saved ? 'Saved' : 'Save template'}</Button>}>{KIND_ADJ[kind]} template</PageTitle>
+    <PageTitle actions={<Button disabled={!!attaching.uploading} onClick={save}>{saved ? 'Saved' : 'Save template'}</Button>}>{KIND_ADJ[kind]} template</PageTitle>
     <div className="grid gap-10 lg:grid-cols-2">
       <div className="space-y-5">
         {error && <Notice tone="red">{error}</Notice>}
@@ -149,6 +155,16 @@ export default function TemplatePage() {
           <textarea className={`${areaCls} h-64`} value={body} onChange={(e) => set(f.body, e.target.value as never)} />
           <span className="mt-1 block text-xs text-muted">{placeholders}</span>
         </label>
+        <div {...attaching.drop} className={`space-y-2 rounded-lg text-sm ${attaching.over ? 'bg-blush' : ''}`}>
+          <div className="flex items-center justify-between gap-4">
+            <span className="font-medium">Attached to every first email</span>
+            <AttachButton state={attaching} label={files.length ? 'Add a file' : 'Attach a file'} />
+          </div>
+          <AttachedFiles state={attaching} />
+          <p className="text-xs text-muted">
+            {files.length > 0 && `Goes on every email that has not left yet, including ones already queued${c.abEnabled ? ', in both versions' : ''}. `}Up to {sizeText(MAX_MAIL)} together. A first email with a file is more likely to land in spam, so for people you have never written to, a link in the text is safer.
+          </p>
+        </div>
         <div className="space-y-2 text-sm">
           <label className="flex items-center gap-2 font-medium">
             <input type="checkbox" checked={c.footer} onChange={(e) => set('footer', e.target.checked)} /> Add an opt-out line and mailing address at the end
@@ -170,11 +186,22 @@ export default function TemplatePage() {
             onChange={(e) => set(f.html, (e.target.value.trim() ? e.target.value : null) as never)}
           />
         </details>
-        <label className="block border-t border-line pt-5 text-sm">
-          <span className="mb-1 block font-medium">Follow-up</span>
-          <textarea className={`${areaCls} h-40`} value={c.followUpBody} onChange={(e) => set('followUpBody', e.target.value)} />
-          <span className="mt-1 block text-xs text-muted">Offered to the POC when nobody answers for 5 days, twice at most. They can change it before sending.</span>
-        </label>
+        <div className="space-y-4 border-t border-line pt-5 text-sm">
+          <div>
+            <p className="font-medium">Follow-ups</p>
+            <p className="mt-1 text-xs text-muted">Offered to the POC when nobody answers for 5 days, twice at most. They pick one of these or write their own, and can change it before sending.</p>
+          </div>
+          {[c.followUpBody, ...c.followUpMore].map((t, i) => (
+            <div key={i}>
+              <div className="mb-1 flex justify-between gap-4">
+                <label htmlFor={`follow-up-${i}`} className="font-medium">Template {i + 1}</label>
+                {i > 0 && <button type="button" className="text-muted hover:text-ink hover:underline" onClick={() => set('followUpMore', c.followUpMore.filter((_, at) => at !== i - 1))}>Remove</button>}
+              </div>
+              <textarea id={`follow-up-${i}`} className={`${areaCls} h-40`} value={t} onChange={(e) => (i ? set('followUpMore', c.followUpMore.map((m, at) => (at === i - 1 ? e.target.value : m))) : set('followUpBody', e.target.value))} />
+            </div>
+          ))}
+          {c.followUpMore.length < 2 && <Button variant="secondary" onClick={() => set('followUpMore', [...c.followUpMore, ''])}>Add another follow-up</Button>}
+        </div>
         <Section title="Sending rules" className="border-t border-line pt-5">
           <div className="space-y-3 text-sm">
             <label className="flex items-center gap-2">
@@ -206,6 +233,7 @@ export default function TemplatePage() {
               <div className="mt-0.5 font-semibold">{preview.subject}</div>
             </div>
             <EmailPreview html={preview.html} text={preview.text} isHtmlTemplate={preview.isHtmlTemplate} height={640} />
+            {files.length > 0 && <p className="text-sm text-muted">Attached: {files.map((f) => f.name).join(', ')}</p>}
           </div>
         )}
       </Section>

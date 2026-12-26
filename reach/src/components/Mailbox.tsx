@@ -112,7 +112,7 @@ export function KeyButton({ k, children, onClick, disabled }: { k: string; child
 }
 
 /** The email as it reads in an inbox: no box around it, HTML designs in a sandboxed frame. */
-export function Letter({ subject, from, to, text, html, isHtmlTemplate }: { subject: string; from?: string; to: string; text: string; html: string; isHtmlTemplate: boolean }) {
+export function Letter({ subject, from, to, text, html, isHtmlTemplate, attachments = [] }: { subject: string; from?: string; to: string; text: string; html: string; isHtmlTemplate: boolean; attachments?: string[] }) {
   return (
     <>
       <h2 className="text-2xl font-medium leading-tight">{subject}</h2>
@@ -122,6 +122,7 @@ export function Letter({ subject, from, to, text, html, isHtmlTemplate }: { subj
       ) : (
         <div className="whitespace-pre-wrap text-[15px] leading-relaxed">{text}</div>
       )}
+      {attachments.length > 0 && <p className="mt-4 text-sm text-muted">Attached: {attachments.join(', ')}</p>}
     </>
   );
 }

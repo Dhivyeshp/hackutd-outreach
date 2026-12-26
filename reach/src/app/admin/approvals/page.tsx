@@ -11,7 +11,7 @@ import { KINDS, TEAM, type Kind } from '@/lib/kind';
 import { STAGE_LABEL, type Stage } from '@/lib/stage';
 
 interface Email {
-  variant: 'A' | 'B' | null; to: string; from: string; poc: string; subject: string; text: string; html: string; isHtmlTemplate: boolean;
+  variant: 'A' | 'B' | null; to: string; from: string; poc: string; subject: string; text: string; html: string; isHtmlTemplate: boolean; attachments: string[];
   contact: { name: string; title: string; department: string; industry: string; website: string; location: string; lastFollowUp: string; nextFollowUp: string };
 }
 interface Request {

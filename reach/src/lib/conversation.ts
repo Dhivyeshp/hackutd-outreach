@@ -8,6 +8,7 @@ import { followUpDue } from './follow-up';
 import { GmailClient, GmailError } from './gmail';
 import { addressOf, attachmentNames, findPart, headerValue, isPicture, people, readableText, richBody } from './gmail-parse';
 import { HttpError } from './http';
+import { forgetFiles, pickedFiles } from './mail-files';
 import { buildMime, toBase64Url } from './mime';
 import { stripQuoted } from './reply';
 import { visibleTo } from './roles';
@@ -127,7 +128,7 @@ export async function claim(key: string, userId: string): Promise<boolean> {
  * Answer someone, or follow up when they went quiet. Goes out right away, from the POC's own inbox, in the same
  * conversation. `lastId` is the newest email the POC was looking at: if another has come in since, nothing is sent.
  */
-export async function writeBack(user: User, contactId: string, type: 'reply' | 'followup', text: string, lastId: string, copies: Copies = NO_COPIES): Promise<{ to: string }> {
+export async function writeBack(user: User, contactId: string, type: 'reply' | 'followup', text: string, lastId: string, copies: Copies = NO_COPIES, fileIds: readonly string[] = []): Promise<{ to: string }> {
   if (!user.gmailConnected || !user.encryptedRefreshToken) throw new HttpError(400, 'Connect Gmail first', 'E_GMAIL_NOT_CONNECTED');
   const before = await prisma.contact.findFirst({ where: { AND: [{ id: contactId, assignedToId: user.id }, visibleTo(user)] } });
   if (!before) throw new HttpError(403, "Only this contact's POC can write to them, because it goes out from their inbox");
@@ -136,6 +137,7 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
   if ((await getGlobalPause()).paused) throw new HttpError(409, 'All sending is paused. A super admin can resume it on the Results page', 'E_PAUSED');
   if (user.paused || user.pausedKinds.includes(before.kind)) throw new HttpError(409, `Your sending is paused${user.pausedReason && user.pausedReason !== 'manual' ? `: ${user.pausedReason}` : ''}. Resume it from the Inbox first`, 'E_PAUSED');
   if ((await remainingForUser(user)).remaining < 1) throw new HttpError(409, "You've reached today's email limit", 'E_DAILY_LIMIT');
+  const files = await pickedFiles(user.id, fileIds);
 
   return withGmail(user, async (gmail) => {
     const messages = await openThread(user, { id: contactId, email: before.email, gmailThreadId: threadId }, gmail);
@@ -168,6 +170,7 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
         fromEmail: user.email,
         to,
         ...others,
+        files,
         subject: /^re:/i.test(first) ? first : `Re: ${first}`,
         text: body,
         html: textToHtml(body),
@@ -203,11 +206,13 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
       }),
       prisma.sendLog.create({ data: { userId: user.id, contactId, sentAt: now, quotaUnits: 100, result: 'ok' } }),
     ]);
+    await forgetFiles(user.id, fileIds);
     return { to: andOthers(to, others) };
   });
 }
 
-/** The lead's follow-up text, filled in for this contact. */
-export async function followUpText(c: Contact, poc: User): Promise<string> {
-  return renderTemplate((await getCampaign(c.kind)).followUpBody, c, senderOf(poc)).trimEnd();
+/** The team's follow-up templates, filled in for this contact. */
+export async function followUpTexts(c: Contact, poc: User): Promise<string[]> {
+  const { followUpBody, followUpMore } = await getCampaign(c.kind);
+  return [followUpBody, ...followUpMore].map((t) => renderTemplate(t, c, senderOf(poc)).trimEnd());
 }

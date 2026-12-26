@@ -4,6 +4,7 @@ import { abActive, contentFor, variantFor } from '@/lib/ab';
 import { decide } from '@/lib/approval';
 import { requireUser } from '@/lib/auth';
 import { composeEmail } from '@/lib/compose';
+import { templateFileNames } from '@/lib/mail-files';
 import { prisma } from '@/lib/db';
 import { getCampaign, runSendTick } from '@/lib/engine';
 import { handle, HttpError, ok, parseBody } from '@/lib/http';
@@ -45,6 +46,7 @@ export const GET = handle(async (req: Request) => {
       poc: c.assignedTo.name || c.assignedTo.email,
       contact: { name: c.name, title: c.title, department: c.department, industry: c.industry, website: c.website, location: c.location, lastFollowUp: c.lastFollowUp, nextFollowUp: c.nextFollowUp },
       ...composeEmail(contentFor(campaign, variant), c, senderOf(c.assignedTo)),
+      attachments: await templateFileNames(kind),
     });
   }
   const quietSince = new Date(Date.now() - QUIET_DAYS * 86_400_000);

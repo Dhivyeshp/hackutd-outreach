@@ -14,6 +14,8 @@ export class GmailError extends Error {
 }
 
 const MAX_ATTEMPTS = 4;
+/** Gmail takes bigger emails only through its upload address. */
+const UPLOAD_OVER = 1_000_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Per-user Gmail client. Tracks estimated quota units; retries rate limits with jittered backoff. */
@@ -63,7 +65,11 @@ export class GmailClient {
   async send(raw: string, threadId?: string): Promise<{ id: string; threadId: string }> {
     const blocked = stagingBlock(raw);
     if (blocked) throw new GmailError('other', blocked);
-    const res = await this.call(QUOTA_COST.send, () => this.api.users.messages.send({ userId: 'me', requestBody: { raw, ...(threadId ? { threadId } : {}) } }));
+    const thread = threadId ? { threadId } : {};
+    const big = raw.length > UPLOAD_OVER ? Buffer.from(raw, 'base64url').toString('utf8') : null;
+    const res = await this.call(QUOTA_COST.send, () =>
+      this.api.users.messages.send(big ? { userId: 'me', requestBody: thread, media: { mimeType: 'message/rfc822', body: big } } : { userId: 'me', requestBody: { raw, ...thread } }),
+    );
     if (!res.data.id || !res.data.threadId) throw new GmailError('other', 'Gmail send returned no ids');
     return { id: res.data.id, threadId: res.data.threadId };
   }
