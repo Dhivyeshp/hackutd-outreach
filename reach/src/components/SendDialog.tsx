@@ -24,6 +24,7 @@ interface Plan {
   senders: { id: string; name: string; email: string; count: number; note: string | null }[];
   ab: { percentB: number } | null;
   previews: Preview[];
+  attachments: string[];
 }
 
 const SKIP_TEXT: Record<SkipReason, string> = {
@@ -153,6 +154,7 @@ export function SendDialog({ ids, onClose, onSent }: { ids: string[]; onClose: (
                         <div className="font-semibold">{preview.subject}</div>
                       </div>
                       <EmailPreview html={preview.html} text={preview.text} isHtmlTemplate={preview.isHtmlTemplate} height={380} />
+                      {plan.attachments.length > 0 && <p className="text-sm text-muted">Attached: {plan.attachments.join(', ')}</p>}
                     </div>
                   ) : (
                     <p className="text-sm text-muted">Nobody in this selection can be emailed.</p>

@@ -1,4 +1,4 @@
-/** What can go in a team chat, by the end of its name. The type we serve comes from here, never from whoever uploaded it. */
+/** What can go in a team chat or on an email, by the end of its name. The type we serve comes from here, never from whoever uploaded it. */
 const TYPES: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic',
   pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', rtf: 'application/rtf', ics: 'text/calendar',
@@ -11,6 +11,8 @@ export const ACCEPT = Object.keys(TYPES).map((e) => `.${e}`).join(',');
 /** Vercel won't take a request much over 4 MB. */
 export const MAX_FILE = 4_000_000;
 export const MAX_FILES = 5;
+/** All files on one email. Many inboxes refuse emails over 20 to 25 MB, and sending makes files a third bigger. */
+export const MAX_MAIL = 15_000_000;
 
 export interface ChatFileInfo {
   id: string;

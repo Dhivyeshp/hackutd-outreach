@@ -178,6 +178,7 @@ model Contact {
 }
 
 model Campaign {
+  files           ChatFile[]
   id              String    @id @default("default")
   subject         String    @default("Partnering with HackUTD")
   body            String    @default("Hi {{first_name}},\n\nI'm {{sender_name}} from HackUTD, UT Dallas's student hackathon. We'd love to have {{uni}} students and faculty involved.\n\nWould you be open to a quick chat?\n\nThanks,\n{{sender_name}}")
@@ -188,6 +189,8 @@ model Campaign {
   maxPerOrganizer Int       @default(1300)
   /// What a follow-up starts from. The POC can change it before sending.
   followUpBody    String    @default("{{greeting}},\n\nI wanted to follow up on my last email about HackUTD. Is this something you'd be open to, or is there someone better for me to talk to?\n\nThanks,\n{{sender_name}}")
+  /// Two more to pick from.
+  followUpMore    String[]  @default([])
   // A/B test: version A is the fields above, version B is below. B with no htmlBody is a plain-text email.
   // Add the STOP line and mailing address to outgoing emails. On by default.
   footer          Boolean   @default(true)
@@ -381,6 +384,9 @@ model ChatFile {
   comment       Comment?     @relation(fields: [commentId], references: [id], onDelete: Cascade)
   mailCommentId String?
   mailComment   MailComment? @relation(fields: [mailCommentId], references: [id], onDelete: Cascade)
+  /// On every first email of this template.
+  campaignId    String?
+  campaign      Campaign?    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   name          String
   type          String
   size          Int
@@ -389,5 +395,6 @@ model ChatFile {
 
   @@index([commentId])
   @@index([mailCommentId])
+  @@index([campaignId])
   @@index([ownerId, createdAt])
 }

@@ -9,6 +9,7 @@ import { STAGE_LABEL, STAGES, type Stage } from '@/lib/stage';
 import { announceInbox } from './KindContext';
 import { openTags, useTags, type Tagging } from '@/lib/tags';
 import { andOthers } from '@/lib/copies';
+import { AttachButton, AttachedFiles, useDraftFiles } from './Attach';
 import { CopyLine, useCopies } from './CopyLine';
 import { EmailThread, type ThreadEmail } from './EmailThread';
 import { KeyButton, useKeys } from './Mailbox';
@@ -28,7 +29,7 @@ interface Data {
   lastId: string | null;
   /** Everyone else on the email a reply would answer. */
   others: string[];
-  followUp: { due: string; text: string } | null;
+  followUp: { due: string; texts: string[] } | null;
   followedUpEnough: boolean;
   prompt: string | null;
 }
@@ -37,6 +38,9 @@ interface Work {
   followUps: { rows: { id: string }[] };
 }
 const day = (d: string) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+/** The follow-up to start from: the second time around, the second template. */
+const firstText = (d: Data) => d.followUp?.texts[Math.min(d.contact.followUps, d.followUp.texts.length - 1)] ?? '';
 
 const quiet = 'text-muted hover:text-ink hover:underline disabled:opacity-45';
 
@@ -52,6 +56,8 @@ export function Conversation({ id }: { id: string }) {
 
   const copying = useCopies(id, data?.others ?? []);
   const { reload } = copying;
+  const attaching = useDraftFiles(id);
+  const { reload: reloadFiles } = attaching;
 
   const router = useRouter();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -61,7 +67,7 @@ export function Conversation({ id }: { id: string }) {
     try {
       const d = await api<Data>(`/api/contacts/${id}/thread`);
       setData(d);
-      setText(d.mine ? draftOf(id) || (d.followUp?.text ?? '') : '');
+      setText(d.mine ? draftOf(id) || firstText(d) : '');
       announceInbox();
       // What J and K move to, in the same order as Home. Nice to have, so a failure stays quiet.
       api<Work>(`/api/organizer/stats?kind=${d.contact.kind}`).then((w) => {
@@ -79,6 +85,7 @@ export function Conversation({ id }: { id: string }) {
     const sent = (e: Event) => {
       if ((e as CustomEvent<string>).detail !== id) return;
       reload();
+      reloadFiles();
       void load();
     };
     window.addEventListener(SENT_EVENT, sent);
@@ -128,9 +135,9 @@ export function Conversation({ id }: { id: string }) {
       setBusy('');
     }
   }
-  const canSend = !busy && !!text.trim() && !(canAnswer && copying.unfinished);
+  const canSend = !busy && !!text.trim() && !(canAnswer && copying.unfinished) && !attaching.uploading;
   const whoTo = data ? data.contact.name || data.contact.org || data.contact.email : '';
-  const send = () => data && canSend && sendSoon({ id, who: canAnswer ? andOthers(whoTo, copying.copies) : whoTo, text, url: `/api/contacts/${id}/send`, page: `/c/${id}`, body: { type: canAnswer ? 'reply' : 'followup', text, lastId: data.lastId, ...(canAnswer ? copying.copies : {}) } });
+  const send = () => data && canSend && sendSoon({ id, who: canAnswer ? andOthers(whoTo, copying.copies) : whoTo, text, url: `/api/contacts/${id}/send`, page: `/c/${id}`, body: { type: canAnswer ? 'reply' : 'followup', text, lastId: data.lastId, files: attaching.files.map((f) => f.id), ...(canAnswer ? copying.copies : {}) } });
   const draft = () =>
     run('draft', async () => {
       if (text.trim() && !window.confirm('Replace what you have written with an AI draft?')) return '';
@@ -139,6 +146,12 @@ export function Conversation({ id }: { id: string }) {
       saveDraft(id, r.text);
       return 'Here is a draft. Read it through before you send it.';
     });
+  function start(from: string) {
+    if (text.trim() && !data?.followUp?.texts.includes(text) && !window.confirm('Replace what you have written?')) return;
+    setText(from);
+    saveDraft(id, data && from === firstText(data) ? '' : from);
+    box.current?.focus();
+  }
   const copy = () =>
     run('draft', async () => {
       await navigator.clipboard.writeText(data?.prompt ?? '');
@@ -193,28 +206,42 @@ export function Conversation({ id }: { id: string }) {
               )}
 
               {outgoing ? null : (answering || followingUp) && data.lastId ? (
-                <div className="mt-3 rounded-xl bg-white shadow-[0_1px_3px_rgb(0_0_0/0.14),0_4px_12px_-4px_rgb(0_0_0/0.12)] ring-1 ring-black/5 focus-within:ring-black/25">
-                  {answering ? <CopyLine to={c.name || c.email} state={copying} /> : <p className="px-5 pt-4 text-sm text-muted">No answer yet. Send {c.followUps ? 'a second' : 'a'} follow-up?</p>}
+                <div {...attaching.drop} className={`mt-3 rounded-xl shadow-[0_1px_3px_rgb(0_0_0/0.14),0_4px_12px_-4px_rgb(0_0_0/0.12)] ring-1 ring-black/5 focus-within:ring-black/25 ${attaching.over ? 'bg-blush' : 'bg-white'}`}>
+                  {answering ? <CopyLine to={c.name || c.email} state={copying} /> : (
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 pt-4 text-sm">
+                      <p className="text-muted">No answer yet. Send {c.followUps ? 'a second' : 'a'} follow-up?</p>
+                      <div role="group" aria-label="Start from" className="flex flex-wrap gap-1">
+                        {[...(data.followUp?.texts ?? []), ''].map((t, i, all) => (
+                          <button key={i} type="button" aria-pressed={text === t} onClick={() => start(t)} className="rounded-full px-3 py-1 text-muted hover:bg-wash hover:text-ink aria-pressed:bg-wash aria-pressed:font-semibold aria-pressed:text-ink">
+                            {i === all.length - 1 ? 'Write my own' : all.length > 2 ? `Template ${i + 1}` : 'Template'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <textarea
                     ref={box}
                     className="block max-h-[50dvh] min-h-28 w-full resize-none bg-transparent px-5 py-3 text-[15px] leading-relaxed !outline-none [field-sizing:content] placeholder:text-[#767676]"
                     aria-label={answering ? 'Your reply' : 'Your follow-up'}
-                    placeholder="Write your reply"
+                    placeholder={answering ? 'Write your reply' : 'Write your follow-up'}
                     maxLength={10_000}
                     value={text}
                     onChange={(e) => {
                       setText(e.target.value);
-                      // An untouched follow-up is the lead's text, not a draft of yours.
-                      saveDraft(id, e.target.value === data.followUp?.text ? '' : e.target.value);
+                      // An untouched follow-up is the team's text, not a draft of yours.
+                      saveDraft(id, e.target.value === firstText(data) ? '' : e.target.value);
                     }}
+                    onPaste={attaching.paste}
                     onKeyDown={(e) => {
                       if (e.key === 'Escape') e.currentTarget.blur();
                       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat) send();
                     }}
                   />
+                  <AttachedFiles state={attaching} className="px-5 pb-3" />
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm">
                     <Button disabled={!canSend} onClick={send} title="⌘ or Ctrl + Enter">{answering ? 'Send reply' : 'Send follow-up'}</Button>
                     {answering && <button type="button" className="glow px-4 py-1.5 font-medium" aria-busy={busy === 'draft'} disabled={!!busy} onClick={draft}>{busy === 'draft' ? 'Writing…' : 'Draft with AI'}</button>}
+                    <AttachButton state={attaching} />
                     {answering && data.prompt && <button type="button" className={quiet} disabled={!!busy} onClick={copy}>Copy for ChatGPT</button>}
                     {followingUp && <button type="button" className={quiet} disabled={!!busy} onClick={() => setStage('GHOSTED')}>Give up on them</button>}
                   </div>

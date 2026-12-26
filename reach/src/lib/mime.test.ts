@@ -34,6 +34,18 @@ describe('buildMime', () => {
     expect(() => buildMime({ ...base, to: 'a@b.com\r\nBcc: x@y.com' })).toThrow();
     expect(() => buildMime({ ...base, to: 'a@b.com, c@d.com' })).toThrow(/one recipient/i);
   });
+  it('puts files after the letter, byte for byte, with safe names', () => {
+    const data = Buffer.from(Array.from({ length: 300 }, (_, i) => i % 256));
+    const mail = buildMime({ ...base, files: [{ name: 'Café "gold" packet.pdf', type: 'application/pdf', data }] });
+    expect(mail).toMatch(/Content-Type: multipart\/mixed[\s\S]*multipart\/alternative[\s\S]*application\/pdf/);
+    expect(mail).toContain('filename="Cafe _gold_ packet.pdf"');
+    expect(mail).toContain("filename*=UTF-8''Caf%C3%A9%20%22gold%22%20packet.pdf");
+    const body = /application\/pdf[\s\S]*?\r\n\r\n([\s\S]*?)\r\n--/.exec(mail)![1];
+    expect(Buffer.from(body, 'base64').equals(data)).toBe(true);
+    expect(Math.max(...mail.split('\r\n').map((l) => l.length))).toBeLessThan(200);
+    expect(buildMime({ ...base, files: [{ name: 'a\r\nBcc: x@y.com.pdf', type: 'application/pdf', data }] })).not.toMatch(/^Bcc/m);
+    expect(() => buildMime({ ...base, files: [{ name: 'a.pdf', type: 'text/x\r\nBcc: x@y.com', data }] })).toThrow();
+  });
   it('base64url has no padding or unsafe chars', () => {
     expect(toBase64Url(raw)).toMatch(/^[A-Za-z0-9_-]+$/);
   });

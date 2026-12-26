@@ -7,7 +7,8 @@ import { NEVER_SEND_STAGES } from './stage';
 import { prisma } from './db';
 import { GmailClient, GmailError } from './gmail';
 import { DAY_MS, effectiveDailyCap, perMinuteRemaining, remainingToday } from './limits';
-import { buildMime, toBase64Url } from './mime';
+import { templateFiles } from './mail-files';
+import { buildMime, toBase64Url, type MimeFile } from './mime';
 import { batchSize, inSendWindow, planGaps } from './scheduler';
 import { globalBounceExceeded, userBounceExceeded } from './safety';
 import {
@@ -118,6 +119,9 @@ export async function runSendTick(now = new Date()): Promise<TickSummary> {
     }
     const campaigns = await loadCampaigns();
     const activeKinds = KINDS.filter((k) => campaigns[k].active);
+    // Read once a run, and only when something is about to go out.
+    const loaded: Partial<Record<Kind, Promise<MimeFile[]>>> = {};
+    const filesFor = (k: Kind) => (loaded[k] ??= templateFiles(k));
     if (!activeKinds.length) return { skipped: 'campaign_inactive', users: [] };
 
     await flagStaleSending(now);
@@ -137,7 +141,7 @@ export async function runSendTick(now = new Date()): Promise<TickSummary> {
     });
     const results = await Promise.all(
       users.map((u) =>
-        sendForUser(u, campaigns, activeKinds, now).catch((err: unknown): UserTick => ({
+        sendForUser(u, campaigns, activeKinds, now, filesFor).catch((err: unknown): UserTick => ({
           userId: u.id,
           sent: 0,
           note: `error: ${err instanceof Error ? err.message : String(err)}`,
@@ -196,7 +200,7 @@ async function kindBouncePaused(user: User, kind: Kind): Promise<boolean> {
   return true;
 }
 
-async function sendForUser(user: User, campaigns: Record<Kind, Campaign>, campaignKinds: Kind[], now: Date): Promise<UserTick> {
+async function sendForUser(user: User, campaigns: Record<Kind, Campaign>, campaignKinds: Kind[], now: Date, filesFor: (k: Kind) => Promise<MimeFile[]>): Promise<UserTick> {
   // Faculty and sponsors can each be paused on their own, so only send the kinds this person left running.
   const running = campaignKinds.filter((k) => !user.pausedKinds.includes(k));
   const activeKinds: Kind[] = [];
@@ -242,7 +246,7 @@ async function sendForUser(user: User, campaigns: Record<Kind, Campaign>, campai
         note = 'stopped: paused or window closed';
         break;
       }
-      const outcome = await sendOne(user, batch[i], campaigns[batch[i].kind], gmail, dates);
+      const outcome = await sendOne(user, batch[i], campaigns[batch[i].kind], gmail, dates, await filesFor(batch[i].kind));
       errors = outcome === 'error' ? errors + 1 : 0;
       if (outcome === 'sent') sent++;
       if (outcome === 'stop' || errors >= MAX_CONSECUTIVE_ERRORS) {
@@ -258,7 +262,7 @@ async function sendForUser(user: User, campaigns: Record<Kind, Campaign>, campai
 
 type Outcome = 'sent' | 'skip' | 'stop' | 'error';
 
-export async function sendOne(user: User, contact: Contact, campaign: Campaign, gmail: GmailClient, recent: Date[]): Promise<Outcome> {
+export async function sendOne(user: User, contact: Contact, campaign: Campaign, gmail: GmailClient, recent: Date[], files: readonly MimeFile[] = []): Promise<Outcome> {
   const variant = variantFor(campaign, contact.id, contact.variant);
   // Idempotency: only one tick can flip QUEUED -> SENDING for a contact.
   const claim = await prisma.contact.updateMany({
@@ -285,7 +289,7 @@ export async function sendOne(user: User, contact: Contact, campaign: Campaign, 
 
   const email = composeEmail(contentFor(campaign, variant), contact, senderOf(user));
   const raw = toBase64Url(
-    buildMime({ fromName: user.name || user.email, fromEmail: user.email, to: contact.email, subject: email.subject, text: email.text, html: email.html }),
+    buildMime({ fromName: user.name || user.email, fromEmail: user.email, to: contact.email, subject: email.subject, text: email.text, html: email.html, files }),
   );
 
   let res: { id: string; threadId: string };
@@ -392,6 +396,7 @@ export async function sendTestEmail(user: User, kind: Kind = 'FACULTY'): Promise
   const fallback = kind === 'SPONSOR' ? { name: '', company: 'Example Corp', industry: 'Software' } : { name: 'Jane Smith', uni: 'Example University' };
   // While an A/B test runs, send both versions so you can compare them side by side in your inbox.
   const versions: Variant[] = abActive(campaign) ? ['A', 'B'] : ['A'];
+  const files = await templateFiles(kind);
   const gmail = GmailClient.forRefreshToken(user.encryptedRefreshToken);
   try {
     for (const v of versions) {
@@ -404,6 +409,7 @@ export async function sendTestEmail(user: User, kind: Kind = 'FACULTY'): Promise
           subject: versions.length > 1 ? `[TEST ${v}] ${email.subject}` : `[TEST] ${email.subject}`,
           text: email.text,
           html: email.html,
+          files,
         }),
       );
       await gmail.send(raw);

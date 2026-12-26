@@ -73,6 +73,7 @@ export function sendSoon(mail: Outgoing) {
       const { to } = await api<{ to: string }>(mail.url, { body: mail.body });
       saveDraft(mail.id, '');
       saveDraft(`${mail.id}.copies`, '');
+      saveDraft(`${mail.id}.files`, '');
       say(`Sent to ${to}.`);
     } catch (e) {
       say(`Not sent to ${mail.who}. ${(e as Error).message}`, { tone: 'red', href: mail.page });

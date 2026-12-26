@@ -9,6 +9,7 @@ import { prisma } from '@/lib/db';
 import { hardBlock, waitReason } from '@/lib/delivery';
 import { getCampaign, runSendTick } from '@/lib/engine';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
+import { templateFileNames } from '@/lib/mail-files';
 import { pushToLeads, pushToSenders } from '@/lib/push';
 import { assertTeam, visibleTo } from '@/lib/roles';
 import { senderOf } from '@/lib/sender';
@@ -62,6 +63,7 @@ export const POST = handle(async (req: Request) => {
         count: chosen.filter((c) => c.assignedToId === u.id).length,
         note: waitReason(states.get(u.id)!, system),
       })),
+      attachments: await templateFileNames(kind),
       ab: abActive(campaign) ? { percentB: campaign.abPercentB } : null,
       previews: chosen.length ? (abActive(campaign) ? [example('A'), example('B')] : [example('A')]) : [],
     });

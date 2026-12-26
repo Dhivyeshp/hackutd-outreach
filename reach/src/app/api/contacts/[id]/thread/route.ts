@@ -1,5 +1,5 @@
 import { requireUser } from '@/lib/auth';
-import { followUpText, othersOn, readConversation } from '@/lib/conversation';
+import { followUpTexts, othersOn, readConversation } from '@/lib/conversation';
 import { prisma } from '@/lib/db';
 import { draftPrompt } from '@/lib/draft-reply';
 import { followUpDue, MAX_FOLLOW_UPS } from '@/lib/follow-up';
@@ -40,7 +40,7 @@ export const GET = handle(async (_req: Request, ctx: { params: Promise<{ id: str
     problem,
     others: mine && c.status === 'REPLIED' ? othersOn(emails, user.email) : [],
     lastId: emails.at(-1)?.id ?? null,
-    followUp: due && { due, text: poc ? await followUpText(c, poc) : '' },
+    followUp: due && { due, texts: poc ? await followUpTexts(c, poc) : [] },
     followedUpEnough: c.status === 'SENT' && c.followUps >= MAX_FOLLOW_UPS,
     prompt: mine && c.status === 'REPLIED' ? draftPrompt({ sender: user.name || user.email, org: c.company || c.uni, name: c.name, notes: c.notes, emails: emails.map((e) => ({ ...e, mine: e.ours })) }) : null,
   });
