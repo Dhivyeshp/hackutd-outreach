@@ -1,6 +1,7 @@
 import { requireUser } from '@/lib/auth';
+import { messageBody } from '@/lib/chat-files';
 import { handle, parseBody } from '@/lib/http';
-import { deleteFromChat, messageBody, readChat, sharedChat, writeChat } from '@/lib/mail-chat';
+import { deleteFromChat, readChat, sharedChat, writeChat } from '@/lib/mail-chat';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -12,8 +13,8 @@ export const GET = handle(async (_req: Request, ctx: Ctx) => {
 
 export const POST = handle(async (req: Request, ctx: Ctx) => {
   const user = await requireUser();
-  const { body } = await parseBody(req, messageBody);
-  return writeChat(user, await sharedChat(user, (await ctx.params).id), body);
+  const message = await parseBody(req, messageBody);
+  return writeChat(user, await sharedChat(user, (await ctx.params).id), message);
 });
 
 export const DELETE = handle(async (req: Request, ctx: Ctx) => {

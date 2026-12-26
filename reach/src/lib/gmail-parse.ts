@@ -90,3 +90,6 @@ export function addressOf(headerFrom: string): string {
   const m = headerFrom.match(/<([^>]+)>/);
   return (m ? m[1] : headerFrom).trim().toLowerCase();
 }
+
+/** The people in a To or Cc header. A comma inside a quoted name doesn't count. */
+export const people = (header: string): string[] => (header.match(/("[^"]*"|[^,"])+/g) ?? []).map((p) => p.trim()).filter(Boolean);

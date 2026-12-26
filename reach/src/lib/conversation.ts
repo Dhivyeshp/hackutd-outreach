@@ -1,11 +1,12 @@
 import type { Contact, User } from '@prisma/client';
 import { z } from 'zod';
 import { isPlainHtml, textToHtml, appendFooter, renderTemplate } from './template';
+import { andOthers, NO_COPIES, tidyCopies, type Copies } from './copies';
 import { prisma } from './db';
 import { getCampaign, pauseEveryone, pauseUser } from './engine';
 import { followUpDue } from './follow-up';
 import { GmailClient, GmailError } from './gmail';
-import { addressOf, attachmentNames, findPart, headerValue, isPicture, readableText, richBody } from './gmail-parse';
+import { addressOf, attachmentNames, findPart, headerValue, isPicture, people, readableText, richBody } from './gmail-parse';
 import { HttpError } from './http';
 import { buildMime, toBase64Url } from './mime';
 import { stripQuoted } from './reply';
@@ -23,6 +24,7 @@ export interface Email {
   ours: boolean;
   from: string;
   to: string;
+  cc: string;
   at: Date;
   text: string;
   /** The sender's own formatting, unsafe until EmailBody has shown it. Null when the text says it all. */
@@ -48,6 +50,7 @@ export function toEmail(m: Raw, poc: Pick<User, 'email'>, contactEmail: string, 
     ours: mine || isTeammate(m, contactEmail),
     from: headerValue(m.payload, 'From'),
     to: headerValue(m.payload, 'To'),
+    cc: headerValue(m.payload, 'Cc'),
     at: receivedAt(m.internalDate),
     text: stripQuoted(full).replace(/\n{3,}/g, '\n\n').trim() || full,
     html: html && !(mine && isPlainHtml(html)) ? html : null,
@@ -56,6 +59,14 @@ export function toEmail(m: Raw, poc: Pick<User, 'email'>, contactEmail: string, 
     attachments: attachmentNames(m.payload),
     automatic: isAutomatic(m),
   };
+}
+
+/** Whoever else is on the email a reply would answer, or nobody when there is none. */
+export function othersOn(emails: readonly Email[], me: string): string[] {
+  const theirs = emails.filter((e) => !e.ours && !e.automatic).at(-1);
+  if (!theirs) return [];
+  const all = [...people(theirs.to), ...people(theirs.cc)].map(addressOf).filter((a) => a.includes('@') && a !== me.toLowerCase() && a !== addressOf(theirs.from));
+  return [...new Set(all)];
 }
 
 const gmailProblem = (e: GmailError) =>
@@ -116,7 +127,7 @@ export async function claim(key: string, userId: string): Promise<boolean> {
  * Answer someone, or follow up when they went quiet. Goes out right away, from the POC's own inbox, in the same
  * conversation. `lastId` is the newest email the POC was looking at: if another has come in since, nothing is sent.
  */
-export async function writeBack(user: User, contactId: string, type: 'reply' | 'followup', text: string, lastId: string): Promise<{ to: string }> {
+export async function writeBack(user: User, contactId: string, type: 'reply' | 'followup', text: string, lastId: string, copies: Copies = NO_COPIES): Promise<{ to: string }> {
   if (!user.gmailConnected || !user.encryptedRefreshToken) throw new HttpError(400, 'Connect Gmail first', 'E_GMAIL_NOT_CONNECTED');
   const before = await prisma.contact.findFirst({ where: { AND: [{ id: contactId, assignedToId: user.id }, visibleTo(user)] } });
   if (!before) throw new HttpError(403, "Only this contact's POC can write to them, because it goes out from their inbox");
@@ -146,6 +157,7 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
       if (due > new Date()) throw new HttpError(409, 'It is too soon for another follow-up');
     }
 
+    const others = type === 'reply' ? tidyCopies(copies, [to, user.email]) : NO_COPIES;
     const campaign = await getCampaign(c.kind);
     const body = type === 'followup' && campaign.footer ? appendFooter(text, campaign.mailingAddress) : text.trimEnd();
     const first = oneLine(headerValue(messages[0].payload, 'Subject'));
@@ -155,6 +167,7 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
         fromName: user.name || user.email,
         fromEmail: user.email,
         to,
+        ...others,
         subject: /^re:/i.test(first) ? first : `Re: ${first}`,
         text: body,
         html: textToHtml(body),
@@ -190,7 +203,7 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
       }),
       prisma.sendLog.create({ data: { userId: user.id, contactId, sentAt: now, quotaUnits: 100, result: 'ok' } }),
     ]);
-    return { to };
+    return { to: andOthers(to, others) };
   });
 }
 

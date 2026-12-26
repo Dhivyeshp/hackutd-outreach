@@ -6,12 +6,14 @@ import { api } from '@/lib/client-api';
 import { nextTo } from '@/lib/mailbox';
 import { draftOf, say, saveDraft, SENT_EVENT, sendSoon, useOutbox } from '@/lib/outbox';
 import { openTags, useTags, type Tagging } from '@/lib/tags';
+import { andOthers } from '@/lib/copies';
+import { CopyLine, useCopies } from './CopyLine';
 import { EmailThread, type ThreadEmail } from './EmailThread';
 import { useKeys } from './Mailbox';
 import { TagBar } from './Tags';
 import { TeamChat } from './TeamChat';
 import { ThreadBar } from './ThreadBar';
-import { Button, linkCls, Loading, Notice, plural } from './ui';
+import { Button, linkCls, Loading, Notice } from './ui';
 
 interface Data {
   subject: string;
@@ -36,6 +38,8 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
   const [text, setText] = useState(() => draftOf(key));
   const [writing, setWriting] = useState(false);
   const outgoing = useOutbox().sending[key];
+  const copying = useCopies(key, data?.answer?.others ?? []);
+  const { reload } = copying;
   const box = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -52,9 +56,14 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
   }, [base, key, router]);
   useEffect(() => {
     void load();
-    const sent = (e: Event) => (e as CustomEvent<string>).detail === key && void load();
+    const sent = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== key) return;
+      reload();
+      void load();
+    };
     window.addEventListener(SENT_EVENT, sent);
     return () => window.removeEventListener(SENT_EVENT, sent);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only reads this key's draft
   }, [load, key]);
 
   const open = (by: number) => {
@@ -64,7 +73,8 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
   // Back to the same folder, search or tag, not always the inbox.
   const back = () => (window.history.length > 1 ? router.back() : router.push('/'));
   const answer = data?.answer;
-  const send = () => data && answer && sendSoon({ id: key, who: answer.to, url: `/api/mail/${id}`, page: `/mail/${id}`, body: { text, lastId: data.lastId }, text });
+  const canSend = !writing && !!text.trim() && !copying.unfinished;
+  const send = () => data && answer && canSend && sendSoon({ id: key, who: andOthers(answer.to, copying.copies), url: `/api/mail/${id}`, page: `/mail/${id}`, body: { text, lastId: data.lastId, ...copying.copies }, text });
   async function draft() {
     if (text.trim() && !window.confirm('Replace what you have written with an AI draft?')) return;
     setWriting(true);
@@ -92,7 +102,7 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
     setTab('chat');
     requestAnimationFrame(() => document.getElementById('team-message')?.focus());
   }
-  useKeys({ l: tagging && canTag ? () => openTags(tagging) : undefined, escape: back, u: back, m: comment, j: () => open(1), k: () => open(-1), r: answer && !outgoing ? () => box.current?.focus() : undefined });
+  useKeys({ l: tagging && canTag ? () => openTags(tagging) : undefined, escape: back, u: back, m: comment, j: () => open(1), k: () => open(-1), a: answer && !outgoing ? () => { copying.everyone(); box.current?.focus(); } : undefined, r: answer && !outgoing ? () => box.current?.focus() : undefined });
 
   if (!data) return error ? <div><ThreadBar back={back} /><div className="p-6"><Notice tone="red">{error}</Notice></div></div> : <Loading what="email" />;
   return (
@@ -112,7 +122,7 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
               <p className="py-4 text-sm text-muted">This is in {data.owner}&apos;s inbox, so only they can reply. Tell them what you think in the team chat.</p>
             ) : answer && !outgoing ? (
               <div className="ml-0 mt-3 rounded-xl bg-white shadow-[0_1px_3px_rgb(0_0_0/0.14),0_4px_12px_-4px_rgb(0_0_0/0.12)] ring-1 ring-black/5 focus-within:ring-black/25">
-                <p className="px-5 pt-4 text-sm text-muted">Reply to {answer.to}{answer.others.length > 0 && <span title={answer.others.join(', ')}>. {plural(answer.others.length, 'other person', 'other people')} on this email won&apos;t get it. To reply to everyone, open it in Gmail.</span>}</p>
+                <CopyLine to={answer.to} state={copying} />
                 <textarea
                   ref={box}
                   aria-label="Your reply"
@@ -126,10 +136,10 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') e.currentTarget.blur();
-                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat && !writing && text.trim()) send();
+                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat) send();
                   }}
                 />
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm"><Button className="!rounded-full !px-6" disabled={writing || !text.trim()} onClick={send} title="⌘ or Ctrl + Enter">Send</Button><button type="button" className={quiet} disabled={writing} onClick={draft}>{writing ? 'Writing…' : 'Draft with AI'}</button>{data.prompt && <button type="button" className={quiet} disabled={writing} onClick={copy}>Copy for ChatGPT</button>}</div>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm"><Button className="!rounded-full !px-6" disabled={!canSend} onClick={send} title="⌘ or Ctrl + Enter">Send</Button><button type="button" className={quiet} disabled={writing} onClick={draft}>{writing ? 'Writing…' : 'Draft with AI'}</button>{data.prompt && <button type="button" className={quiet} disabled={writing} onClick={copy}>Copy for ChatGPT</button>}</div>
               </div>
             ) : null}
           </div>

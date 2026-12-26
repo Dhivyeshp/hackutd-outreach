@@ -1,10 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { splitTags, tagBeingTyped, type Taggable } from '@/lib/chat';
 import { api } from '@/lib/client-api';
+import { ACCEPT, MAX_FILE, MAX_FILES, splitLinks, typeOf, type ChatFileInfo } from '@/lib/file-types';
 import { poll } from '@/lib/poll';
+import { ChatFiles } from './ChatFiles';
+import { Glyph } from './Glyph';
 import { announceInbox } from './KindContext';
 import { Button, ago, areaCls } from './ui';
 
@@ -14,6 +17,7 @@ interface Message {
   at: string;
   by: string;
   mine: boolean;
+  files: ChatFileInfo[];
 }
 
 /** `url` serves the messages. `empty` says who a tag lets in. */
@@ -24,6 +28,10 @@ export function TeamChat({ url, note = 'Only HackUTD sees this.', empty }: { url
   const [active, setActive] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [files, setFiles] = useState<ChatFileInfo[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [over, setOver] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
 
@@ -62,13 +70,33 @@ export function TeamChat({ url, note = 'Only HackUTD sees this.', empty }: { url
     box.current?.focus();
     box.current?.setSelectionRange(start.length, start.length);
   }
+  async function add(picked: File[]) {
+    if (!picked.length || uploading) return;
+    setError('');
+    if (files.length + picked.length > MAX_FILES) return setError(`Up to ${MAX_FILES} files on one message`);
+    setUploading(true);
+    try {
+      for (const f of picked) {
+        if (!typeOf(f.name)) throw new Error(`SPARK can't take ${f.name}. Try a PDF, an Office document or a picture`);
+        if (f.size > MAX_FILE) throw new Error(`${f.name} is over 4 MB. Put it in Google Drive and paste the link here`);
+        const saved = await api<ChatFileInfo>(`/api/files?name=${encodeURIComponent(f.name)}`, { file: f });
+        setFiles((now) => [...now, saved]);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  }
+  const ready = !busy && !uploading && (!!text.trim() || files.length > 0);
   async function post() {
-    if (!text.trim() || busy) return;
+    if (!ready) return;
     setBusy(true);
     setError('');
     try {
-      await api(url, { body: { body: text } });
+      await api(url, { body: { body: text, files: files.map((f) => f.id) } });
       setText('');
+      setFiles([]);
       setTag(null);
       await load();
     } catch (e) {
@@ -111,7 +139,13 @@ export function TeamChat({ url, note = 'Only HackUTD sees this.', empty }: { url
   }
 
   return (
-    <section aria-label="Team chat" className="flex min-h-0 flex-1 flex-col text-[13px]">
+    <section
+      aria-label="Team chat"
+      className={`flex min-h-0 flex-1 flex-col text-[13px] ${over ? 'bg-blush' : ''}`}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
+      onDrop={(e) => { e.preventDefault(); setOver(false); void add([...e.dataTransfer.files]); }}
+    >
       <h2 className="shrink-0 px-5 pt-5 text-sm font-bold">Team chat</h2>
       <p className="shrink-0 px-5 pb-3 text-xs text-muted">{note}</p>
       <div ref={list} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-4">
@@ -123,8 +157,9 @@ export function TeamChat({ url, note = 'Only HackUTD sees this.', empty }: { url
               {m.mine && <button type="button" onClick={() => remove(m.id)} className="ml-auto text-xs text-muted opacity-0 hover:underline focus:opacity-100 group-hover:opacity-100">Delete</button>}
             </p>
             <p className="whitespace-pre-wrap break-words">
-              {splitTags(m.body, chat.people).map((p, i) => (p.person ? <span key={i} className="bg-blush font-semibold text-[#b80045]">{p.text}</span> : p.text))}
+              {splitTags(m.body, chat.people).map((p, i) => (p.person ? <span key={i} className="bg-blush font-semibold text-[#b80045]">{p.text}</span> : splitLinks(p.text).map((l, j) => (l.href ? <a key={`${i}-${j}`} href={l.href} title={l.href} target="_blank" rel="noopener noreferrer" className="font-medium underline">{l.text}</a> : <Fragment key={`${i}-${j}`}>{l.text}</Fragment>))))}
             </p>
+            <ChatFiles files={m.files} />
           </div>
         ))}
         {chat && !count && <p className="text-muted">{empty}</p>}
@@ -152,8 +187,24 @@ export function TeamChat({ url, note = 'Only HackUTD sees this.', empty }: { url
           onClick={(e) => look(e.currentTarget)}
           onBlur={() => setTag(null)}
           onKeyDown={keys}
+          onPaste={(e) => { if (e.clipboardData.files.length && !e.clipboardData.getData('text/plain')) { e.preventDefault(); void add([...e.clipboardData.files]); } }}
         />
-        <Button className="mt-1 !h-8" disabled={busy || !text.trim()} onClick={post}>Post</Button>
+        {files.length > 0 && (
+          <ul aria-label="Attached files" className="mt-1 space-y-1">
+            {files.map((f) => (
+              <li key={f.id} className="flex items-center gap-2 rounded bg-wash px-2 py-1">
+                <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles((now) => now.filter((x) => x.id !== f.id))} className="text-xs text-muted hover:underline">Remove</button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="mt-1 flex items-center gap-2">
+          <Button className="!h-8" disabled={!ready} onClick={post}>Post</Button>
+          <button type="button" aria-label="Attach files" title="Attach files, or drop or paste them here" disabled={uploading} onClick={() => picker.current?.click()} className="grid size-8 place-items-center rounded-full hover:bg-wash disabled:opacity-50"><Glyph name="clip" /></button>
+          {uploading && <span role="status" className="text-xs text-muted">Uploading…</span>}
+          <input ref={picker} type="file" multiple hidden accept={ACCEPT} aria-label="Files to attach" onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ''; }} />
+        </div>
       </div>
     </section>
   );

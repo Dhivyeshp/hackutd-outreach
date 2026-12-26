@@ -1,7 +1,7 @@
 import { after } from 'next/server';
-import { z } from 'zod';
 import { requireUser, type SessionUser } from '@/lib/auth';
 import { taggedIds, whoToTell } from '@/lib/chat';
+import { attach, fileInfo, inShort, messageBody } from '@/lib/chat-files';
 import { prisma } from '@/lib/db';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
 import type { Kind } from '@/lib/kind';
@@ -24,22 +24,20 @@ export const GET = handle(async (_req: Request, ctx: Ctx) => {
   const user = await requireUser();
   const c = await openContact(user, ctx);
   const [comments, people] = await Promise.all([
-    prisma.comment.findMany({ where: { contactId: c.id }, orderBy: { createdAt: 'desc' }, take: 200, include: { author: { select: { name: true, email: true } } } }),
+    prisma.comment.findMany({ where: { contactId: c.id }, orderBy: { createdAt: 'desc' }, take: 200, include: { author: { select: { name: true, email: true } }, files: fileInfo } }),
     team(c.kind),
     prisma.notice.updateMany({ where: { contactId: c.id, userId: user.id, readAt: null }, data: { readAt: new Date() } }),
   ]);
   return ok({
     people,
-    comments: comments.reverse().map((m) => ({ id: m.id, body: m.body, at: m.createdAt, by: m.author?.name || m.author?.email || 'Someone who left', mine: m.authorId === user.id })),
+    comments: comments.reverse().map((m) => ({ id: m.id, body: m.body, files: m.files, at: m.createdAt, by: m.author?.name || m.author?.email || 'Someone who left', mine: m.authorId === user.id })),
   });
 });
-
-const schema = z.object({ body: z.string().trim().min(1, 'Write something first').max(2_000) });
 
 export const POST = handle(async (req: Request, ctx: Ctx) => {
   const user = await requireUser();
   const c = await openContact(user, ctx);
-  const { body } = await parseBody(req, schema);
+  const { body, files } = await parseBody(req, messageBody);
   const [people, before] = await Promise.all([team(c.kind), prisma.comment.findMany({ where: { contactId: c.id, authorId: { not: null } }, distinct: ['authorId'], select: { authorId: true } })]);
   const tagged = taggedIds(body, people);
   const tell = whoToTell({ authorId: user.id, tagged, pocId: c.assignedToId, talking: before.map((b) => b.authorId!) });
@@ -48,12 +46,16 @@ export const POST = handle(async (req: Request, ctx: Ctx) => {
   const users = await prisma.user.findMany({ where: { id: { in: tell.map((t) => t.userId) }, disabled: false } });
   const reach = await Promise.all(users.map(async (u) => ({ id: u.id, can: !!(await prisma.contact.findFirst({ where: { AND: [{ id: c.id }, openTo(u)] }, select: { id: true } })) })));
   const able = new Set(reach.filter((r) => r.can).map((r) => r.id));
-  await prisma.comment.create({
-    data: { contactId: c.id, authorId: user.id, body, notices: { create: tell.filter((t) => t.tagged || able.has(t.userId)).map((t) => ({ ...t, contactId: c.id })) } },
+  const sent = await prisma.$transaction(async (tx) => {
+    const m = await tx.comment.create({
+      data: { contactId: c.id, authorId: user.id, body, notices: { create: tell.filter((t) => t.tagged || able.has(t.userId)).map((t) => ({ ...t, contactId: c.id })) } },
+    });
+    await attach(tx, user.id, files, { commentId: m.id });
+    return tx.chatFile.findMany({ where: { commentId: m.id }, ...fileInfo });
   });
   const by = user.name || user.email;
   const about = c.company || c.uni || c.name || c.email;
-  const push = { body, url: `/c/${c.id}`, tag: `chat-${c.id}` };
+  const push = { body: inShort(body, sent), url: `/c/${c.id}`, tag: `chat-${c.id}` };
   const heard = tell.filter((t) => able.has(t.userId));
   after(() =>
     Promise.all([

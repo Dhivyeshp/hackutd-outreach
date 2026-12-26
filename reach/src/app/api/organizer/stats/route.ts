@@ -1,5 +1,6 @@
 import { requireUser } from '@/lib/auth';
 import { parseKind } from '@/lib/kind';
+import { fileInfo, inShort } from '@/lib/chat-files';
 import { prisma } from '@/lib/db';
 import { dueNow, REPLIES_WAITING } from '@/lib/follow-up';
 import { handle, ok } from '@/lib/http';
@@ -38,7 +39,7 @@ export const GET = handle(async (req: Request) => {
       where: { userId: user.id, readAt: null, contact: { kind: { in: teamsOf(user) } } },
       orderBy: { comment: { createdAt: 'desc' } },
       take: 100,
-      select: { tagged: true, contact: { select: WHO }, comment: { select: { body: true, createdAt: true, author: { select: { name: true, email: true } } } } },
+      select: { tagged: true, contact: { select: WHO }, comment: { select: { files: fileInfo, body: true, createdAt: true, author: { select: { name: true, email: true } } } } },
     }),
     prisma.batch.findFirst({
       where: { createdById: user.id, kind, asked: { gt: 0 } },
@@ -65,7 +66,7 @@ export const GET = handle(async (req: Request) => {
       ...n.contact,
       tagged: unread.some((x) => x.contact.id === n.contact.id && x.tagged),
       by: n.comment.author?.name || n.comment.author?.email || 'Someone who left',
-      body: n.comment.body,
+      body: inShort(n.comment.body, n.comment.files),
       at: n.comment.createdAt,
     })),
   });
