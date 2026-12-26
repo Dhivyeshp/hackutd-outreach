@@ -7,10 +7,10 @@ import { nextTo } from '@/lib/mailbox';
 import { draftOf, say, saveDraft, SENT_EVENT, sendSoon, useOutbox } from '@/lib/outbox';
 import { openTags, useTags, type Tagging } from '@/lib/tags';
 import { EmailThread, type ThreadEmail } from './EmailThread';
-import { Glyph } from './Glyph';
 import { useKeys } from './Mailbox';
 import { TagBar } from './Tags';
 import { TeamChat } from './TeamChat';
+import { ThreadBar } from './ThreadBar';
 import { Button, linkCls, Loading, Notice, plural } from './ui';
 
 interface Data {
@@ -24,7 +24,6 @@ interface Data {
   owner?: string;
 }
 const quiet = 'text-muted hover:text-ink hover:underline disabled:opacity-45';
-const round = 'grid size-9 place-items-center rounded-full text-[#55555c] hover:bg-black/[0.06] disabled:opacity-30 disabled:hover:bg-transparent';
 
 /** One conversation from your own Gmail, with a reply box under it. */
 export function MailThread({ id, shared = false }: { id: string; shared?: boolean }) {
@@ -95,29 +94,24 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
   }
   useKeys({ l: tagging && canTag ? () => openTags(tagging) : undefined, escape: back, u: back, m: comment, j: () => open(1), k: () => open(-1), r: answer && !outgoing ? () => box.current?.focus() : undefined });
 
-  if (!data) return error ? <div className="p-6"><Notice tone="red">{error}</Notice></div> : <Loading what="email" />;
+  if (!data) return error ? <div><ThreadBar back={back} /><div className="p-6"><Notice tone="red">{error}</Notice></div></div> : <Loading what="email" />;
   return (
     <div className="flex min-h-0 flex-1">
     <section aria-label="Emails" className={`min-h-0 min-w-0 flex-1 flex-col ${tab === 'emails' ? 'flex' : 'hidden'} md:flex`}>
-      <div className="flex h-12 shrink-0 items-center gap-1 border-b border-line px-3 text-sm">
-        <button type="button" aria-label="Back" title="Back (Esc)" className={round} onClick={back}><Glyph name="back" /></button>
-        <span className="ml-auto mr-3 flex gap-4">
-          <button type="button" className={`${linkCls} md:hidden`} onClick={comment}>Team chat</button>
-          {!shared && <a className={linkCls} target="_blank" rel="noreferrer" href={`https://mail.google.com/mail/#all/${id}`}>Open in Gmail</a>}
-        </span>
-        <button type="button" aria-label="Previous email" title="Previous (K)" className={round} disabled={!nextTo(id, -1)} onClick={() => open(-1)}><Glyph name="left" /></button>
-        <button type="button" aria-label="Next email" title="Next (J)" className={round} disabled={!nextTo(id, 1)} onClick={() => open(1)}><Glyph name="right" /></button>
-      </div>
+      <ThreadBar back={back} prev={nextTo(id, -1) ? () => open(-1) : null} next={nextTo(id, 1) ? () => open(1) : null}>
+        <button type="button" className={`${linkCls} md:hidden`} onClick={comment}>Team chat</button>
+        {!shared && <a className={linkCls} target="_blank" rel="noreferrer" href={`https://mail.google.com/mail/#all/${id}`}>Open in Gmail</a>}
+      </ThreadBar>
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-8">
-        <div className="page-in max-w-[60rem]">
+        <div className="page-in mx-auto max-w-[60rem]">
           <div>
             <h1 className="break-words pb-3 pt-5 font-sans text-[22px] font-normal leading-tight tracking-normal">{data.subject}</h1>
             {tagging && <div className="pb-2"><TagBar what={tagging} onOpen={() => openTags(tagging)} /></div>}
             <EmailThread emails={data.emails} mine={data.owner ?? 'You'} outgoing={outgoing?.text} />
             {data.owner ? (
-              <p className="py-4 text-sm text-muted sm:pl-[3.25rem]">This is in {data.owner}&apos;s inbox, so only they can reply. Tell them what you think in the team chat.</p>
+              <p className="py-4 text-sm text-muted">This is in {data.owner}&apos;s inbox, so only they can reply. Tell them what you think in the team chat.</p>
             ) : answer && !outgoing ? (
-              <div className="ml-0 mt-3 rounded-xl bg-white shadow-[0_1px_3px_rgb(0_0_0/0.14),0_4px_12px_-4px_rgb(0_0_0/0.12)] ring-1 ring-black/5 focus-within:ring-black/25 sm:ml-[3.25rem]">
+              <div className="ml-0 mt-3 rounded-xl bg-white shadow-[0_1px_3px_rgb(0_0_0/0.14),0_4px_12px_-4px_rgb(0_0_0/0.12)] ring-1 ring-black/5 focus-within:ring-black/25">
                 <p className="px-5 pt-4 text-sm text-muted">Reply to {answer.to}{answer.others.length > 0 && <span title={answer.others.join(', ')}>. {plural(answer.others.length, 'other person', 'other people')} on this email won&apos;t get it. To reply to everyone, open it in Gmail.</span>}</p>
                 <textarea
                   ref={box}
