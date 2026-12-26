@@ -21,6 +21,7 @@ ask() { # question -> $answer, without what only Prisma understands
   IFS= read -rs answer; printf '\n' >&2
   answer=$(printf '%s' "$answer" | tr -d "\"' " | sed -E 's/^psql//; s/^DATABASE_URL=//; s/^DIRECT_URL=//; s/([?&])(pgbouncer|connection_limit|pool_timeout|connect_timeout|schema)=[^&]*/\1/g; s/&&+/\&/g; s/\?&+/?/; s/[?&]+$//')
   case "$answer" in postgres://*|postgresql://*) ;; *) stop "that doesn't look like a connection string. It starts with postgresql://" ;; esac
+  case "$answer" in *://*://*) stop "that got pasted more than once. Run this again and paste it a single time, even though nothing shows" ;; esac
   case "$answer" in *YOUR-PASSWORD*) stop "put the real database password in place of [YOUR-PASSWORD] first" ;; esac
 }
 host() { printf '%s' "$1" | sed -E 's#^[a-z]+://([^@]*@)?([^/?]*).*#\2#'; }
