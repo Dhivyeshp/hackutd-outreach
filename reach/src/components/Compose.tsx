@@ -5,7 +5,8 @@ import { api } from '@/lib/client-api';
 import { KIND_ADJ } from '@/lib/kind';
 import { useKind } from './KindContext';
 import { SendDialog } from './SendDialog';
-import { Button, plural } from './ui';
+import { Button, plural, Tabs } from './ui';
+import { Write } from './Write';
 
 interface Person {
   id: string;
@@ -17,9 +18,43 @@ interface Person {
 }
 const nameOf = (p: Person) => p.company || p.uni || p.name || p.email;
 
-/** The new-email window. Pick one person or fifty; the template is filled in for each and shown before anything goes. */
-export function Compose({ team, onClose }: { team?: ReactNode; onClose: () => void }) {
+/** The new-email window: your own words to anyone, or the team's template to people on the list. */
+export function Compose({ team, reopen, onClose: gone }: { team?: ReactNode; reopen: () => void; onClose: () => void }) {
   const { kind } = useKind();
+  const [how, setHow] = useState<'own' | 'template'>('own');
+  const [ids, setIds] = useState<string[] | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  // Slides away first, then really closes.
+  const onClose = () => {
+    if (leaving) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return gone();
+    setLeaving(true);
+    setTimeout(gone, 200);
+  };
+  if (ids) return <SendDialog ids={ids} onClose={gone} onSent={() => {}} />;
+  return (
+    <section
+      aria-label="New email"
+      onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
+      className={`compose fixed bottom-0 right-0 z-30 flex max-h-[calc(100dvh-1rem)] w-full flex-col rounded-t-xl border border-zinc-300 bg-white text-sm shadow-2xl sm:right-8 sm:w-[min(44rem,calc(100vw-4rem))] ${leaving ? 'leaving' : ''}`}
+    >
+      <div className="flex items-center justify-between rounded-t-[7px] px-5 pb-1 pt-4">
+        <h2 className="text-[15px] font-bold">New email</h2>
+        {team && how === 'template' && <div className="ml-auto mr-4">{team}</div>}
+        <button type="button" className="text-muted hover:text-ink" onClick={onClose}>Close</button>
+      </div>
+      <div className="px-5">
+        <Tabs label="What to send" value={how} onChange={setHow} items={[{ value: 'own', label: 'Write my own' }, { value: 'template', label: 'Use the template' }]} />
+      </div>
+      {how === 'own' ? <Write reopen={reopen} onClose={onClose} /> : <FromTemplate key={kind} preview={setIds} />}
+    </section>
+  );
+}
+
+/** Pick one person or fifty; the template is filled in for each and shown before anything goes. */
+function FromTemplate({ preview }: { preview: (ids: string[]) => void }) {
+  const { kind, user } = useKind();
+  const lead = user.leads.includes(kind);
   const [to, setTo] = useState<Person[]>([]);
   const [bulk, setBulk] = useState<string[]>([]);
   const [q, setQ] = useState('');
@@ -27,7 +62,6 @@ export function Compose({ team, onClose }: { team?: ReactNode; onClose: () => vo
   const [active, setActive] = useState(0);
   const [count, setCount] = useState('50');
   const [hint, setHint] = useState('');
-  const [checking, setChecking] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const ids = [...new Set([...to.map((p) => p.id), ...bulk])];
   const query = q.trim();
@@ -64,21 +98,8 @@ export function Compose({ team, onClose }: { team?: ReactNode; onClose: () => vo
     }
   }
 
-  if (checking) return <SendDialog ids={ids} onClose={onClose} onSent={() => {}} />;
   return (
-    <section
-      aria-label="New email"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') onClose();
-        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ids.length) setChecking(true);
-      }}
-      className="rise fixed bottom-0 right-0 z-30 w-full rounded-t-[10px] border border-zinc-300 bg-white text-sm shadow-2xl sm:right-8 sm:w-[30rem]"
-    >
-      <div className="flex items-center justify-between rounded-t-[7px] px-5 pb-1 pt-4">
-        <h2 className="text-[15px] font-bold">New email</h2>
-        {team && <div className="ml-auto mr-4">{team}</div>}
-        <button type="button" className="text-muted hover:text-ink" onClick={onClose}>Close</button>
-      </div>
+    <div onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ids.length) preview(ids); }}>
       <div className="relative border-b border-line px-5 py-3">
         <div className="flex max-h-32 flex-wrap items-center gap-1.5 overflow-y-auto">
           <label htmlFor="compose-to" className="mr-1 text-muted">To</label>
@@ -132,19 +153,19 @@ export function Compose({ team, onClose }: { team?: ReactNode; onClose: () => vo
         )}
       </div>
       <div className="min-h-44 space-y-4 px-5 py-4">
-        <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void addMany(); }}>
+        {lead && <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void addMany(); }}>
           <label htmlFor="compose-count">Or add</label>
           <input id="compose-count" type="number" min={1} max={500} value={count} onChange={(e) => setCount(e.target.value)} className="h-8 w-16 rounded-[3px] border border-zinc-300 px-2" />
           <span>people nobody has emailed yet</span>
           <Button type="submit" variant="secondary" className="!h-8">Add</Button>
-        </form>
+        </form>}
         {query.length >= 2 && !options.length && found.length > 0 && <p className="text-muted">Anyone matching that has already been emailed. Find them with Search to write in their conversation.</p>}
         {hint && <p role="alert">{hint}</p>}
         <p className="text-muted">Each person gets the {KIND_ADJ[kind].toLowerCase()} template with their own details filled in, from their POC&apos;s inbox. You see it before anything goes out.</p>
       </div>
       <div className="flex items-center gap-4 px-5 pb-4">
-        <Button disabled={!ids.length} onClick={() => setChecking(true)}>{ids.length > 1 ? `Preview ${ids.length} emails` : 'Preview email'}</Button>
+        <Button disabled={!ids.length} onClick={() => preview(ids)}>{ids.length > 1 ? `Preview ${ids.length} emails` : 'Preview email'}</Button>
       </div>
-    </section>
+    </div>
   );
 }

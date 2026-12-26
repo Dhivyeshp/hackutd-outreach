@@ -31,7 +31,7 @@ const LEASE_TTL_MS = 290_000;
 const STALE_SENDING_MS = 30 * 60_000;
 const HOUR_MS = 3_600_000;
 const MAX_CONSECUTIVE_ERRORS = 3;
-const UNCONFIRMED = 'Send state unconfirmed';
+export const UNCONFIRMED = 'Send state unconfirmed';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export interface UserTick {
@@ -308,7 +308,7 @@ export async function sendOne(user: User, contact: Contact, campaign: Campaign, 
   }
 }
 
-async function recordSent(user: User, contact: Contact, res: { id: string; threadId: string }): Promise<void> {
+export async function recordSent(user: User, contact: Contact, res: { id: string; threadId: string }): Promise<void> {
   const sentAt = new Date();
   const write = () =>
     prisma.$transaction([

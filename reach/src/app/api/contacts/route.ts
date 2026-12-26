@@ -6,7 +6,7 @@ import { prisma } from '@/lib/db';
 import { getCampaign } from '@/lib/engine';
 import { TEAM } from '@/lib/kind';
 import { HttpError, handle, ok, parseBody, parseWith } from '@/lib/http';
-import { assertAnyTeam, assertTeam, canLead, ledKinds, onTeam, peopleOn, visibleTo } from '@/lib/roles';
+import { assertAnyTeam, assertLead, assertTeam, canLead, ledKinds, onTeam, peopleOn, visibleTo } from '@/lib/roles';
 import { STAGES } from '@/lib/stage';
 
 const PAGE = 100;
@@ -47,6 +47,7 @@ export const GET = handle(async (req: Request) => {
   const where: Prisma.ContactWhereInput = f.stage ? { AND: [base, { stage: f.stage }] } : base;
 
   if (f.pick) {
+    assertLead(user, f.kind);
     const { allowNonValid } = await getCampaign(f.kind);
     const ready = await prisma.contact.findMany({
       where: {

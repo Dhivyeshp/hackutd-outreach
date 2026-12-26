@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { NO_COPIES, readAddresses, type Copies } from '@/lib/copies';
 import { draftOf, saveDraft } from '@/lib/outbox';
+import { AddressInput } from './AddressInput';
 import { plural } from './ui';
 
 const kept = (key: string): Copies => {
@@ -37,25 +38,28 @@ export function useCopies(key: string, others: readonly string[]) {
 }
 export type CopyState = ReturnType<typeof useCopies>;
 
+const showing = (s: CopyState, f: 'cc' | 'bcc') => s.shown[f] || s.copies[f].length > 0 || !!s.bad[f];
+export const CopyButtons = ({ state: s }: { state: CopyState }) =>
+  (['cc', 'bcc'] as const).filter((f) => !showing(s, f)).map((f) => (
+    <button key={f} type="button" className="text-muted hover:text-ink hover:underline" onClick={() => s.setShown({ ...s.shown, [f]: true })}>{f === 'cc' ? 'Cc' : 'Bcc'}</button>
+  ));
+export const CopyRows = ({ state: s, wide }: { state: CopyState; wide?: boolean }) => (['cc', 'bcc'] as const).filter((f) => showing(s, f)).map((f) => <Row key={f} field={f} state={s} wide={wide} />);
+
 /** The top of the reply box: who it goes to, Reply all, Cc and Bcc. */
 export function CopyLine({ to, state: s }: { to: string; state: CopyState }) {
-  const rows = (['cc', 'bcc'] as const).filter((f) => s.shown[f] || s.copies[f].length || s.bad[f]);
-  const small = 'text-muted hover:text-ink hover:underline';
   return (
     <div className="px-5 pt-4 text-sm">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <p className="min-w-0 flex-1 break-words text-muted">Reply to <span className="text-ink">{to}</span>{s.missing.length > 0 && <span title={s.missing.join(', ')}>. {plural(s.missing.length, 'other person', 'other people')} on this email won&apos;t get it.</span>}</p>
         {s.missing.length > 0 && <button type="button" className="font-semibold hover:underline" onClick={s.everyone}>Reply all</button>}
-        {(['cc', 'bcc'] as const).filter((f) => !rows.includes(f)).map((f) => (
-          <button key={f} type="button" className={small} onClick={() => s.setShown({ ...s.shown, [f]: true })}>{f === 'cc' ? 'Cc' : 'Bcc'}</button>
-        ))}
+        <CopyButtons state={s} />
       </div>
-      {rows.map((f) => <Row key={f} field={f} state={s} />)}
+      <CopyRows state={s} />
     </div>
   );
 }
 
-function Row({ field, state: s }: { field: 'cc' | 'bcc'; state: CopyState }) {
+function Row({ field, state: s, wide }: { field: 'cc' | 'bcc'; state: CopyState; wide?: boolean }) {
   const name = field === 'cc' ? 'Cc' : 'Bcc';
   const list = s.copies[field];
   const [text, setText] = useState(s.bad[field]);
@@ -68,22 +72,22 @@ function Row({ field, state: s }: { field: 'cc' | 'bcc'; state: CopyState }) {
   return (
     <div className="mt-2 border-t border-line pt-2">
       <div className="flex flex-wrap items-center gap-1.5">
-        <label htmlFor={`copy-${field}`} className="w-8 text-muted">{name}</label>
+        <label htmlFor={`copy-${field}`} className={`${wide ? 'mr-0.5 w-14' : 'w-8'} text-muted`}>{name}</label>
         {list.map((a) => (
           <span key={a} className="flex max-w-full items-center gap-1.5 rounded-full bg-wash py-0.5 pl-3 pr-2">
             <span className="truncate">{a}</span>
             <button type="button" aria-label={`Remove ${a}`} className="text-muted hover:text-ink" onClick={() => s.set({ ...s.copies, [field]: list.filter((x) => x !== a) })}>×</button>
           </span>
         ))}
-        <input
+        <AddressInput
           id={`copy-${field}`}
-          autoComplete="off"
+          not={[...s.copies.cc, ...s.copies.bcc]}
+          onPick={(p) => take(p.email)}
           autoFocus={s.shown[field] && !list.length}
           aria-invalid={!!s.bad[field]}
-          className="min-w-40 flex-1 bg-transparent py-0.5 !outline-none placeholder:text-[#767676]"
           placeholder={list.length ? '' : 'Email address'}
           value={text}
-          onChange={(e) => (/[,;\n]/.test(e.target.value) ? take(e.target.value) : setText(e.target.value))}
+          onType={(v) => (/[,;\n]/.test(v) ? take(v) : setText(v))}
           onPaste={(e) => {
             const pasted = e.clipboardData.getData('text/plain');
             if (!pasted.includes('@') || text) return;

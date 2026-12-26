@@ -304,7 +304,7 @@ function Frame({ children }: { children: ReactNode }) {
         )}
       </div>
       <CommandMenu pages={pages} />
-      {composing && <Compose key={kind} team={ownMail && teams} onClose={() => setComposing(false)} />}
+      {composing && <Compose team={ownMail && teams} reopen={() => setComposing(true)} onClose={() => setComposing(false)} />}
       <TagPicker />
       <Toast />
     </div>

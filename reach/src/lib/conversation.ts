@@ -124,6 +124,19 @@ export async function claim(key: string, userId: string): Promise<boolean> {
   return res.count === 1;
 }
 
+/** Gmail said no to an email written by hand. Frees the claim, unless the email may have left after all. */
+export async function gmailRefused(user: User, e: unknown, key: string): Promise<void> {
+  const kind = e instanceof GmailError ? e.kind : 'other';
+  // Gmail may have taken it. Keep the claim, so it can't go out twice.
+  if (kind === 'ambiguous') throw new HttpError(502, 'Lost contact with Gmail while sending. Check your Sent folder before trying again', 'E_GMAIL_AMBIGUOUS');
+  await prisma.processedMessage.deleteMany({ where: { id: key } });
+  if (kind === 'auth') {
+    await prisma.user.update({ where: { id: user.id }, data: { gmailConnected: false } });
+    await pauseUser(user, 'gmail auth expired');
+  }
+  if (kind === 'suspicious') await pauseEveryone(`Gmail flagged ${user.email}: ${(e as Error).message}`, 'gmail');
+}
+
 /**
  * Answer someone, or follow up when they went quiet. Goes out right away, from the POC's own inbox, in the same
  * conversation. `lastId` is the newest email the POC was looking at: if another has come in since, nothing is sent.
@@ -183,15 +196,7 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
     try {
       await gmail.send(raw, threadId);
     } catch (e) {
-      const kind = e instanceof GmailError ? e.kind : 'other';
-      // Gmail may have taken it. Keep the claim, so it can't go out twice.
-      if (kind === 'ambiguous') throw new HttpError(502, 'Lost contact with Gmail while sending. Check your Sent folder before trying again', 'E_GMAIL_AMBIGUOUS');
-      await prisma.processedMessage.deleteMany({ where: { id: key } });
-      if (kind === 'auth') {
-        await prisma.user.update({ where: { id: user.id }, data: { gmailConnected: false } });
-        await pauseUser(user, 'gmail auth expired');
-      }
-      if (kind === 'suspicious') await pauseEveryone(`Gmail flagged ${user.email}: ${(e as Error).message}`, 'gmail');
+      await gmailRefused(user, e, key);
       throw e;
     }
 

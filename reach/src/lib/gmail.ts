@@ -108,9 +108,9 @@ export class GmailClient {
     return res.data;
   }
 
-  /** Who sent one email, its subject and labels, without its text. */
+  /** Who one email is from and to, its subject and labels, without its text. */
   async getMessageHeaders(id: string) {
-    const res = await this.call(QUOTA_COST.messagesGet, () => this.api.users.messages.get({ userId: 'me', id, format: 'metadata', metadataHeaders: ['From', 'Subject'] }));
+    const res = await this.call(QUOTA_COST.messagesGet, () => this.api.users.messages.get({ userId: 'me', id, format: 'metadata', metadataHeaders: ['From', 'To', 'Cc', 'Subject'] }));
     return res.data;
   }
 

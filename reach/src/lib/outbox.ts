@@ -12,7 +12,9 @@ interface Outgoing {
   url: string;
   body: unknown;
   /** The page to go back to if it fails. */
-  page: string;
+  page?: string;
+  /** Brings the draft back when it is taken back or fails, for an email that has no page. */
+  back?: () => void;
 }
 export interface Note {
   text: string;
@@ -74,9 +76,11 @@ export function sendSoon(mail: Outgoing) {
       saveDraft(mail.id, '');
       saveDraft(`${mail.id}.copies`, '');
       saveDraft(`${mail.id}.files`, '');
+      saveDraft(`${mail.id}.head`, '');
       say(`Sent to ${to}.`);
     } catch (e) {
       say(`Not sent to ${mail.who}. ${(e as Error).message}`, { tone: 'red', href: mail.page });
+      mail.back?.();
     }
     settle(mail.id);
     guard();
@@ -87,6 +91,7 @@ export function sendSoon(mail: Outgoing) {
     settle(mail.id);
     guard();
     say('Not sent. Your draft is still there.');
+    mail.back?.();
   };
   say(`Sending to ${mail.who}.`, { undo });
 }
