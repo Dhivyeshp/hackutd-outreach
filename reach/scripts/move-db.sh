@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Copies SPARK's data from the database it uses now into a new, empty one (Neon), checks it, and adds what the new version needs.
+# Start it with NEON_HOST=ep-something to refuse any Neon database but that one.
 # The old database is only read. Connection strings are typed in here, hidden, and never saved or printed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -31,6 +32,9 @@ from=$answer
 case "$from" in *:6543/*) stop "that is the pooled string (port 6543). Copy the one with port 5432, called Session pooler" ;; esac
 ask "2. The new Neon database"
 to=${answer/-pooler./.}
+if [ -n "${NEON_HOST:-}" ]; then
+  case "$(host "$to")" in "$NEON_HOST"|"$NEON_HOST".*) ;; *) stop "that string is for another Neon project. Nothing was opened or changed. Copy the one from the right project ($NEON_HOST)" ;; esac
+fi
 [ "$(host "$from")/$(name "$from")" != "$(host "$to")/$(name "$to")" ] || stop "both are the same database"
 
 printf '\nConnecting...\n'
@@ -65,4 +69,11 @@ done
 
 printf '\nAdding what the new version needs...\n'
 DATABASE_URL="$to" DIRECT_URL="$to" npx prisma migrate deploy > "$tmp/log" 2>&1 || { sed -E 's#postgres(ql)?://[^ ]*#(hidden)#g' "$tmp/log" >&2; stop "the update failed. The live site still uses the old database, so nothing is broken"; }
+printf '\nBuilding SPARK and trying it on Neon...\n'
+npm run build > "$tmp/build" 2>&1 || { tail -20 "$tmp/build" >&2; stop "SPARK didn't build. Your data is safely in Neon and the live site is untouched"; }
+# The app uses Neon's shared connections (-pooler), so that is what gets tested.
+pooled=$(printf '%s' "$to" | sed -E 's#@(ep-[^./:]+)\.#@\1-pooler.#')
+case "$pooled" in *\?*) pooled="$pooled&" ;; *) pooled="$pooled?" ;; esac
+DATABASE_URL="${pooled}pgbouncer=true&connection_limit=5&connect_timeout=15" DIRECT_URL="$to" node scripts/check-db.mjs || stop "the check above failed. Your data is in Neon and the live site is untouched. Don't switch over yet"
+
 printf '\nDone. Everything is in Neon. The live site still uses the old database until its settings in Vercel are changed.\n'

@@ -295,7 +295,9 @@ vercel --prod
 
 ### Moving to a new database
 
-`bash scripts/move-db.sh` (from `reach/`) copies everything into a new, empty Neon database, compares the row counts and applies the migrations. It only reads the old database, and asks for both connection strings without showing or saving them. Pause all sending first, so nothing changes halfway. Afterwards change `DATABASE_URL` and `DIRECT_URL` in Vercel and deploy. Keep `ENCRYPTION_KEY` as it is, or everyone has to connect Gmail again.
+`bash scripts/move-db.sh` (from `reach/`) copies everything into a new, empty Neon database, compares the row counts, applies the migrations, then builds SPARK and tries it on the new database (reads, a write that is undone, and an admin's contacts and inbox). Start it with `NEON_HOST=ep-...` in front to refuse every Neon project but that one. It only reads the old database, and asks for both connection strings without showing or saving them. Pause all sending first, so nothing changes halfway. Afterwards change `DATABASE_URL` and `DIRECT_URL` in Vercel and deploy. Keep `ENCRYPTION_KEY` as it is, or everyone has to connect Gmail again.
+
+Don't run `neon deploy` or `neon env pull` in `reach/`: they write the Neon database into your local `.env`, and `npm run dev` would then work on live contacts.
 
 ### Staging
 
