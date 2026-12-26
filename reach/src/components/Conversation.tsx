@@ -7,6 +7,7 @@ import { draftOf, saveDraft, say, SENT_EVENT, sendSoon, useOutbox } from '@/lib/
 import type { Kind } from '@/lib/kind';
 import { STAGE_LABEL, STAGES, type Stage } from '@/lib/stage';
 import { announceInbox } from './KindContext';
+import { EmailBody, Pictures } from './EmailBody';
 import { KeyButton, useKeys } from './Mailbox';
 import { ContactCard } from './MailList';
 import { TeamChat } from './TeamChat';
@@ -18,6 +19,9 @@ interface Email {
   from: string;
   at: string;
   text: string;
+  html: string | null;
+  forwarded: boolean;
+  pictures: { src: string; name: string }[];
   attachments: string[];
   automatic: boolean;
 }
@@ -186,7 +190,8 @@ export function Conversation({ id }: { id: string }) {
                       <b className="text-sm font-bold">{from}</b>
                       <span className="shrink-0 text-xs text-muted">{ago(e.at)}{e.automatic && ', automatic reply'}</span>
                     </p>
-                    <div className={`whitespace-pre-wrap break-words text-[15px] leading-relaxed`}>{e.text}</div>
+                    <EmailBody html={e.html} text={e.text} forwarded={e.forwarded} from={from ?? 'the POC'} />
+                    <Pictures items={e.pictures} />
                     {e.attachments.length > 0 && <p className="mt-2 text-sm text-muted">Attached: {e.attachments.join(', ')}. Open it in Gmail.</p>}
                   </article>
                 );
