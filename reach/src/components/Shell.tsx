@@ -179,7 +179,7 @@ function Frame({ children }: { children: ReactNode }) {
     const on = current === item.href;
     const n = item.href === '/' ? unread : item.href === '/todo' ? inbox : item.href === '/admin/approvals' ? waiting[kind] : 0;
     return (
-      <Link key={item.href} href={item.href} onClick={() => drawer.current?.close()} aria-current={on ? 'page' : undefined} aria-label={small ? item.label : undefined} title={`${item.label} (G then ${item.k})`} className={`flex items-center rounded-full text-ink ${small ? 'mx-auto mb-1 h-9 w-12 justify-center' : 'h-8 gap-4 pl-4 pr-4'} ${on ? 'bg-[#ffd9e6] font-bold' : 'hover:bg-black/[0.06]'}`}>
+      <Link key={item.href} href={item.href} onClick={() => drawer.current?.close()} aria-current={on ? 'page' : undefined} aria-label={small ? item.label : undefined} title={`${item.label} (G then ${item.k})`} className={`flex items-center rounded-full text-ink ${small ? 'mx-auto mb-1 h-9 w-12 justify-center' : 'mb-0.5 h-9 gap-4 px-4'} ${on ? 'bg-[#ffd9e6] font-bold' : 'hover:bg-black/[0.06]'}`}>
         <span className="relative grid">
           <Glyph name={item.icon} />
           {small && n > 0 && <span aria-hidden className={`absolute -right-0.5 -top-0.5 size-[7px] rounded-full bg-scarlet ring-[1.5px] ${on ? 'ring-[#ffd9e6]' : 'ring-[#f6f8fc]'}`} />}
@@ -190,13 +190,13 @@ function Frame({ children }: { children: ReactNode }) {
     );
   };
   const nav = (small: boolean) => (
-    <nav aria-label="Main" className={small ? '' : 'pr-3'}>
+    <nav aria-label="Main" className={small ? '' : 'px-2'}>
       {MAIL.map((i) => link(i, small))}
       {small ? <hr className="mx-4 my-3 border-black/10" /> : <p className="pb-1.5 pl-4 pt-5 text-[13px] font-medium">Outreach</p>}
       {OUTREACH.map((i) => link(i, small))}
       {tags.length > 0 && !small && <p className="pb-1.5 pl-4 pt-5 text-[13px] font-medium">Tags</p>}
       {!small && tags.map((t) => (
-        <Link key={t.id} href={`/tags/${t.id}`} onClick={() => drawer.current?.close()} aria-current={current === `/tags/${t.id}` ? 'page' : undefined} className={`flex h-8 items-center gap-4 rounded-full pl-5 pr-4 ${current === `/tags/${t.id}` ? 'bg-[#ffd9e6] font-bold' : 'hover:bg-black/[0.06]'}`}><Dot color={t.color} /><span className="ml-1 truncate">{t.name}</span></Link>
+        <Link key={t.id} href={`/tags/${t.id}`} onClick={() => drawer.current?.close()} aria-current={current === `/tags/${t.id}` ? 'page' : undefined} className={`mb-0.5 flex h-9 items-center gap-4 rounded-full pl-5 pr-4 ${current === `/tags/${t.id}` ? 'bg-[#ffd9e6] font-bold' : 'hover:bg-black/[0.06]'}`}><Dot color={t.color} /><span className="ml-1 truncate">{t.name}</span></Link>
       ))}
       {leadPages.length > 0 && (small ? <hr className="mx-4 my-3 border-black/10" /> : <p className="pb-1.5 pl-4 pt-5 text-[13px] font-medium">Leading {TEAM[kind].name}</p>)}
       {leadPages.map((i) => link(i, small))}
@@ -272,7 +272,7 @@ function Frame({ children }: { children: ReactNode }) {
 
       <div className="flex min-h-0 flex-1 md:pb-3 md:pr-3">
         <div className={`hidden shrink-0 flex-col overflow-y-auto pb-4 text-sm md:flex ${small ? 'w-[72px]' : 'w-60'}`}>
-          <button type="button" aria-label="New email" title="New email (C)" onClick={compose} className={`mt-1 flex shrink-0 items-center rounded-2xl bg-[#ffc7da] font-medium transition-shadow hover:shadow-[0_2px_6px_rgb(0_0_0/0.22)] ${small ? 'mx-auto mb-3 size-12 justify-center' : 'mb-4 ml-2 h-14 gap-3 self-start pl-4 pr-6'}`}><Glyph name="write" />{!small && 'Compose'}</button>
+          <button type="button" aria-label="New email" title="New email (C)" onClick={compose} className={`mt-1 flex shrink-0 items-center rounded-2xl bg-[#ffc7da] font-medium transition-shadow hover:shadow-[0_2px_6px_rgb(0_0_0/0.22)] ${small ? 'mx-auto mb-3 size-12 justify-center' : 'mb-3 ml-2 h-12 gap-4 self-start pl-4 pr-6'}`}><Glyph name="write" />{!small && 'Compose'}</button>
           {nav(small)}
         </div>
         <dialog ref={drawer} aria-label="Menu" onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()} className="drawer m-0 h-dvh max-h-none w-72 bg-[#f6f8fc] p-0 text-ink shadow-2xl backdrop:bg-black/20">
