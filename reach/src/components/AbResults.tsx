@@ -60,7 +60,7 @@ function RangeChart({ A, B }: { A: VersionStats; B: VersionStats }) {
                   <span className="dot-in absolute top-1 -translate-x-1/2 bg-white px-1 text-xs font-semibold tabular-nums" style={{ left: `clamp(20px, ${x(s.replyRate)}, calc(100% - 20px))` }}>
                     {pct(s.replyRate)}
                   </span>
-                  <span className="pointer-events-none absolute left-1/2 top-full z-10 hidden -translate-x-1/2 whitespace-nowrap rounded bg-ink px-2 py-1 text-xs text-white group-hover:block group-focus:block">
+                  <span className="pointer-events-none invisible absolute left-1/2 top-full z-10 opacity-0 transition duration-150 -translate-x-1/2 whitespace-nowrap rounded bg-ink px-2 py-1 text-xs text-white group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100">
                     {s.replied} of {s.delivered} replied. Likely {pct(s.replyLow)} to {pct(s.replyHigh)}
                   </span>
                 </>

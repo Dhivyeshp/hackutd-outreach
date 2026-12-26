@@ -51,20 +51,33 @@ h2 {
   background-size: 200% 100%;
 }
 
-/* The AI button: brand colours around the edge and a soft glow that moves through them. Faster and stronger while it writes. */
+/* The AI button: brand colours around the edge and a soft glow that moves through them. Hovering fades a stronger glow in on top, so nothing jumps. */
 .glow {
+  position: relative;
   border: 1.5px solid transparent;
   border-radius: 999px;
   background:
     linear-gradient(#fff, #fff) padding-box,
     linear-gradient(90deg, #6c17fe, #ff005e, #ff7a1b, #6c17fe) 0 0 / 200% 100% border-box;
+}
+.glow::before,
+.glow::after {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.glow::before {
   box-shadow: 0 0 12px rgb(255 0 94 / 0.28);
 }
-.glow:hover:enabled {
-  box-shadow: 0 0 20px rgb(255 0 94 / 0.5);
+.glow::after {
+  box-shadow: 0 0 22px rgb(255 0 94 / 0.5), 0 0 10px rgb(108 23 254 / 0.35);
+  opacity: 0;
 }
-.glow[aria-busy='true'] {
-  box-shadow: 0 0 22px rgb(108 23 254 / 0.6);
+.glow:hover:enabled::after,
+.glow[aria-busy='true']::after {
+  opacity: 1;
 }
 
 input[type='checkbox'] {
@@ -122,6 +135,25 @@ input[type='checkbox'] {
   cursor: pointer;
 }
 
+/* Every hover eases in and out. In the base layer, so anything with a transition of its own keeps it. */
+@layer base {
+  @media (prefers-reduced-motion: no-preference) {
+    a,
+    button,
+    select,
+    summary,
+    [role='option'],
+    [class*='hover:'],
+    .sheet td {
+      transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, text-decoration-color 0.18s ease, opacity 0.18s ease, box-shadow 0.18s ease;
+    }
+    /* An underline can't fade by itself, so it is always there and only its colour appears. */
+    [class*='hover:underline']:not(:hover) {
+      text-decoration: underline transparent;
+    }
+  }
+}
+
 /* Motion. Short, plays once, and is off for anyone who asks their device for less movement. */
 @media (prefers-reduced-motion: no-preference) {
   /* `backwards`, not `both`: a leftover transform would break the sticky parts of a page. */
@@ -139,11 +171,17 @@ input[type='checkbox'] {
     animation: fade 0.22s ease-out;
   }
 
-  .glow:not(:hover) {
+  .glow {
+    animation: glow-edge 5s ease-in-out infinite;
+  }
+  .glow::before {
     animation: glow 5s ease-in-out infinite;
   }
-  .glow[aria-busy='true'] {
-    animation: glow-busy 1.2s ease-in-out infinite;
+  .glow::after {
+    transition: opacity 0.35s ease;
+  }
+  .glow[aria-busy='true']::after {
+    animation: glow-busy 1.4s ease-in-out 0.35s infinite;
   }
   /* The comet travels the way its tail points. */
   .comet {
@@ -212,7 +250,7 @@ input[type='checkbox'] {
     }
   }
   .press {
-    transition: transform 0.15s ease-out;
+    transition: transform 0.18s ease-out, color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
   }
   .press:hover { transform: translateY(-2px); }
   .press:active { transform: scale(0.97); }
@@ -276,13 +314,14 @@ input[type='checkbox'] {
   to { transform: scale(1.18) translate(-3%, -4%); }
 }
 
-@keyframes glow {
-  0%, 100% { background-position: 0 0, 0 0; box-shadow: 0 0 10px rgb(108 23 254 / 0.3); }
-  35% { box-shadow: 0 0 16px rgb(255 0 94 / 0.42); }
+@keyframes glow-edge {
   50% { background-position: 0 0, 100% 0; }
+}
+@keyframes glow {
+  0%, 100% { box-shadow: 0 0 10px rgb(108 23 254 / 0.3); }
+  35% { box-shadow: 0 0 16px rgb(255 0 94 / 0.42); }
   70% { box-shadow: 0 0 14px rgb(255 122 27 / 0.42); }
 }
 @keyframes glow-busy {
-  0%, 100% { background-position: 0 0, 0 0; box-shadow: 0 0 12px rgb(108 23 254 / 0.55); }
-  50% { background-position: 0 0, 100% 0; box-shadow: 0 0 26px rgb(255 0 94 / 0.75); }
+  50% { opacity: 0.4; }
 }
