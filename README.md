@@ -53,7 +53,7 @@ Test two versions against each other. SPARK shows the reply rate of each, how su
 
 - **Approvals.** A lead sees the exact emails before a batch goes out, and can send it back with a note.
 - **Your own Gmail, always.** People reply to a person, and the reply lands in that person's inbox.
-- **Stops by itself.** Too many bounces pauses sending, and anyone who asks to stop is never emailed again.
+- **Stops by itself.** Too many bounces turns automatic emails off, and anyone who asks to stop is never emailed again.
 - **Teams stay separate.** Marketing sees professors, Industry sees sponsors.
 - **Checked before every release.** See [how releases work](docs/guide.md#releases).
 

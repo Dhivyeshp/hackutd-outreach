@@ -13,9 +13,8 @@ import { buildMime, toBase64Url } from './mime';
 import { stripQuoted } from './reply';
 import { visibleTo } from './roles';
 import { senderOf } from './sender';
-import { addQuota, getGlobalPause } from './settings';
+import { addQuota } from './settings';
 import { isStaging } from './staging';
-import { remainingForUser } from './stats';
 import { isAutomatic, isFrom, isTeammate, openThread, receivedAt } from './tracker';
 
 export interface Email {
@@ -139,7 +138,7 @@ export async function gmailRefused(user: User, e: unknown, key: string): Promise
 
 /**
  * Answer someone, or follow up when they went quiet. Goes out right away, from the POC's own inbox, in the same
- * conversation. `lastId` is the newest email the POC was looking at: if another has come in since, nothing is sent.
+ * conversation, whether or not automatic sending is on: this is their own mail, like in Gmail. `lastId` is the newest email the POC was looking at: if another has come in since, nothing is sent.
  */
 export async function writeBack(user: User, contactId: string, type: 'reply' | 'followup', text: string, lastId: string, copies: Copies = NO_COPIES, fileIds: readonly string[] = []): Promise<{ to: string }> {
   if (!user.gmailConnected || !user.encryptedRefreshToken) throw new HttpError(400, 'Connect Gmail first', 'E_GMAIL_NOT_CONNECTED');
@@ -147,9 +146,6 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
   if (!before) throw new HttpError(403, "Only this contact's POC can write to them, because it goes out from their inbox");
   if (!before.gmailThreadId) throw new HttpError(409, 'They have not been emailed from SPARK yet');
   const threadId = before.gmailThreadId;
-  if ((await getGlobalPause()).paused) throw new HttpError(409, 'All sending is paused. A super admin can resume it on the Results page', 'E_PAUSED');
-  if (user.paused || user.pausedKinds.includes(before.kind)) throw new HttpError(409, `Your sending is paused${user.pausedReason && user.pausedReason !== 'manual' ? `: ${user.pausedReason}` : ''}. Resume it from the Inbox first`, 'E_PAUSED');
-  if ((await remainingForUser(user)).remaining < 1) throw new HttpError(409, "You've reached today's email limit", 'E_DAILY_LIMIT');
   const files = await pickedFiles(user.id, fileIds);
 
   return withGmail(user, async (gmail) => {

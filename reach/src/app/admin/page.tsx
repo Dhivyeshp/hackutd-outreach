@@ -74,7 +74,7 @@ export default function ResultsPage() {
     <div className="space-y-12">
       {resuming && (
         <ResumeBox
-          title={resuming === 'all' ? 'Resume sending for everyone?' : `Resume ${team}'s automatic emails?`}
+          title={resuming === 'all' ? 'Turn on automatic emails for everyone?' : `Turn on ${team}'s automatic emails?`}
           query={resuming === 'all' ? 'scope=all' : `scope=team&kind=${kind}`}
           onResume={async (seen) => {
             await api('/api/admin/stats', { body: { action: resuming === 'all' ? 'resume_all' : 'resume_team', kind, seen } });
@@ -87,8 +87,8 @@ export default function ResultsPage() {
         <PageTitle
           actions={
             <>
-              {!data.teamPaused && <Button variant="secondary" onClick={() => window.confirm(`Pause ${team}'s automatic emails? They wait in the queue until a lead resumes them.`) && act('pause_team')}>Pause {team}</Button>}
-              {data.isAdmin && !data.global.paused && <Button variant="danger" onClick={() => window.confirm('Stop all sending, for everyone, until a super admin resumes it?') && act('pause_all')}>Pause everyone</Button>}
+              {!data.teamPaused && <Button variant="secondary" onClick={() => window.confirm(`Turn off ${team}'s automatic emails? They wait in the queue until a lead turns them on. People can still write and reply.`) && act('pause_team')}>Turn off for {team}</Button>}
+              {data.isAdmin && !data.global.paused && <Button variant="danger" onClick={() => window.confirm('Turn off automatic emails for everyone, until a super admin turns them on? People can still write and reply.') && act('pause_all')}>Turn off for everyone</Button>}
             </>
           }
         >
@@ -99,16 +99,16 @@ export default function ResultsPage() {
           {data.global.paused && (
             <Notice tone="red">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <span>All sending is paused: {data.global.reason || 'no reason recorded'}</span>
-                {data.isAdmin ? <Button variant="secondary" onClick={() => setResuming('all')}>Resume everyone</Button> : 'A super admin can resume it.'}
+                <span>Automatic emails are off for everyone{data.global.reason && `: ${data.global.reason}`}. People can still write and reply.</span>
+                {data.isAdmin ? <Button variant="secondary" onClick={() => setResuming('all')}>Turn on for everyone</Button> : 'A super admin can turn them on.'}
               </div>
             </Notice>
           )}
           {data.teamPaused && (
             <Notice>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <span>{team}&apos;s automatic emails are paused. Replies and emails people write themselves still work{data.global.paused ? ' once everyone is resumed' : ''}.</span>
-                <Button variant="secondary" onClick={() => setResuming('team')}>Resume {team}</Button>
+                <span>{team}&apos;s automatic emails are off. People can still write and reply.</span>
+                <Button variant="secondary" onClick={() => setResuming('team')}>Turn on for {team}</Button>
               </div>
             </Notice>
           )}

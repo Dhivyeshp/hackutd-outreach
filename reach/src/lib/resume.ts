@@ -48,5 +48,5 @@ export async function waitingFor(r: Resume): Promise<Waiting> {
 /** Stops a resume that would send more than the person was shown, so nobody lets a big queue go without seeing it. */
 export async function assertSeen(r: Resume, seen = 0): Promise<void> {
   const { ready } = await waitingFor(r);
-  if (ready > seen) throw new HttpError(409, `${ready.toLocaleString('en-US')} emails are waiting and would start going out. Reload SPARK, press resume again and check the number first`, 'E_CONFIRM');
+  if (ready > seen) throw new HttpError(409, `${ready.toLocaleString('en-US')} emails are waiting and would start going out. Reload SPARK, try again and check the number first`, 'E_CONFIRM');
 }

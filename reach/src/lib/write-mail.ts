@@ -8,8 +8,6 @@ import { GmailError } from './gmail';
 import { HttpError } from './http';
 import { forgetFiles, pickedFiles } from './mail-files';
 import { buildMime, toBase64Url } from './mime';
-import { getGlobalPause } from './settings';
-import { remainingForUser } from './stats';
 import { appendFooter, textToHtml } from './template';
 
 export interface NewMail {
@@ -23,7 +21,7 @@ export interface NewMail {
 }
 const UNSENT: Contact['status'][] = ['PENDING', 'SKIPPED', 'INVALID', 'ERROR'];
 
-/** Whether this person may write to a contact in their own words, with the same rules as the template. */
+/** Whether this person may write to a contact in their own words. Pauses and the daily limit are for automatic emails, so they don't count here. */
 async function assertMayWrite(user: User, c: Contact & { assignedTo: { name: string; email: string } | null }): Promise<void> {
   if (c.status === 'OPTED_OUT') throw new HttpError(409, 'They asked not to be emailed again');
   if (c.status === 'BOUNCED') throw new HttpError(409, 'This address bounced, so nothing would arrive');
@@ -31,9 +29,6 @@ async function assertMayWrite(user: User, c: Contact & { assignedTo: { name: str
   if (['IN_REVIEW', 'QUEUED', 'SENDING'].includes(c.status)) throw new HttpError(409, 'The template is already on its way to them. Take it back first if you want to write your own');
   if (!UNSENT.includes(c.status)) return;
   if (needsApproval(await getCampaign(c.kind), user, c.kind)) throw new HttpError(409, 'First emails to your contacts need a team lead to approve them. Use the template, or ask your lead to write', 'E_NEEDS_APPROVAL');
-  if ((await getGlobalPause()).paused) throw new HttpError(409, 'All sending to contacts is paused. A super admin can resume it on the Results page', 'E_PAUSED');
-  if (user.paused || user.pausedKinds.includes(c.kind)) throw new HttpError(409, 'Your sending is paused. Resume it from the Inbox first', 'E_PAUSED');
-  if ((await remainingForUser(user)).remaining < 1) throw new HttpError(409, "You've reached today's email limit", 'E_DAILY_LIMIT');
 }
 
 /** A new email in your own words, from your own Gmail. To a contact of yours it counts as their first email, so the template won't go out as well and their answer is tracked. */

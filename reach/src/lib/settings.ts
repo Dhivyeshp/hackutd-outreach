@@ -82,7 +82,7 @@ export async function enforceProjectQuota(): Promise<boolean> {
   if (projectQuotaExceeded(units)) {
     if (!pause.paused) {
       await setGlobalPause(true, `Estimated Gmail quota reached ${units.toLocaleString()} units today`, 'quota');
-      await raiseAlert('critical', `Project quota guard tripped at ${units.toLocaleString()} units. All sending paused.`);
+      await raiseAlert('critical', `Project quota guard tripped at ${units.toLocaleString()} units. Automatic emails are off for everyone.`);
     }
     return true;
   }

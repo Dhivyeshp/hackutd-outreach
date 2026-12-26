@@ -89,7 +89,7 @@ export default function OrganizersPage() {
       <PageTitle>Team</PageTitle>
       {resuming && (
         <ResumeBox
-          title={`Resume ${resuming.name || resuming.email}'s emails?`}
+          title={`Turn on ${resuming.name || resuming.email}'s automatic emails?`}
           query={`scope=person&id=${resuming.id}`}
           onResume={async (seen) => {
             await api('/api/admin/organizers', { method: 'PATCH', body: { id: resuming.id, paused: false, seen } });

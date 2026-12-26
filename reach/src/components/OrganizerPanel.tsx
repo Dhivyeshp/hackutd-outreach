@@ -109,7 +109,7 @@ export function OrganizerPanel() {
     setMsg(null);
     try {
       const r = await api<{ sentTo?: string }>('/api/organizer/actions', { body: { action, kind } });
-      setMsg({ tone: 'green', text: action === 'test' ? `Test sent to ${r.sentTo}. If it isn't in your inbox within a minute, check spam.` : `Your ${list} emails are paused.` });
+      setMsg({ tone: 'green', text: action === 'test' ? `Test sent to ${r.sentTo}. If it isn't in your inbox within a minute, check spam.` : `Your automatic ${list} emails are paused.` });
       await load();
     } catch (e) {
       setMsg({ tone: 'red', text: (e as Error).message });
@@ -125,8 +125,8 @@ export function OrganizerPanel() {
   const delivered = stats.sent - stats.bounced;
   const clear = splits.every((s) => !s.total);
   const notices: ReactNode[] = [
-    data.globalPaused !== null && <Notice key="all" tone="red">All sending is paused{data.globalPaused ? `: ${data.globalPaused}` : ''}. A super admin can resume it on the Results page.</Notice>,
-    (user.paused || kindPaused) && <Notice key="own">Your {list} emails are paused{user.paused && user.pausedReason && user.pausedReason !== 'manual' ? `: ${user.pausedReason}` : ''}.</Notice>,
+    data.globalPaused !== null && <Notice key="all" >Automatic emails are off for everyone{data.globalPaused ? `: ${data.globalPaused}` : ''}. You can still write and reply yourself.</Notice>,
+    (user.paused || kindPaused) && <Notice key="own">Your automatic {list} emails are paused{user.paused && user.pausedReason && user.pausedReason !== 'manual' ? `: ${user.pausedReason}` : ''}. You can still write and reply yourself.</Notice>,
     answer && (
       <Notice key="answer" tone={answer.approved ? 'green' : 'amber'}>
         {answer.by} {answer.approved ? `approved ${answer.approved} of your ${plural(answer.asked, 'email')}` : `sent back your ${plural(answer.asked, 'email')}`} ({answer.name}).{answer.note && ` "${answer.note}"`}
@@ -175,17 +175,17 @@ export function OrganizerPanel() {
           {stats.sent.toLocaleString()} sent, {stats.replied.toLocaleString()} replied{delivered > 0 && ` (${((stats.replied / delivered) * 100).toFixed(0)}%)`}
           {stats.review > 0 && `, ${stats.review} waiting for approval`}
           {stats.queued > 0 && `, ${stats.queued} going out`}
-          {stats.bounced + stats.errors > 0 && `, ${stats.bounced + stats.errors} didn't arrive`}. {plural(limits.remaining, 'email')} left today.
+          {stats.bounced + stats.errors > 0 && `, ${stats.bounced + stats.errors} didn't arrive`}. {plural(limits.remaining, 'automatic email')} left today.
         </span>
         {user.gmailConnected && (
           <>
             {resuming && (
               <ResumeBox
-                title={`Resume your ${list} emails?`}
+                title={`Turn on your automatic ${list} emails?`}
                 query={`scope=me&kind=${kind}`}
                 onResume={async (seen) => {
                   await api('/api/organizer/actions', { body: { action: 'resume', kind, seen } });
-                  setMsg({ tone: 'green', text: `Your ${list} emails are running again.` });
+                  setMsg({ tone: 'green', text: `Your automatic ${list} emails are on again.` });
                   await load();
                 }}
                 onClose={() => setResuming(false)}
@@ -193,9 +193,9 @@ export function OrganizerPanel() {
             )}
             <button type="button" className="hover:text-ink hover:underline disabled:opacity-45" disabled={busy} onClick={() => act('test')}>Send myself a test</button>
             {kindPaused || ownPause ? (
-              <button type="button" className="font-semibold text-ink underline" disabled={busy} onClick={() => setResuming(true)}>Resume my emails</button>
+              <button type="button" className="font-semibold text-ink underline" disabled={busy} onClick={() => setResuming(true)}>Turn on my automatic emails</button>
             ) : (
-              <button type="button" className="hover:text-ink hover:underline disabled:opacity-45" disabled={busy || user.paused} onClick={() => act('pause')}>Pause my emails</button>
+              <button type="button" className="hover:text-ink hover:underline disabled:opacity-45" disabled={busy || user.paused} onClick={() => act('pause')}>Pause my automatic emails</button>
             )}
           </>
         )}

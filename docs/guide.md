@@ -131,9 +131,9 @@ flowchart TD
     K --> S[Emails go out]
 ```
 
-- **Pause everyone** stops everything SPARK sends to contacts, replies and hand-written first emails included. Only a super admin can pause or resume everyone.
-- **Team pause** holds only the automatic emails waiting in that team's queue. Leads pause and resume their own team on **Results**.
-- Every resume first shows how many emails it lets go, from how many people's Gmail and with which subject. Above 50 it also takes a tick. The server refuses a resume that would send more than the person was shown.
+- Every pause is about **automatic emails** only: the first emails waiting in the queue. Writing and replying by hand always work, like in Gmail, whatever is paused and whatever the daily limit says.
+- **Turn off for everyone** (a global pause) and **Turn on for everyone** are for super admins, on **Results**. **Turn off for Industry** or **Marketing** is for that team's leads.
+- Turning anything back on first shows how many emails it lets go, from how many people's Gmail and with which subject. Above 50 it also takes a tick. The server refuses a resume that would send more than the person was shown.
 - **Per-kind pause** is the button on the organizer dashboard. With **Sponsors** selected it reads **Pause sponsors**, and faculty keeps sending. Switch to **Faculty** and it pauses faculty only. A paused kind shows **Resume** instead and a "Sponsors paused" badge.
 - Safety and admin pauses can never be cleared by the organizer.
 
@@ -456,7 +456,7 @@ Leave off `sponsor` to load the faculty template.
 What each auto-pause means (all show on the admin dashboard as alerts):
 
 - **User bounce rate**: more than 3% of that organizer's last 100 sends bounced (needs at least 50 sends). That organizer is paused. Clean the list, then Unpause on the Organizers tab, which restarts the count from that moment.
-- **Global bounce rate**: more than 3% of all sends in 7 days bounced (needs 100+ sends). **Everyone** is paused. "Resume everyone" on the dashboard restarts the count from that moment.
+- **Global bounce rate**: more than 3% of all sends in 7 days bounced (needs 100+ sends). **Everyone** is paused. **Turn on for everyone** on Results restarts the count from that moment.
 - **Per-list bounce rate**: the same 3% rule is also checked separately for faculty and sponsors on each organizer's last 100 sends of that list. If one list is bad, only that list is paused (an alert appears on the dashboard) and the other keeps sending. Fix the list, then press **Resume** for it, which restarts the count.
 - **Gmail suspicious activity / sending limit error**: Google flagged an account. **Everyone** is paused. Do not resume until you know why.
 - **Rate limit (429)**: retried with backoff, then that organizer is paused for 1 hour automatically.
@@ -490,7 +490,7 @@ Every error the app shows ends with a code in brackets, for example `Admin only 
 | `E_NOTHING_TO_SEND` | Nobody in the selection can be emailed. The send window lists why |
 | `E_GMAIL_CHECK` | The inbox check for replies and bounces did not finish |
 | `E_REVIEW_FIRST` | Approve-all is locked until you have reviewed 10 emails of that kind |
-| `E_USER_PAUSED` | Your sending is paused by an admin or a safety rule |
+| `E_USER_PAUSED` | Your automatic sending is paused by an admin or a safety rule |
 | `E_GMAIL_NOT_CONNECTED` | Connect Gmail first |
 | `E_GMAIL_<KIND>` | Gmail rejected the call, for example `E_GMAIL_RATE_LIMIT` or `E_GMAIL_AUTH` |
 | `E_INTERNAL` | Unexpected server error. The message shows a `ref`, which matches the `route error [E_INTERNAL ref]` line in the server log |

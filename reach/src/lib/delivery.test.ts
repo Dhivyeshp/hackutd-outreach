@@ -26,7 +26,7 @@ describe('waitReason', () => {
   it('names the blocker', () => {
     expect(waitReason({ ...sender, gmailConnected: false }, system)).toMatch(/Gmail/);
     expect(waitReason({ ...sender, inWindow: false }, system)).toMatch(/8am/);
-    expect(waitReason(sender, { ...system, globalPaused: '' })).toBe('all sending is paused');
+    expect(waitReason(sender, { ...system, globalPaused: '' })).toBe('automatic emails are off for everyone');
     expect(hardBlock({ ...sender, paused: true })).toBeNull();
   });
 });

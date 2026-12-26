@@ -96,7 +96,7 @@ export const POST = handle(async (req: Request) => {
   }
   await requireAdmin();
   if (a === 'resume_all') await assertSeen({ scope: 'all' }, seen);
-  if (a === 'pause_all') await setGlobalPause(true, 'Paused manually by admin');
+  if (a === 'pause_all') await setGlobalPause(true, 'turned off by a super admin');
   if (a === 'resume_all') await resumeAll();
   if (a === 'resolve_alerts') await prisma.alert.updateMany({ where: { resolved: false }, data: { resolved: true } });
   return ok({ done: a });

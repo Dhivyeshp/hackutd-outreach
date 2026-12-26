@@ -43,14 +43,14 @@ export function ResumeBox({ title, query, onResume, onClose }: { title: string; 
         <>
           <div className={`mt-5 rounded-xl p-5 ${many ? 'bg-[#fdebec] text-[#5d1715]' : 'bg-wash'}`}>
             <p className="text-4xl font-semibold tabular-nums tracking-tight">{n}</p>
-            <p className="mt-1 text-[15px]">{w.ready === 1 ? 'email' : 'emails'} will start going out, from {w.people === 1 ? "1 person's" : `${w.people} people's`} Gmail{w.allPaused ? ', once a super admin resumes everyone too' : ''}.</p>
+            <p className="mt-1 text-[15px]">{w.ready === 1 ? 'email' : 'emails'} will start going out, from {w.people === 1 ? "1 person's" : `${w.people} people's`} Gmail{w.allPaused ? ', once a super admin turns them on for everyone too' : ''}.</p>
           </div>
           <ul className="mt-5 space-y-2 text-sm">
             {w.subjects.map((s: { kind: Kind; ready: number; subject: string }) => (
               <li key={s.kind} className="flex justify-between gap-4"><span className="min-w-0 truncate">{TEAM[s.kind].name}: &ldquo;{s.subject}&rdquo;</span><span className="shrink-0 tabular-nums text-muted">{s.ready.toLocaleString('en-US')}</span></li>
             ))}
           </ul>
-          <p className="mt-4 text-sm leading-relaxed text-muted">They use the template as it is now and go out a few at a time between 8am and 7pm. You can pause again, but an email that has gone out can&apos;t be taken back.</p>
+          <p className="mt-4 text-sm leading-relaxed text-muted">They use the template as it is now and go out a few at a time between 8am and 7pm. You can turn them off again, but an email that has gone out can&apos;t be taken back.</p>
           {many && (
             <label className="mt-5 flex items-start gap-2.5 text-sm font-medium">
               <input type="checkbox" className="mt-0.5" checked={sure} onChange={(e) => setSure(e.target.checked)} /> I checked the template and want to send all {n}
@@ -58,10 +58,10 @@ export function ResumeBox({ title, query, onResume, onClose }: { title: string; 
           )}
         </>
       )}
-      {!!w?.held && <p className="mt-4 text-sm leading-relaxed text-muted">{w.held.toLocaleString('en-US')} stay in the queue, because their team or POC is paused or their Gmail isn&apos;t connected.</p>}
+      {!!w?.held && <p className="mt-4 text-sm leading-relaxed text-muted">{w.held.toLocaleString('en-US')} stay in the queue, because their team is off, their POC is paused or their Gmail isn&apos;t connected.</p>}
       <div className="mt-7 flex justify-end gap-2">
-        <Button variant="secondary" onClick={() => box.current?.close()}>Keep paused</Button>
-        <Button variant={many ? 'danger' : undefined} disabled={!w || busy || (many && !sure)} onClick={() => void go()}>{w?.ready ? `Resume and send ${n}` : 'Resume'}</Button>
+        <Button variant="secondary" onClick={() => box.current?.close()}>Not now</Button>
+        <Button variant={many ? 'danger' : undefined} disabled={!w || busy || (many && !sure)} onClick={() => void go()}>{w?.ready ? `Turn on and send ${n}` : 'Turn on'}</Button>
       </div>
     </dialog>
   );
