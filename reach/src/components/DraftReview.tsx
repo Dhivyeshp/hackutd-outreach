@@ -156,7 +156,7 @@ export function DraftReview() {
               {page.counts.queued} already approved, see them
             </button>
           )}
-          <Link href="/" className="block text-sm font-medium underline decoration-scarlet decoration-2 underline-offset-4">
+          <Link href="/todo" className="block text-sm font-medium underline decoration-scarlet decoration-2 underline-offset-4">
             Back to outreach
           </Link>
         </div>

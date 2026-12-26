@@ -7,9 +7,12 @@ const UNDO_MS = 5_000;
 interface Outgoing {
   id: string;
   who: string;
-  type: 'reply' | 'followup';
   text: string;
-  lastId: string | null;
+  /** Where it is posted, and with what. */
+  url: string;
+  body: unknown;
+  /** The page to go back to if it fails. */
+  page: string;
 }
 export interface Note {
   text: string;
@@ -67,11 +70,11 @@ export function sendSoon(mail: Outgoing) {
     // Past this point it can't be taken back, so the offer goes away.
     if (state.note?.undo === undo) say(`Sending to ${mail.who}…`);
     try {
-      const { to } = await api<{ to: string }>(`/api/contacts/${mail.id}/send`, { body: { type: mail.type, text: mail.text, lastId: mail.lastId } });
+      const { to } = await api<{ to: string }>(mail.url, { body: mail.body });
       saveDraft(mail.id, '');
       say(`Sent to ${to}.`);
     } catch (e) {
-      say(`Not sent to ${mail.who}. ${(e as Error).message}`, { tone: 'red', href: `/c/${mail.id}` });
+      say(`Not sent to ${mail.who}. ${(e as Error).message}`, { tone: 'red', href: mail.page });
     }
     settle(mail.id);
     guard();

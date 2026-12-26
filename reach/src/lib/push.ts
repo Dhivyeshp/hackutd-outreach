@@ -84,7 +84,7 @@ export function replyPushes(answers: readonly Answer[]): Push[] {
   const latest = [...new Map(answers.map((a) => [a.id, a])).values()];
   if (latest.length <= 3) return latest.map((a) => ({ title: `${a.who} replied`, body: a.text || 'Open to read it', url: `/c/${a.id}`, tag: `contact-${a.id}` }));
   const names = latest.slice(0, 3).map((a) => a.who);
-  return [{ title: `${latest.length} new replies`, body: `${names.join(', ')} and ${latest.length - 3} more`, url: '/', tag: 'replies' }];
+  return [{ title: `${latest.length} new replies`, body: `${names.join(', ')} and ${latest.length - 3} more`, url: '/todo', tag: 'replies' }];
 }
 
 /** Someone's emails are waiting: tell whoever can approve them. */

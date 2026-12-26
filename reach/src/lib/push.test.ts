@@ -55,6 +55,6 @@ describe('replyPushes', () => {
   const a = (id: string) => ({ id, who: `Co ${id}`, text: 'hi' });
   it('sends a few one by one and a pile as one', () => {
     expect(replyPushes([a('1'), a('1'), a('2')]).map((p) => p.url)).toEqual(['/c/1', '/c/2']);
-    expect(replyPushes(['1', '2', '3', '4', '5'].map(a))).toEqual([{ title: '5 new replies', body: 'Co 1, Co 2, Co 3 and 2 more', url: '/', tag: 'replies' }]);
+    expect(replyPushes(['1', '2', '3', '4', '5'].map(a))).toEqual([{ title: '5 new replies', body: 'Co 1, Co 2, Co 3 and 2 more', url: '/todo', tag: 'replies' }]);
   });
 });

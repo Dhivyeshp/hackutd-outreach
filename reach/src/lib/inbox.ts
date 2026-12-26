@@ -1,0 +1,170 @@
+import type { User } from '@prisma/client';
+import { claim, toEmail, withGmail, type Email } from './conversation';
+import { prisma } from './db';
+import { GmailError, type GmailClient } from './gmail';
+import { addressOf, headerValue } from './gmail-parse';
+import { htmlToText } from './html';
+import { HttpError } from './http';
+import { buildMime, toBase64Url } from './mime';
+import { visibleTo } from './roles';
+import { textToHtml } from './template';
+import { isFrom, receivedAt } from './tracker';
+
+/** Someone's own Gmail, shown to them and nobody else. SPARK only reads it: stars, labels and what is unread stay as they are in Gmail. */
+
+export const BOXES = { inbox: 'in:inbox', starred: 'is:starred', sent: 'in:sent', drafts: 'in:drafts', all: '', spam: 'in:spam', trash: 'in:trash' } as const;
+export type Box = keyof typeof BOXES;
+export const PAGE = 30;
+
+type Thread = Awaited<ReturnType<GmailClient['getThreadHeaders']>>;
+export interface Row {
+  id: string;
+  /** Changes whenever anything in the conversation does, so an unchanged row needn't be fetched again. */
+  version: string;
+  who: string;
+  to: string;
+  count: number;
+  subject: string;
+  snippet: string;
+  at: Date;
+  unread: boolean;
+  starred: boolean;
+  draft: boolean;
+  /** The SPARK contact this conversation is with, when there is one. */
+  contact: string | null;
+}
+
+const nameOf = (from: string) => from.replace(/\s*<[^>]*>\s*$/, '').replace(/^"|"$/g, '').trim() || addressOf(from);
+const people = (header: string): string[] => (header.match(/("[^"]*"|[^,"])+/g) ?? []).map((p) => p.trim()).filter(Boolean);
+
+export function rowOf(t: Thread, me: string, contact: string | null = null): Row | null {
+  const messages = (t.messages ?? []).filter((m) => !m.labelIds?.includes('TRASH') || t.messages!.every((x) => x.labelIds?.includes('TRASH')));
+  const last = messages.at(-1);
+  if (!t.id || !last) return null;
+  const real = messages.filter((m) => !m.labelIds?.includes('DRAFT'));
+  const senders = [...new Set(real.map((m) => (isFrom(m, { email: me }) ? 'me' : nameOf(headerValue(m.payload, 'From')))))];
+  const has = (label: string) => messages.some((m) => m.labelIds?.includes(label));
+  return {
+    id: t.id,
+    version: t.historyId ?? '',
+    who: senders.length > 1 ? senders.map((s) => (s.includes('@') ? s.split('@')[0] : s.split(/[\s,]+/)[0])).join(', ') : (senders[0] ?? ''),
+    to: people(headerValue((messages.filter((m) => isFrom(m, { email: me })).at(-1) ?? last).payload, 'To')).map(nameOf).join(', '),
+    count: real.length,
+    subject: headerValue(messages[0].payload, 'Subject') || '(no subject)',
+    snippet: htmlToText(last.snippet ?? '').replace(/\s+/g, ' ').trim(),
+    at: receivedAt(last.internalDate),
+    unread: has('UNREAD'),
+    starred: has('STARRED'),
+    draft: has('DRAFT'),
+    contact,
+  };
+}
+
+const connected = (user: User) => {
+  if (!user.gmailConnected || !user.encryptedRefreshToken) throw new HttpError(409, 'Connect Gmail to see your inbox here', 'E_GMAIL_NOT_CONNECTED');
+};
+
+/** Just the ids of a page of conversations. Cheap, so it can be asked for often. */
+export async function listBox(user: User, box: Box, search: string, page?: string) {
+  connected(user);
+  return withGmail(user, async (gmail) => {
+    const [list, counts] = await Promise.all([gmail.listThreads([search ? '' : BOXES[box], search].join(' ').trim(), PAGE, page), gmail.inboxCounts()]);
+    return { threads: list.threads.flatMap((t) => (t.id ? [{ id: t.id, version: t.historyId ?? '' }] : [])), next: list.next, counts };
+  });
+}
+
+/** What the list shows for these conversations. */
+export async function rowsFor(user: User, ids: readonly string[]): Promise<Row[]> {
+  connected(user);
+  const contacts = await prisma.contact.findMany({ where: { AND: [{ gmailThreadId: { in: [...ids] }, assignedToId: user.id }, visibleTo(user)] }, select: { id: true, gmailThreadId: true } });
+  const contactOf = new Map(contacts.map((c) => [c.gmailThreadId, c.id]));
+  return withGmail(user, async (gmail) => {
+    const rows: Row[] = [];
+    // Ten at a time: quick, without running into Gmail's limit per second.
+    for (let i = 0; i < ids.length; i += 10) {
+      const some = await Promise.all(ids.slice(i, i + 10).map((id) => gmail.getThreadHeaders(id).catch((e: unknown) => (e instanceof GmailError && e.kind === 'other' ? null : Promise.reject(e)))));
+      rows.push(...some.flatMap((t) => (t && rowOf(t, user.email, contactOf.get(t.id ?? '') ?? null)) || []));
+    }
+    return rows;
+  });
+}
+
+export const countsFor = async (user: User) => {
+  connected(user);
+  return withGmail(user, (gmail) => gmail.inboxCounts());
+};
+
+/** Who an answer goes to: whoever wrote last, or whoever you wrote to when nobody has answered. `others` would not get it. */
+export function answerTo(messages: readonly Parameters<typeof isFrom>[0][], me: string): { to: string; others: string[] } | null {
+  const last = messages.at(-1);
+  if (!last) return null;
+  const theirs = messages.filter((m) => !isFrom(m, { email: me })).at(-1);
+  const base = theirs ?? last;
+  const all = [...people(headerValue(base.payload, 'To')), ...people(headerValue(base.payload, 'Cc'))].map(addressOf).filter((a) => a.includes('@') && a !== me.toLowerCase());
+  const to = theirs ? addressOf(headerValue(theirs.payload, 'Reply-To') || headerValue(theirs.payload, 'From')) : all[0];
+  return to?.includes('@') ? { to, others: [...new Set(all)].filter((a) => a !== to) } : null;
+}
+
+const openMail = async (gmail: GmailClient, id: string) => {
+  const all = await gmail.getThread(id);
+  const kept = all.filter((m) => !m.labelIds?.includes('DRAFT') && !m.labelIds?.includes('TRASH'));
+  // A draft nobody has sent yet, or a deleted conversation, is still worth reading.
+  return { messages: kept.length ? kept : all, writable: kept.length > 0 };
+};
+
+export async function readMail(user: User, id: string): Promise<{ subject: string; emails: Email[]; lastId: string | null; answer: { to: string; others: string[] } | null; contact: string | null }> {
+  connected(user);
+  const contact = await contactFor(user, id);
+  return withGmail(user, async (gmail) => {
+    const { messages, writable } = await openMail(gmail, id);
+    if (!messages.length) throw new HttpError(404, "This email isn't in your Gmail any more");
+    return {
+      subject: headerValue(messages[0].payload, 'Subject') || '(no subject)',
+      emails: messages.map((m) => toEmail(m, user, '', `/api/mail/${id}/picture`)),
+      lastId: messages.at(-1)?.id ?? null,
+      answer: writable ? answerTo(messages, user.email) : null,
+      contact,
+    };
+  });
+}
+
+const contactFor = async (user: User, threadId: string) =>
+  (await prisma.contact.findFirst({ where: { AND: [{ gmailThreadId: threadId, assignedToId: user.id }, visibleTo(user)] }, select: { id: true } }))?.id ?? null;
+
+/** Answer an ordinary email from your own inbox. Conversations with SPARK contacts are answered on the contact's page, where they are tracked. */
+export async function answerMail(user: User, id: string, text: string, lastId: string): Promise<{ to: string }> {
+  connected(user);
+  if (await prisma.contact.findFirst({ where: { gmailThreadId: id, assignedToId: user.id }, select: { id: true } })) throw new HttpError(409, 'This is one of your SPARK contacts. Open them to reply');
+  return withGmail(user, async (gmail) => {
+    const { messages, writable } = await openMail(gmail, id);
+    const last = messages.at(-1);
+    if (!writable || !last?.id || last.id !== lastId) throw new HttpError(409, 'A new email came in since you opened this. Have a look before you send', 'E_CHANGED');
+    const answer = answerTo(messages, user.email);
+    if (!answer) throw new HttpError(409, "There's nobody to reply to here");
+    const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
+    const subject = oneLine(headerValue(messages[0].payload, 'Subject')) || '(no subject)';
+    const messageId = oneLine(headerValue(last.payload, 'Message-ID'));
+    const raw = toBase64Url(
+      buildMime({
+        fromName: user.name || user.email,
+        fromEmail: user.email,
+        to: answer.to,
+        subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
+        text,
+        html: textToHtml(text),
+        ...(messageId ? { inReplyTo: messageId, references: oneLine(`${headerValue(last.payload, 'References')} ${messageId}`) } : {}),
+      }),
+    );
+    const key = `mail:${user.id}:${last.id}`;
+    if (!(await claim(key, user.id))) throw new HttpError(409, 'This is already being sent. If it is not in your Sent folder in ten minutes, try again', 'E_ALREADY_SENDING');
+    try {
+      await gmail.send(raw, id);
+    } catch (e) {
+      // Gmail may have taken it. Keep the claim, so it can't go out twice.
+      if (e instanceof GmailError && e.kind === 'ambiguous') throw new HttpError(502, 'Lost contact with Gmail while sending. Check your Sent folder before trying again', 'E_GMAIL_AMBIGUOUS');
+      await prisma.processedMessage.deleteMany({ where: { id: key } });
+      throw e;
+    }
+    return { to: answer.to };
+  });
+}

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Glyph } from './Shell';
+import { Glyph } from './Glyph';
 
 /*
  * Moving pictures of the app for the landing page. Each is drawn from one number, the milliseconds since it
@@ -161,7 +161,7 @@ export function InboxDemo() {
       <div ref={ref} aria-hidden className="relative isolate overflow-hidden rounded-2xl px-4 pt-10 text-left md:rounded-3xl md:px-14 md:pt-20">
         <Backdrop still={!playing} />
         <div className="relative flex h-80 overflow-hidden rounded-t-xl bg-white text-sm shadow-[0_0_50px_rgb(0_0_0/0.2)] md:h-[25rem]">
-          <div className="hidden w-14 shrink-0 flex-col items-center gap-6 pt-6 text-muted sm:flex"><Glyph name="menu" /><Glyph name="write" /><Glyph name="search" /></div>
+          <div className="hidden w-14 shrink-0 flex-col items-center gap-6 pt-6 text-muted sm:flex"><span className="-mt-2 grid size-10 place-items-center rounded-xl bg-[#ffc7da] text-ink"><Glyph name="write" /></span><Glyph name="inbox" /><Glyph name="todo" /><Glyph name="star" /><Glyph name="sent" /></div>
           <div className="relative min-w-0 flex-1">
             <div className="transition-opacity duration-200" style={{ opacity: open ? 0 : 1 }}>
               <p className="flex gap-6 whitespace-nowrap px-6 pb-4 pt-5 text-[15px] text-muted"><b className="text-ink">Replies <Count>{done ? 3 : 4}</Count></b><span>Follow-ups <Count>2</Count></span><span className="max-sm:hidden">New <Count>11</Count></span><span className="max-sm:hidden">Team chat</span></p>

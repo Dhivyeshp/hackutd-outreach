@@ -1,7 +1,7 @@
 import { headers } from 'next/headers';
 import { AppOnly } from '@/components/AppOnly';
+import { Inbox } from '@/components/Inbox';
 import { LoginScreen } from '@/components/LoginScreen';
-import { OrganizerPanel } from '@/components/OrganizerPanel';
 import { Shell } from '@/components/Shell';
 import { needsApp } from '@/lib/app-only';
 import { getCurrentUser } from '@/lib/auth';
@@ -16,7 +16,7 @@ export default async function Home({ searchParams }: PageProps<'/'>) {
   if (needsApp((await headers()).get('user-agent'))) return <AppOnly who={user.email} />;
   return (
     <Shell user={shellUser(user)}>
-      <OrganizerPanel />
+      <Inbox />
     </Shell>
   );
 }

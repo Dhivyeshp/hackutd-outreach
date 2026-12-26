@@ -143,7 +143,7 @@ export function OrganizerPanel() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <h1 className="sr-only">Inbox</h1>
+      <h1 className="sr-only">Needs you</h1>
       <MailTabs label="What needs you" items={splits} value={open.id} onChange={setPicked} />
       {notices.length > 0 && <div className="shrink-0 space-y-2 px-4 pb-3 md:px-6">{notices}</div>}
 

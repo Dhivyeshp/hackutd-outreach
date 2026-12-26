@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useRef, useState, type ReactNode } from 'react';
 import { draftOf } from '@/lib/outbox';
 import { STAGE_LABEL, type Stage } from '@/lib/stage';
+import { Glyph } from './Glyph';
 import { useKeys } from './Mailbox';
 
 export interface Contact {
@@ -34,9 +35,14 @@ export function ContactCard({ org, name, email, title, stage, notes, poc }: Cont
 
 export interface MailRow {
   id: string;
-  who: string;
+  who: ReactNode;
   what: ReactNode;
   when: string;
+  /** Where a click goes, when it isn't the contact with this id. */
+  href?: string;
+  /** What a half-written reply is kept under, when it isn't the id. */
+  draftKey?: string;
+  starred?: boolean;
   /** Shown beside the list while this row is current. */
   about?: Contact;
   /** Waiting on this person, so it stands out like an unread email. */
@@ -68,6 +74,8 @@ export function MailTabs<T extends string>({ label, items, value, onChange, acti
   );
 }
 
+const hrefOf = (r: MailRow) => r.href ?? `/c/${r.id}`;
+
 /** One line per email. J and K move, Enter opens, and the row you're on shows its shortcuts where the time was. */
 export function MailRows({ rows, actionsFor }: { rows: MailRow[]; actionsFor?: (id: string) => RowAction[] }) {
   const router = useRouter();
@@ -81,7 +89,7 @@ export function MailRows({ rows, actionsFor }: { rows: MailRow[]; actionsFor?: (
     // Focus follows, so Enter opens this row even if a tab was clicked just before.
     requestAnimationFrame(() => row.current?.focus());
   };
-  const go = current && (() => router.push(`/c/${current.id}`));
+  const go = current && (() => router.push(hrefOf(current)));
   useKeys({ j: () => move(1), arrowdown: () => move(1), k: () => move(-1), arrowup: () => move(-1), enter: go, o: go, ...Object.fromEntries(actions.map((a) => [a.k.toLowerCase(), a.run])) });
 
   return (
@@ -90,20 +98,20 @@ export function MailRows({ rows, actionsFor }: { rows: MailRow[]; actionsFor?: (
         {rows.map((r, i) => {
           const on = i === at;
           return (
-            <li key={r.id} data-current={on || undefined} onMouseMove={() => !on && setCursor(i)} className={`flex items-center ${on ? 'bg-[#f3f3f5] shadow-[inset_2px_0_var(--color-scarlet)]' : ''}`}>
-              <Link ref={on ? row : undefined} href={`/c/${r.id}`} className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 px-4 py-2.5 text-sm outline-none sm:grid-cols-[11rem_minmax(0,1fr)_auto] md:pl-6">
-                <span className={`truncate ${r.unread ? 'font-bold' : ''}`}>{r.who}</span>
+            <li key={r.id} data-current={on || undefined} onMouseMove={() => !on && setCursor(i)} className={`relative flex items-center border-b border-black/[0.06] ${r.unread ? 'bg-white' : 'bg-[#f5f7fb]'} ${on ? 'z-[1] shadow-[inset_3px_0_var(--color-scarlet),0_1px_4px_rgb(0_0_0/0.18)]' : ''}`}>
+              <Link ref={on ? row : undefined} href={hrefOf(r)} className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2.5 text-sm outline-none sm:grid-cols-[12rem_minmax(0,1fr)_auto] md:pl-5">
+                <span className={`truncate ${r.unread ? 'font-bold' : ''}`}>{r.starred && <span role="img" aria-label="Starred" className="mr-1.5 inline-block align-[-3px] text-[#f4b400] [&_svg]:size-4"><Glyph name="star" solid /></span>}{r.who}</span>
                 <span className={`truncate max-sm:order-last max-sm:col-span-2 ${r.unread ? '' : 'text-muted'}`}>
-                  {draftOf(r.id) && <span className="mr-2 text-[#b80045]">Draft</span>}
+                  {draftOf(r.draftKey ?? r.id) && <span className="mr-2 text-[#b80045]">Draft</span>}
                   {r.what}
                 </span>
-                <span className={`text-xs tabular-nums text-muted md:pr-2 ${on && actions.length ? 'sm:hidden' : ''}`}>{r.when}</span>
+                <span className={`text-xs tabular-nums ${r.unread ? 'font-bold text-ink' : 'text-muted'} md:pr-2 ${on && actions.length ? 'sm:hidden' : ''}`}>{r.when}</span>
               </Link>
               {on && actions.length > 0 && (
                 <span className="hidden shrink-0 gap-4 pr-6 text-xs sm:flex">
                   {actions.map((a) => (
                     <button key={a.k} type="button" onClick={a.run} className="font-medium hover:underline">
-                      {a.label} <kbd aria-hidden className="ml-0.5 rounded-[3px] bg-white px-1.5 py-0.5 font-sans text-xs font-semibold">{a.k}</kbd>
+                      {a.label} <kbd aria-hidden className="ml-0.5 rounded-[3px] bg-white px-1.5 py-0.5 font-sans text-xs font-semibold ring-1 ring-black/10">{a.k}</kbd>
                     </button>
                   ))}
                 </span>
