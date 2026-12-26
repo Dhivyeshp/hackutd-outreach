@@ -52,7 +52,7 @@ export function hardBlock(s: SenderState): string | null {
 /** Why queued mail is not moving right now. Null means it goes out on the next run. */
 export function waitReason(s: SenderState, sys: SystemState): string | null {
   if (sys.globalPaused !== null) return `all sending is paused${sys.globalPaused ? `: ${sys.globalPaused}` : ''}`;
-  if (!sys.campaignActive) return 'the template is switched off';
+  if (!sys.campaignActive) return 'the whole team is paused. A lead can resume it on the Results page';
   const hard = hardBlock(s);
   if (hard) return hard;
   if (s.paused) return `paused${s.pausedReason ? `: ${s.pausedReason}` : ''}`;

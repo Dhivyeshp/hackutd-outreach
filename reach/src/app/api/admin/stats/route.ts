@@ -5,14 +5,20 @@ import type { Campaign } from '@prisma/client';
 import { abActive, type Variant } from '@/lib/ab';
 import { abReport } from '@/lib/ab-stats';
 import { getCampaign } from '@/lib/engine';
-import { handle, ok, parseBody } from '@/lib/http';
-import { parseKind, type Kind } from '@/lib/kind';
+import { HttpError, handle, ok, parseBody } from '@/lib/http';
+import { campaignIdFor, parseKind, type Kind } from '@/lib/kind';
 import { PROJECT_QUOTA_PAUSE_UNITS } from '@/lib/limits';
+import { assertSeen } from '@/lib/resume';
 import { assertLead } from '@/lib/roles';
 import { getGlobalPause, quotaToday, resumeAll, setGlobalPause } from '@/lib/settings';
 import { allOrganizerStats } from '@/lib/stats';
 
-const action = z.object({ action: z.enum(['pause_all', 'resume_all', 'resolve_alerts']) });
+const action = z.object({
+  action: z.enum(['pause_all', 'resume_all', 'resolve_alerts', 'pause_team', 'resume_team']),
+  kind: z.enum(['FACULTY', 'SPONSOR']).optional(),
+  /** How many waiting emails the person was shown before they resumed. */
+  seen: z.number().int().min(0).optional(),
+});
 
 /** Everything the A/B panel shows, counted from when the current test started. Null when there is nothing to show. */
 async function abResults(kind: Kind, campaign: Campaign) {
@@ -70,6 +76,7 @@ export const GET = handle(async (req: Request) => {
     })),
     quota: { used: quota, pauseAt: PROJECT_QUOTA_PAUSE_UNITS },
     global,
+    teamPaused: !campaign.active,
     alerts,
     unassigned,
     ab,
@@ -77,8 +84,18 @@ export const GET = handle(async (req: Request) => {
 });
 
 export const POST = handle(async (req: Request) => {
+  const user = await requireUser();
+  const { action: a, kind, seen } = await parseBody(req, action);
+  if (a === 'pause_team' || a === 'resume_team') {
+    if (!kind) throw new HttpError(400, 'Which team?');
+    assertLead(user, kind);
+    if (a === 'resume_team') await assertSeen({ scope: 'team', kind }, seen);
+    await getCampaign(kind);
+    await prisma.campaign.update({ where: { id: campaignIdFor(kind) }, data: { active: a === 'resume_team' } });
+    return ok({ done: a });
+  }
   await requireAdmin();
-  const { action: a } = await parseBody(req, action);
+  if (a === 'resume_all') await assertSeen({ scope: 'all' }, seen);
   if (a === 'pause_all') await setGlobalPause(true, 'Paused manually by admin');
   if (a === 'resume_all') await resumeAll();
   if (a === 'resolve_alerts') await prisma.alert.updateMany({ where: { resolved: false }, data: { resolved: true } });

@@ -18,7 +18,6 @@ const update = z.object({
   followUpMore: z.array(z.string().trim().min(1, 'Write something in every follow-up, or remove the empty one').max(5_000)).max(2).optional(),
   mailingAddress: z.string().min(5).max(300),
   allowNonValid: z.boolean(),
-  active: z.boolean(),
   maxPerOrganizer: z.number().int().min(1).max(5000),
   needsApproval: z.boolean().default(true),
   footer: z.boolean().default(true),

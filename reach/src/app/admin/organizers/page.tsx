@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useKind } from '@/components/KindContext';
+import { ResumeBox } from '@/components/ResumeBox';
 import { PageTitle } from '@/components/Shell';
 import { Button, Notice, Status, inputCls, tdCls, thCls } from '@/components/ui';
 import { ACCESS, accessOf, type Access, type AccessOption } from '@/lib/access';
@@ -57,6 +58,7 @@ export default function OrganizersPage() {
     void load();
   }, [load]);
 
+  const [resuming, setResuming] = useState<Org | null>(null);
   const stored = ({ role, teams, leads }: Access): Access => ({ role, teams, leads });
   async function patch(id: string, fields: Partial<Pick<Org, 'role' | 'teams' | 'leads' | 'paused' | 'rampEnabled' | 'dailyCap' | 'timezone' | 'disabled' | 'senderTitle'>>) {
     setError('');
@@ -85,6 +87,17 @@ export default function OrganizersPage() {
   return (
     <div className="space-y-5">
       <PageTitle>Team</PageTitle>
+      {resuming && (
+        <ResumeBox
+          title={`Resume ${resuming.name || resuming.email}'s emails?`}
+          query={`scope=person&id=${resuming.id}`}
+          onResume={async (seen) => {
+            await api('/api/admin/organizers', { method: 'PATCH', body: { id: resuming.id, paused: false, seen } });
+            await load();
+          }}
+          onClose={() => setResuming(null)}
+        />
+      )}
       {error && <Notice tone="red">{error}</Notice>}
       <form onSubmit={invite} className="flex flex-wrap items-center gap-2">
         <input className={`${inputCls} max-w-xs`} type="email" required placeholder="name@acmutd.co" aria-label="Email to invite" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -145,7 +158,7 @@ export default function OrganizersPage() {
                   {o.say !== 'manage' ? null : o.paused ? (
                     <div className="flex items-center gap-2">
                       <Status tone="amber">{o.pausedReason ?? 'Paused'}</Status>
-                      {o.canResume && <Button variant="secondary" onClick={() => patch(o.id, { paused: false })}>Resume</Button>}
+                      {o.canResume && <Button variant="secondary" onClick={() => setResuming(o)}>Resume</Button>}
                     </div>
                   ) : (
                     <Button variant="secondary" onClick={() => patch(o.id, { paused: true })}>

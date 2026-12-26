@@ -21,7 +21,6 @@ interface Campaign {
   htmlBody: string | null;
   mailingAddress: string;
   allowNonValid: boolean;
-  active: boolean;
   maxPerOrganizer: number;
   needsApproval: boolean;
   footer: boolean;
@@ -204,9 +203,6 @@ export default function TemplatePage() {
         </div>
         <Section title="Sending rules" className="border-t border-line pt-5">
           <div className="space-y-3 text-sm">
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={c.active} onChange={(e) => set('active', e.target.checked)} /> Campaign active
-            </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={c.needsApproval} onChange={(e) => set('needsApproval', e.target.checked)} /> POCs need a team lead&apos;s approval before their emails go out
             </label>

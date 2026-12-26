@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { ResumeBox } from './ResumeBox';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/client-api';
 import { poll } from '@/lib/poll';
@@ -59,6 +60,7 @@ export function OrganizerPanel() {
   const { kind } = useKind();
   const [data, setData] = useState<Data | null>(null);
   const [picked, setPicked] = useState<Split['id'] | null>(null);
+  const [resuming, setResuming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
 
@@ -102,12 +104,12 @@ export function OrganizerPanel() {
         : [];
 
   const list = KIND_ADJ[kind].toLowerCase();
-  async function act(action: 'test' | 'pause' | 'resume') {
+  async function act(action: 'test' | 'pause') {
     setBusy(true);
     setMsg(null);
     try {
       const r = await api<{ sentTo?: string }>('/api/organizer/actions', { body: { action, kind } });
-      setMsg({ tone: 'green', text: action === 'test' ? `Test sent to ${r.sentTo}. If it isn't in your inbox within a minute, check spam.` : action === 'pause' ? `Your ${list} emails are paused.` : `Your ${list} emails are running again.` });
+      setMsg({ tone: 'green', text: action === 'test' ? `Test sent to ${r.sentTo}. If it isn't in your inbox within a minute, check spam.` : `Your ${list} emails are paused.` });
       await load();
     } catch (e) {
       setMsg({ tone: 'red', text: (e as Error).message });
@@ -177,9 +179,21 @@ export function OrganizerPanel() {
         </span>
         {user.gmailConnected && (
           <>
+            {resuming && (
+              <ResumeBox
+                title={`Resume your ${list} emails?`}
+                query={`scope=me&kind=${kind}`}
+                onResume={async (seen) => {
+                  await api('/api/organizer/actions', { body: { action: 'resume', kind, seen } });
+                  setMsg({ tone: 'green', text: `Your ${list} emails are running again.` });
+                  await load();
+                }}
+                onClose={() => setResuming(false)}
+              />
+            )}
             <button type="button" className="hover:text-ink hover:underline disabled:opacity-45" disabled={busy} onClick={() => act('test')}>Send myself a test</button>
             {kindPaused || ownPause ? (
-              <button type="button" className="font-semibold text-ink underline" disabled={busy} onClick={() => act('resume')}>Resume my emails</button>
+              <button type="button" className="font-semibold text-ink underline" disabled={busy} onClick={() => setResuming(true)}>Resume my emails</button>
             ) : (
               <button type="button" className="hover:text-ink hover:underline disabled:opacity-45" disabled={busy || user.paused} onClick={() => act('pause')}>Pause my emails</button>
             )}

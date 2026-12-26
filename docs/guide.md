@@ -125,11 +125,15 @@ Pauses stack. Any one of them stops that organizer's sends.
 
 ```mermaid
 flowchart TD
-    G["Global pause (admin, bounce rate, Gmail limits, quota)"] --> U["Organizer pause (manual, admin, bounce rate, rate limit, daily limit)"]
+    G["Global pause (admin, bounce rate, Gmail limits, quota)"] --> T["Team pause: Marketing or Industry (lead)"]
+    T --> U["Organizer pause (manual, admin, bounce rate, rate limit, daily limit)"]
     U --> K["Per-kind pause: Faculty only, or Sponsors only"]
     K --> S[Emails go out]
 ```
 
+- **Pause everyone** stops everything SPARK sends to contacts, replies and hand-written first emails included. Only a super admin can pause or resume everyone.
+- **Team pause** holds only the automatic emails waiting in that team's queue. Leads pause and resume their own team on **Results**.
+- Every resume first shows how many emails it lets go, from how many people's Gmail and with which subject. Above 50 it also takes a tick. The server refuses a resume that would send more than the person was shown.
 - **Per-kind pause** is the button on the organizer dashboard. With **Sponsors** selected it reads **Pause sponsors**, and faculty keeps sending. Switch to **Faculty** and it pauses faculty only. A paused kind shows **Resume** instead and a "Sponsors paused" badge.
 - Safety and admin pauses can never be cleared by the organizer.
 
@@ -182,7 +186,7 @@ Other tables: `Comment` (team chat), `Notice` (who was told about a message, and
 | `/activity` | Everyone | **Sent mail**: the state of every email, past sends, retry or cancel, scheduler health |
 | `/review` | Everyone | Approve drafts one by one instead of sending from Contacts |
 | `/admin/approvals` | Lead | Approve or send back POCs' emails, and see where everyone stands |
-| `/admin` | Lead | **Results**: totals, A/B test, numbers per POC, pause everyone (admin) |
+| `/admin` | Lead | **Results**: totals, A/B test, numbers per POC, pause the team (lead) or everyone (super admin) |
 | `/admin/import` | Lead | Paste a Google Sheet or upload a CSV, match POCs, share out contacts with no POC |
 | `/admin/organizers` | Admin | **Team**: invite, choose access, pause, disable, daily limit, title |
 | `/admin/template` | Lead | Subject, body or HTML, A/B versions, live preview |

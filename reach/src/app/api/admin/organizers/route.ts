@@ -4,6 +4,7 @@ import { requireUser, type SessionUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
 import { HARD_MAX_DAILY } from '@/lib/limits';
+import { assertSeen } from '@/lib/resume';
 import { assertAnyLead, ledKinds, sayOver, settleTeams, teamsOf } from '@/lib/roles';
 import { allOrganizerStats } from '@/lib/stats';
 
@@ -27,6 +28,7 @@ const patch = z.object({
   teams: kinds.optional(),
   leads: kinds.optional(),
   paused: z.boolean().optional(),
+  seen: z.number().int().min(0).optional(),
   disabled: z.boolean().optional(),
   senderTitle: z.string().trim().min(1).max(80).optional(),
   rampEnabled: z.boolean().optional(),
@@ -109,7 +111,7 @@ async function inviteToTeam(lead: SessionUser, body: z.infer<typeof invite>) {
 }
 
 /** What a lead may change: an organizer's settings on their own team, and whether they are on it. */
-async function patchByLead(lead: SessionUser, { id, teams, paused, dailyCap, rampEnabled, senderTitle, ...rest }: z.infer<typeof patch>) {
+async function patchByLead(lead: SessionUser, { id, teams, paused, seen, dailyCap, rampEnabled, senderTitle, ...rest }: z.infer<typeof patch>) {
   if (Object.values(rest).some((v) => v !== undefined)) throw new HttpError(403, 'Only a super admin can change that');
   const them = await prisma.user.findUnique({ where: { id } });
   const say = them && !them.disabled ? sayOver(lead, them) : null;
@@ -125,6 +127,7 @@ async function patchByLead(lead: SessionUser, { id, teams, paused, dailyCap, ram
   if (paused === true && !them.paused) Object.assign(data, { paused: true, pausedReason: TEAM_PAUSE, pausedUntil: null, pausedByAdmin: true });
   if (paused === false && them.paused) {
     if (them.pausedReason !== TEAM_PAUSE) throw new HttpError(403, "A super admin or a safety check paused them, so only a super admin can resume");
+    await assertSeen({ scope: 'person', id }, seen);
     Object.assign(data, { paused: false, pausedReason: null, pausedUntil: null, pausedByAdmin: false });
   }
   if (Object.keys(data).length) await prisma.user.update({ where: { id }, data });
@@ -136,7 +139,7 @@ export const PATCH = handle(async (req: Request) => {
   assertAnyLead(admin);
   const body = await parseBody(req, patch);
   if (admin.role !== 'ADMIN') return patchByLead(admin, body);
-  const { id, paused, disabled, teams, leads, ...fields } = body;
+  const { id, paused, seen, disabled, teams, leads, ...fields } = body;
   if (fields.timezone) {
     try {
       new Intl.DateTimeFormat('en-US', { timeZone: fields.timezone });
@@ -153,6 +156,7 @@ export const PATCH = handle(async (req: Request) => {
   if (teams || leads) Object.assign(data, settleTeams(await prisma.user.findUniqueOrThrow({ where: { id }, select: { teams: true, leads: true } }), { teams, leads }));
   if (paused === true) Object.assign(data, { paused: true, pausedReason: 'manual', pausedUntil: null, pausedByAdmin: true });
   if (paused === false) {
+    await assertSeen({ scope: 'person', id }, seen);
     // Resume restarts bounce counting so the same old bounces cannot instantly re-pause the user.
     Object.assign(data, { paused: false, pausedReason: null, pausedUntil: null, pausedByAdmin: false, bounceCheckSince: new Date() });
   }

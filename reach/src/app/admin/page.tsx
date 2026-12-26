@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AbResults, type AbData } from '@/components/AbResults';
 import { useKind } from '@/components/KindContext';
+import { ResumeBox } from '@/components/ResumeBox';
 import { PageTitle } from '@/components/Shell';
 import { Loading, Button, Figures, Notice, Person, Section, Status, ago, tdCls, thCls } from '@/components/ui';
 import { api } from '@/lib/client-api';
 import { poll } from '@/lib/poll';
-import { KIND_ADJ } from '@/lib/kind';
+import { KIND_ADJ, TEAM } from '@/lib/kind';
 
 interface OrgStats {
   assigned: number;
@@ -25,6 +26,7 @@ interface Data {
   organizers: { id: string; name: string; email: string; paused: boolean; pausedReason: string | null; gmailConnected: boolean; stats: OrgStats }[];
   quota: { used: number; pauseAt: number };
   global: { paused: boolean; reason: string };
+  teamPaused: boolean;
   alerts: { id: string; createdAt: string; level: string; message: string }[];
   unassigned: number;
   ab: AbData | null;
@@ -35,6 +37,7 @@ export default function ResultsPage() {
   const { kind } = useKind();
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
+  const [resuming, setResuming] = useState<'all' | 'team' | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -50,9 +53,9 @@ export default function ResultsPage() {
     return stop;
   }, [load]);
 
-  async function act(action: 'pause_all' | 'resume_all' | 'resolve_alerts') {
+  async function act(action: 'pause_all' | 'pause_team' | 'resolve_alerts') {
     try {
-      await api('/api/admin/stats', { body: { action } });
+      await api('/api/admin/stats', { body: { action, kind } });
       await load();
     } catch (e) {
       setError((e as Error).message);
@@ -65,10 +68,30 @@ export default function ResultsPage() {
   const bounced = sum((s) => s.bounced);
   const replied = sum((s) => s.replied);
 
+  const team = TEAM[kind].name;
+
   return (
     <div className="space-y-12">
+      {resuming && (
+        <ResumeBox
+          title={resuming === 'all' ? 'Resume sending for everyone?' : `Resume ${team}'s automatic emails?`}
+          query={resuming === 'all' ? 'scope=all' : `scope=team&kind=${kind}`}
+          onResume={async (seen) => {
+            await api('/api/admin/stats', { body: { action: resuming === 'all' ? 'resume_all' : 'resume_team', kind, seen } });
+            await load();
+          }}
+          onClose={() => setResuming(null)}
+        />
+      )}
       <div>
-        <PageTitle actions={data.isAdmin && !data.global.paused && <Button variant="danger" onClick={() => window.confirm('Stop all sending, for everyone, until a super admin resumes it?') && act('pause_all')}>Pause everyone</Button>}>
+        <PageTitle
+          actions={
+            <>
+              {!data.teamPaused && <Button variant="secondary" onClick={() => window.confirm(`Pause ${team}'s automatic emails? They wait in the queue until a lead resumes them.`) && act('pause_team')}>Pause {team}</Button>}
+              {data.isAdmin && !data.global.paused && <Button variant="danger" onClick={() => window.confirm('Stop all sending, for everyone, until a super admin resumes it?') && act('pause_all')}>Pause everyone</Button>}
+            </>
+          }
+        >
           {KIND_ADJ[kind]} results
         </PageTitle>
         <div className="mb-6 space-y-3 empty:hidden">
@@ -77,7 +100,15 @@ export default function ResultsPage() {
             <Notice tone="red">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span>All sending is paused: {data.global.reason || 'no reason recorded'}</span>
-                {data.isAdmin ? <Button variant="secondary" onClick={() => act('resume_all')}>Resume everyone</Button> : 'A super admin can resume it.'}
+                {data.isAdmin ? <Button variant="secondary" onClick={() => setResuming('all')}>Resume everyone</Button> : 'A super admin can resume it.'}
+              </div>
+            </Notice>
+          )}
+          {data.teamPaused && (
+            <Notice>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span>{team}&apos;s automatic emails are paused. Replies and emails people write themselves still work{data.global.paused ? ' once everyone is resumed' : ''}.</span>
+                <Button variant="secondary" onClick={() => setResuming('team')}>Resume {team}</Button>
               </div>
             </Notice>
           )}
