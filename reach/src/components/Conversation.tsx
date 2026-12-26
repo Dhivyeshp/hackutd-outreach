@@ -13,6 +13,7 @@ import { KeyButton, useKeys } from './Mailbox';
 import { ContactCard } from './MailList';
 import { TeamChat } from './TeamChat';
 import { TagBar } from './Tags';
+import { ThreadBar } from './ThreadBar';
 import { Button, Loading, Notice, inputCls, linkCls, plural } from './ui';
 
 interface Data {
@@ -139,7 +140,7 @@ export function Conversation({ id }: { id: string }) {
       return action === 'later' ? "Put off for 5 days. It'll be back in your inbox then." : data?.contact.stage === 'REACHED_OUT' ? 'Got it. Say how it went and it leaves your list.' : 'Taken off your list.';
     });
 
-  if (!data) return error ? <div className="p-6"><Notice tone="red">{error}</Notice></div> : <Loading what="conversation" />;
+  if (!data) return error ? <div><ThreadBar back={back} /><div className="p-6"><Notice tone="red">{error}</Notice></div></div> : <Loading what="conversation" />;
   const c = data.contact;
   const title = c.org || c.name || c.email;
   const answering = canAnswer;
@@ -149,8 +150,11 @@ export function Conversation({ id }: { id: string }) {
   return (
     <div className="flex min-h-0 flex-1">
       <section aria-label="Emails" className={`min-h-0 min-w-0 flex-1 flex-col ${tab === 'emails' ? 'flex' : 'hidden'} md:flex`}>
+        <ThreadBar back={back} prev={near.prev ? () => open(near.prev) : null} next={near.next ? () => open(near.next) : null}>
+          {data.mine && c.threadId && <a className={linkCls} target="_blank" rel="noreferrer" href={`https://mail.google.com/mail/#all/${c.threadId}`}>Open in Gmail</a>}
+        </ThreadBar>
         <div ref={thread} className="min-h-0 flex-1 overflow-y-auto px-4 md:px-8">
-          <div className="page-in max-w-[60rem] pb-10 pt-6 md:pt-8">
+          <div className="page-in mx-auto max-w-[60rem] pb-10 pt-6 md:pt-8">
             <div>
               <header className="mb-2 px-1">
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
@@ -174,7 +178,7 @@ export function Conversation({ id }: { id: string }) {
               )}
 
               {outgoing ? null : (answering || followingUp) && data.lastId ? (
-                <div className="mt-3 rounded-xl bg-white shadow-[0_1px_3px_rgb(0_0_0/0.14),0_4px_12px_-4px_rgb(0_0_0/0.12)] ring-1 ring-black/5 focus-within:ring-black/25 sm:ml-[3.25rem]">
+                <div className="mt-3 rounded-xl bg-white shadow-[0_1px_3px_rgb(0_0_0/0.14),0_4px_12px_-4px_rgb(0_0_0/0.12)] ring-1 ring-black/5 focus-within:ring-black/25">
                   <p className="px-5 pt-4 text-sm text-muted">{answering ? `Reply to ${c.name || c.email}` : `No answer yet. Send ${c.followUps ? 'a second' : 'a'} follow-up?`}</p>
                   <textarea
                     ref={box}
@@ -226,16 +230,10 @@ export function Conversation({ id }: { id: string }) {
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 bg-[#f7f7f8] px-4 py-2.5 text-xs text-muted md:px-8">
-          <KeyButton k="Esc" onClick={back}>Back</KeyButton>
           {(answering || followingUp) && data.lastId && <span className="hidden md:block"><KeyButton k="R" onClick={() => box.current?.focus()}>{answering ? 'Reply' : 'Edit'}</KeyButton></span>}
           {answering && !c.answered && <KeyButton k="E" disabled={!!busy} onClick={() => put('answered')}>No reply needed</KeyButton>}
           {followingUp && <KeyButton k="H" disabled={!!busy} onClick={() => put('later')}>Not now</KeyButton>}
           <KeyButton k="M" onClick={comment}>Team chat</KeyButton>
-          <span className="ml-auto flex gap-5">
-            {data.mine && c.threadId && <a className={`${linkCls} hidden sm:block`} target="_blank" rel="noreferrer" href={`https://mail.google.com/mail/#all/${c.threadId}`}>Open in Gmail</a>}
-            {near.prev && <span className="hidden md:block"><KeyButton k="K" onClick={() => open(near.prev)}>Previous</KeyButton></span>}
-            <KeyButton k="J" disabled={!near.next} onClick={() => open(near.next)}>Next</KeyButton>
-          </span>
         </div>
       </section>
       <aside className={`min-h-0 w-full flex-col border-l border-line bg-white md:flex md:w-[300px] md:shrink-0 ${tab === 'chat' ? 'flex' : 'hidden'}`}>

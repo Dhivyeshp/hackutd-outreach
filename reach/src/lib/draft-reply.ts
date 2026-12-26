@@ -43,4 +43,5 @@ export const draftReply = (d: DraftInput): Promise<string> =>
     parse: (t) => t.trim().slice(0, 8_000) || null,
     unusable: "The AI couldn't write this one. Try again, or write it yourself",
     timeoutMs: 50_000,
+    quick: true,
   });
