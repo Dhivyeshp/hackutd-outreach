@@ -10,9 +10,10 @@ export const GET = handle(async (req: Request) => {
   const user = await requireUser();
   const kind = parseKind(new URL(req.url).searchParams.get('kind'));
   assertTeam(user, kind);
-  const [work, chats] = await Promise.all([
+  const [work, chats, mailChats] = await Promise.all([
     prisma.contact.count({ where: { AND: [{ assignedToId: user.id, kind }, { OR: [REPLIES_WAITING, dueNow(new Date())] }] } }),
     prisma.notice.groupBy({ by: ['contactId'], where: { userId: user.id, readAt: null, contact: { kind: { in: teamsOf(user) } } } }),
+    prisma.mailNotice.groupBy({ by: ['chatId'], where: { userId: user.id, readAt: null } }),
   ]);
-  return ok({ waiting: work + chats.length });
+  return ok({ waiting: work + chats.length + mailChats.length });
 });

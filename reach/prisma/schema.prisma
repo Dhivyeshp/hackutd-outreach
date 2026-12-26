@@ -77,16 +77,19 @@ model User {
   senderTitle           String        @default("Organizer")
   createdAt             DateTime      @default(now())
 
-  contacts Contact[]
-  sendLogs SendLog[]
-  batches  Batch[]   @relation("asked")
-  decided  Batch[]   @relation("decided")
-  comments Comment[]
-  notices  Notice[]
-  devices  PushDevice[]
-  pushes   PushNote[]
-  labels   Label[]
-  labelled Labelled[]
+  contacts     Contact[]
+  sendLogs     SendLog[]
+  batches      Batch[]       @relation("asked")
+  decided      Batch[]       @relation("decided")
+  comments     Comment[]
+  notices      Notice[]
+  devices      PushDevice[]
+  pushes       PushNote[]
+  labels       Label[]
+  labelled     Labelled[]
+  mailChats    MailChat[]
+  mailComments MailComment[]
+  mailNotices  MailNotice[]
 }
 
 /// One "send to these N people" action. Its emails go out from each contact's own POC.
@@ -320,4 +323,48 @@ model Labelled {
   @@unique([labelId, userId, threadId])
   @@index([contactId])
   @@index([userId])
+}
+
+/// The team's chat about one conversation in someone's own Gmail. Only they see it, plus whoever is tagged in it.
+model MailChat {
+  id        String        @id @default(cuid())
+  ownerId   String
+  owner     User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  threadId  String
+  subject   String        @default("")
+  createdAt DateTime      @default(now())
+  comments  MailComment[]
+  notices   MailNotice[]
+
+  @@unique([ownerId, threadId])
+}
+
+model MailComment {
+  id        String       @id @default(cuid())
+  chatId    String
+  chat      MailChat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  authorId  String?
+  author    User?        @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  body      String
+  createdAt DateTime     @default(now())
+  notices   MailNotice[]
+
+  @@index([chatId, createdAt])
+}
+
+/// Like Notice, for a MailComment. Being tagged also lets them read that conversation.
+model MailNotice {
+  id        String      @id @default(cuid())
+  commentId String
+  comment   MailComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  chatId    String
+  chat      MailChat    @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tagged    Boolean
+  readAt    DateTime?
+
+  @@unique([commentId, userId])
+  @@index([userId, readAt])
+  @@index([chatId, userId])
 }

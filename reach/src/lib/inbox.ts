@@ -6,6 +6,7 @@ import { GmailError, type GmailClient } from './gmail';
 import { addressOf, headerValue } from './gmail-parse';
 import { htmlToText } from './html';
 import { HttpError } from './http';
+import { ownChat } from './mail-chat';
 import { buildMime, toBase64Url } from './mime';
 import { visibleTo } from './roles';
 import { textToHtml } from './template';
@@ -130,7 +131,7 @@ export function draftInput(user: Pick<User, 'name' | 'email'>, mail: Pick<Mail, 
   return { sender: user.name || user.email, org: '', name: theirs ? nameOf(theirs.from) : mail.answer.to, notes: '', subject: mail.subject, emails: mail.emails };
 }
 
-export async function readMail(user: User, id: string): Promise<Mail> {
+export async function readMail(user: User, id: string, pictures = `/api/mail/${id}/picture`): Promise<Mail> {
   connected(user);
   const contact = await contactFor(user, id);
   return withGmail(user, async (gmail) => {
@@ -138,7 +139,7 @@ export async function readMail(user: User, id: string): Promise<Mail> {
     if (!messages.length) throw new HttpError(404, "This email isn't in your Gmail any more");
     const mail = {
       subject: headerValue(messages[0].payload, 'Subject') || '(no subject)',
-      emails: messages.map((m) => toEmail(m, user, '', `/api/mail/${id}/picture`)),
+      emails: messages.map((m) => toEmail(m, user, '', pictures)),
       lastId: messages.at(-1)?.id ?? null,
       answer: writable ? answerTo(messages, user.email) : null,
       contact,
@@ -149,6 +150,17 @@ export async function readMail(user: User, id: string): Promise<Mail> {
 
 const contactFor = async (user: User, threadId: string) =>
   (await prisma.contact.findFirst({ where: { AND: [{ gmailThreadId: threadId, assignedToId: user.id }, visibleTo(user)] }, select: { id: true } }))?.id ?? null;
+
+/** The chat about one of your emails, made on its first message. Asking Gmail first proves the email is yours and gives its subject. */
+export async function startChat(user: User, id: string) {
+  const had = await ownChat(user, id);
+  if (had) return had;
+  connected(user);
+  const row = await withGmail(user, async (gmail) => rowOf(await gmail.getThreadHeaders(id), user.email));
+  if (!row) throw new HttpError(404, "This email isn't in your Gmail any more");
+  const where = { ownerId: user.id, threadId: id };
+  return prisma.mailChat.upsert({ where: { ownerId_threadId: where }, create: { ...where, subject: row.subject.slice(0, 200) }, update: {} });
+}
 
 /** Answer an ordinary email from your own inbox. Conversations with SPARK contacts are answered on the contact's page, where they are tracked. */
 export async function answerMail(user: User, id: string, text: string, lastId: string): Promise<{ to: string }> {

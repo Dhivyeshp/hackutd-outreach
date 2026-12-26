@@ -32,6 +32,7 @@ interface Data {
   fresh: { total: number; rows: Who[] };
   replies: { total: number; rows: (Who & { lastReplyAt: string | null; lastReply: string; answeredAt: string | null })[] };
   followUps: { total: number; rows: (Who & { sentAt: string; followedUpAt: string | null; followUps: number })[] };
+  mailChats: { id: string; href: string; subject: string; tagged: boolean; by: string; body: string; at: string }[];
   chats: (Who & { tagged: boolean; by: string; body: string; at: string })[];
 }
 interface Split {
@@ -44,12 +45,12 @@ interface Split {
 const orgOf = (w: Who) => w.company || w.uni || w.name || w.email;
 const base = (w: Who) => ({ id: w.id, tagging: { to: { contactId: w.id }, title: orgOf(w) }, who: orgOf(w), about: { org: w.company || w.uni, name: w.name, email: w.email, title: w.title, stage: w.stage, notes: w.notes } });
 
-function splitsOf({ chats, replies, followUps, fresh }: Data): Split[] {
+function splitsOf({ mailChats, chats, replies, followUps, fresh }: Data): Split[] {
   return [
     { id: 'replies', label: 'Replies', total: replies.total, empty: 'No replies waiting for you.', rows: replies.rows.map((r) => ({ ...base(r), what: r.answeredAt ? 'You answered. How did it go?' : r.lastReply || `${r.name || r.email} wrote back`, when: r.lastReplyAt ? ago(r.lastReplyAt) : '', unread: !r.answeredAt })) },
     { id: 'due', label: 'Follow-ups', total: followUps.total, empty: 'Nobody needs a follow-up today.', rows: followUps.rows.map((r) => ({ ...base(r), what: r.followUps ? 'Still quiet after one follow-up' : 'No answer to your first email', when: ago(r.followedUpAt ?? r.sentAt) })) },
     { id: 'new', label: 'New', total: fresh.total, empty: 'Everyone on your list has heard from you.', rows: fresh.rows.map((r) => ({ ...base(r), what: [r.name !== orgOf(r) && r.name, r.email !== orgOf(r) && r.email].filter(Boolean).join(', '), when: '' })) },
-    { id: 'chat', label: 'Team chat', total: chats.length, empty: 'No new messages from the team.', rows: chats.map((c) => ({ ...base(c), what: `${c.by}${c.tagged ? ' tagged you' : ''}: ${c.body}`, when: ago(c.at), unread: c.tagged })) },
+    { id: 'chat', label: 'Team chat', total: chats.length + mailChats.length, empty: 'No new messages from the team.', rows: [...chats.map((c) => ({ ...base(c), said: c })), ...mailChats.map((c) => ({ id: c.id, href: c.href, who: c.subject, said: c }))].sort((a, b) => b.said.at.localeCompare(a.said.at)).map(({ said, ...row }) => ({ ...row, what: `${said.by}${said.tagged ? ' tagged you' : ''}: ${said.body}`, when: ago(said.at), unread: said.tagged })) },
   ];
 }
 
@@ -80,7 +81,7 @@ export function OrganizerPanel() {
 
   const splits = data ? splitsOf(data) : [];
   // Being tagged comes first, then the leftmost tab with something in it.
-  const open = splits.find((s) => s.id === picked) ?? (data?.chats.some((c) => c.tagged) ? splits[3] : splits.find((s) => s.total)) ?? splits[0];
+  const open = splits.find((s) => s.id === picked) ?? (data && [...data.chats, ...data.mailChats].some((c) => c.tagged) ? splits[3] : splits.find((s) => s.total)) ?? splits[0];
   const rows = open?.rows ?? [];
   async function put(id: string, action: 'answered' | 'later') {
     hush();
