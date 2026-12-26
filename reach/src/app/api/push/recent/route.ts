@@ -3,6 +3,7 @@ import { requireSelf } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { announceNewMail } from '@/lib/new-mail';
 import { handle, ok, parseWith } from '@/lib/http';
+import { lookAgainIn } from '@/lib/look-again';
 
 export const maxDuration = 30;
 
@@ -12,8 +13,11 @@ export const GET = handle(async (req: Request) => {
   const after = parseWith(z.iso.datetime().nullable(), new URL(req.url).searchParams.get('after'));
   await announceNewMail(user);
   const notes = after ? await prisma.pushNote.findMany({ where: { userId: user.id, createdAt: { gt: new Date(after) } }, orderBy: { createdAt: 'desc' }, take: 20 }) : [];
-  return ok({
+  // Only "nothing new" may be reused, and only by whoever is signed in now.
+  const quiet = after && !notes.length;
+  const body = {
     next: notes[0]?.createdAt ?? after ?? new Date(),
     notes: notes.reverse().map((n) => ({ title: n.title, body: n.body, url: n.url, tag: n.tag })),
-  });
+  };
+  return ok(body, { headers: { 'Cache-Control': quiet ? `private, max-age=${lookAgainIn(new Date())}` : 'no-store', Vary: 'Cookie' } });
 });

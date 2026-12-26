@@ -11,7 +11,7 @@ export const TRACK_EVERY_MIN = 30;
 const TICKS_PER_HOUR = 60 / SEND_EVERY_MIN;
 export const DEFAULT_TZ = 'America/Chicago';
 
-function localHour(now: Date, timeZone: string): number {
+export function localHour(now: Date, timeZone: string): number {
   const fmt = (tz: string) =>
     new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' }).formatToParts(now);
   let parts;
