@@ -159,7 +159,10 @@ async function fillOldReplies(user: User, gmail: GmailClient): Promise<void> {
 /** Notify the POC of what just came in, unless they have since left that team and couldn't open it. */
 async function tellAbout(user: User, ids: string[]): Promise<void> {
   const rows = await prisma.contact.findMany({ where: { AND: [{ id: { in: ids }, answeredAt: null }, visibleTo(user)] }, orderBy: { lastReplyAt: 'desc' } });
-  const answers = rows.map((c): Answer => ({ id: c.id, who: c.company || c.name || c.email, text: c.lastReply }));
+  // The app may have announced it already, the minute it arrived.
+  const told = await prisma.pushNote.findMany({ where: { userId: user.id, tag: { in: rows.map((c) => `contact-${c.id}`) } }, select: { tag: true, createdAt: true } });
+  const untold = rows.filter((c) => !told.some((n) => n.tag === `contact-${c.id}` && c.lastReplyAt && n.createdAt >= c.lastReplyAt));
+  const answers = untold.map((c): Answer => ({ id: c.id, who: c.company || c.name || c.email, text: c.lastReply }));
   await Promise.all(replyPushes(answers).map((p) => pushTo([user.id], p)));
 }
 

@@ -102,6 +102,36 @@ export class GmailClient {
     return res.data;
   }
 
+  /** Who sent one email, its subject and labels, without its text. */
+  async getMessageHeaders(id: string) {
+    const res = await this.call(QUOTA_COST.messagesGet, () => this.api.users.messages.get({ userId: 'me', id, format: 'metadata', metadataHeaders: ['From', 'Subject'] }));
+    return res.data;
+  }
+
+  /** Marks this moment in the mailbox, to ask `addedSince` about later. */
+  async historyId(): Promise<string> {
+    const res = await this.call(QUOTA_COST.getProfile, () => this.api.users.getProfile({ userId: 'me' }));
+    if (!res.data.historyId) throw new GmailError('other', 'Gmail returned no history id');
+    return res.data.historyId;
+  }
+
+  /** What reached the inbox since then, oldest first. Null when that is too long ago for Gmail to know, usually over a week. */
+  async addedSince(since: string): Promise<{ historyId: string; added: gmail_v1.Schema$Message[] } | null> {
+    const added: gmail_v1.Schema$Message[] = [];
+    let pageToken: string | undefined;
+    try {
+      for (let page = 0; ; page++) {
+        const { data } = await this.call(QUOTA_COST.historyList, () => this.api.users.history.list({ userId: 'me', startHistoryId: since, historyTypes: ['messageAdded'], labelId: 'INBOX', maxResults: 500, pageToken }));
+        added.push(...(data.history ?? []).flatMap((h) => (h.messagesAdded ?? []).flatMap((a) => (a.message ? [a.message] : []))));
+        pageToken = data.nextPageToken ?? undefined;
+        if (!pageToken || page === 4) return { historyId: data.historyId ?? since, added };
+      }
+    } catch (e) {
+      if (e instanceof GmailError && /not found/i.test(e.message)) return null;
+      throw e;
+    }
+  }
+
   /** One attached file, as base64url. */
   async getAttachment(messageId: string, id: string): Promise<string> {
     const res = await this.call(QUOTA_COST.attachmentsGet, () => this.api.users.messages.attachments.get({ userId: 'me', messageId, id }));
