@@ -1,514 +1,79 @@
+<div align="center">
+
 # SPARK
 
-**S**ponsor & **P**rofessor **A**utomated **R**each **K**it
+**Email 50 sponsors. Forget none of them.**
 
-HackUTD organizers send personalized outreach emails to their assigned contacts from their **own** @acmutd.co Gmail, in one or two clicks. Two kinds of outreach run side by side, each with its own list, template, review queue and pause button:
+SPARK is how HackUTD writes to sponsors and professors:<br>from each organizer's own Gmail, with the whole team right beside them.
 
-| | Faculty | Sponsors |
-|---|---|---|
-| Who | Professors at universities | Companies |
-| CSV email column | `email` | `best_email` |
-| Greeting | `Hi Professor Smith` | `Hi Acme team` (or `Hi Jane` if a contact name exists) |
-| Default verification | `unknown` (sent only if you allow it) | `valid` |
-| Template row | `default` | `sponsor` |
+[![Checks](https://github.com/Dhivyeshp/hackutd-outreach/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Dhivyeshp/hackutd-outreach/actions/workflows/checks.yml)
 
-Next.js (App Router) · TypeScript · Tailwind · Prisma + Neon Postgres · Auth.js (Google) · Gmail API · Vercel
+[**Website**](https://reach-wheat.vercel.app) · [**Download for Mac or Windows**](https://reach-wheat.vercel.app/download) · [**Guide**](docs/guide.md)
 
-## Contents
+<img src="docs/images/landing.webp" alt="The SPARK landing page: Email 50 sponsors. Forget none of them.">
 
-- [How it works](#how-it-works)
-- [Architecture](#architecture)
-- [A contact's life](#a-contacts-life)
-- [What happens every 15 minutes](#what-happens-every-15-minutes)
-- [Pauses and safety](#pauses-and-safety)
-- [Data model](#data-model)
-- [Screens](#screens)
-- [Install and notifications](#install-and-notifications)
-- [Local setup](#local-setup)
-- [Google Cloud setup](#google-cloud-setup)
-- [Deploy (Vercel)](#deploy-vercel)
-- [Day-to-day](#day-to-day)
-- [Templates](#templates)
-- [Limits and auto-pauses](#limits-and-auto-pauses)
-- [Reply, bounce and opt-out tracking](#reply-bounce-and-opt-out-tracking)
-- [Error codes](#error-codes)
-- [Project layout](#project-layout)
-- [Tests](#tests)
+</div>
 
-## How it works
+## Your inbox, plus the outreach
 
-- **Admins** paste the contacts sheet in (or upload a CSV). Its "Assigned to" column decides each contact's POC.
-- **Organizers** sign in and click **Connect Gmail** once.
-- **Teams:** everyone is on Marketing (faculty), Industry (sponsors) or both, and sees nothing from a team they aren't on: no contacts, emails, chats, notices or counts. The server checks this on every request. Someone on no team only sees a page telling them to ask a lead.
-- **Team leads** run one team: they import, assign, edit the template, approve and see results for the team they lead. **Super admins** see and run both teams, plus the Team page, where each person's access is set.
-- On **Contacts**, tick people or type a number like 50 and press **Select**, then **Email these 50**. Each email goes out from that contact's POC. A lead can send for everyone on their team; an organizer can send only to their own contacts.
-- The first emails of a send go out straight away. The cron below sends the rest.
-- A cron hits `/api/cron/send` every 15 minutes from 8am to 7pm. Each organizer inside their 8am-7pm window sends a small batch (8-16s random gaps, about 22 per run, so roughly 90 an hour each).
-- A cron hits `/api/cron/track` every 30 minutes from 8am to 7pm to detect replies, bounces and opt-outs.
-- **Welcome tour:** opens once for everyone, with extra steps for leads and super admins, and again with only the new steps after a promotion. **Show me around** in the account menu replays it.
-- **Dev mode** (super admins, in the account menu) shows SPARK as someone on the team. It is read-only, and that person's own Gmail and chats about it stay closed. The server enforces both in `src/lib/view-as.ts`.
-- The **Marketing | Industry** switch at the bottom left (M and I, only for admins and people on both teams) picks whose list you are looking at: Marketing runs the faculty emails, Industry runs sponsorships. Your choice is remembered in your browser.
-- No open or click tracking. Every email gets a "reply STOP" line and the mailing address from the template.
+Your full Gmail, in a layout you already know. Mail from the people you're reaching out to is marked, and **Needs you** lists every reply that's waiting on you.
 
-## Architecture
+<img src="docs/images/inbox.webp" alt="The SPARK inbox, with replies from sponsors marked">
 
-```mermaid
-flowchart LR
-    subgraph Browser
-      UI[Organizer and admin screens]
-    end
-    subgraph Vercel
-      API[Next.js API routes]
-      SEND["/api/cron/send"]
-      TRACK["/api/cron/track"]
-    end
-    CRON[cron-job.org] -- "every 15 min, Bearer CRON_SECRET" --> SEND
-    CRON -- "every 30 min" --> TRACK
-    UI -- "session cookie" --> API
-    API --> DB[(Neon Postgres)]
-    SEND --> DB
-    TRACK --> DB
-    SEND -- "gmail.send as the organizer" --> GMAIL[Gmail API]
-    TRACK -- "gmail.readonly" --> GMAIL
-    API -- "Google sign-in" --> GAUTH[Google OAuth]
-```
+## Every reply, with your team beside it
 
-Cron routes answer `202` right away and do the work in the background (`after()` from `next/server`), so cron-job.org's 30 second timeout never matters. Add `?wait=1` to run synchronously when debugging.
+Read the whole thread, answer it, and talk it over in a chat only the team can see. Tag someone with @, share files, or let AI write the first draft. Nothing is sent until you press send.
 
-## A contact's life
+<img src="docs/images/conversation.webp" alt="A sponsor conversation with the team chat next to it">
 
-```mermaid
-stateDiagram-v2
-    [*] --> PENDING: CSV import
-    [*] --> INVALID: bad email or verified invalid
-    PENDING --> QUEUED: Send to selection / Approve
-    QUEUED --> PENDING: Pull back
-    PENDING --> SKIPPED: Skip
-    QUEUED --> SKIPPED: Skip
-    QUEUED --> SENDING: engine claims it (atomic)
-    SENDING --> SENT: Gmail accepted
-    SENDING --> ERROR: failed, or stuck over 30 min
-    SENT --> REPLIED: reply found
-    SENT --> OPTED_OUT: reply says stop
-    SENT --> BOUNCED: mailer-daemon notice
-    REPLIED --> OPTED_OUT: reply says stop
-```
+## The contact sheet, but it sends the emails
 
-The `QUEUED -> SENDING` step is a single conditional update, so two overlapping runs can never send the same contact twice. Contacts stuck in `SENDING` are never retried automatically, because they may have been delivered.
+Paste a Google Sheet, even a messy one, and AI sorts out the columns. Each sheet gets its own tab. Pick 50 people, and each one hears from their own point of contact, at a human pace between 8am and 7pm.
 
-## What happens every 15 minutes
+<img src="docs/images/contacts.webp" alt="The contact sheet with a tab for each imported sheet">
 
-```mermaid
-flowchart TD
-    A[Cron hits /api/cron/send] --> B{Project quota or global pause?}
-    B -- yes --> Z[Skip run]
-    B -- no --> C{Another run holds the lease?}
-    C -- yes --> Z
-    C -- no --> D{Global bounce rate over 3%?}
-    D -- yes --> P[Pause everyone, raise alert]
-    D -- no --> E[Load faculty and sponsor templates]
-    E --> F[Find organizers: Gmail connected, not paused, not disabled, have QUEUED contacts]
-    F --> G[For each organizer, in parallel]
-    G --> H{Inside 8am-7pm in their timezone?}
-    H -- no --> Z2[Skip organizer]
-    H -- yes --> I{User bounce rate over 3%?}
-    I -- yes --> P2[Pause that organizer]
-    I -- no --> J["Work out allowance: rolling 24h cap, ramp, pace, 30/min"]
-    J --> K["Take the next N QUEUED contacts, skipping any paused kind"]
-    K --> L[Send one, wait 8-16s, re-check pauses, repeat]
-    L --> M[Log the send and its quota cost]
-```
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/images/board.webp" alt="Contacts as a board, by status"><br><b>Or see it as a board.</b> Drag a company from Reached out to Confirmed.</td>
+<td width="50%" valign="top"><img src="docs/images/compose.webp" alt="Writing a new email with address suggestions"><br><b>Write your own.</b> Addresses fill in as you type, like in Gmail.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/images/tour.webp" alt="A step of the welcome tour"><br><b>A welcome tour for each role.</b> Organizers, leads and super admins each see what they need.</td>
+<td width="50%" valign="top"><img src="docs/images/devmode.webp" alt="Choosing whose view of SPARK to open"><br><b>Dev mode.</b> Super admins can see SPARK as anyone on the team, read-only.</td>
+</tr>
+</table>
 
-Each send picks the template for that contact's kind, so sponsors and faculty can be in the same batch and still get the right email.
+## Know which email works
 
-## Pauses and safety
+Test two versions against each other. SPARK shows the reply rate of each, how sure it is, and says so when there's no clear winner yet.
 
-Pauses stack. Any one of them stops that organizer's sends.
+<img src="docs/images/results.webp" alt="Results of an A/B test between two versions of an email">
 
-```mermaid
-flowchart TD
-    G["Global pause (admin, bounce rate, Gmail limits, quota)"] --> U["Organizer pause (manual, admin, bounce rate, rate limit, daily limit)"]
-    U --> K["Per-kind pause: Faculty only, or Sponsors only"]
-    K --> S[Emails go out]
-```
+## Built so mistakes stay small
 
-- **Per-kind pause** is the button on the organizer dashboard. With **Sponsors** selected it reads **Pause sponsors**, and faculty keeps sending. Switch to **Faculty** and it pauses faculty only. A paused kind shows **Resume** instead and a "Sponsors paused" badge.
-- Safety and admin pauses can never be cleared by the organizer.
+- **Approvals.** A lead sees the exact emails before a batch goes out, and can send it back with a note.
+- **Your own Gmail, always.** People reply to a person, and the reply lands in that person's inbox.
+- **Stops by itself.** Too many bounces pauses sending, and anyone who asks to stop is never emailed again.
+- **Teams stay separate.** Marketing sees professors, Industry sees sponsors.
+- **Checked before every release.** See [how releases work](docs/guide.md#releases).
 
-## Data model
-
-```mermaid
-erDiagram
-    USER ||--o{ CONTACT : "is assigned"
-    USER ||--o{ SEND_LOG : sends
-    CONTACT ||--o{ SEND_LOG : "gets"
-    USER {
-      string email
-      enum role "ADMIN or ORGANIZER"
-      enum_array teams "FACULTY, SPONSOR"
-      enum_array leads "always within teams"
-      bool paused
-      enum_array pausedKinds "FACULTY, SPONSOR"
-      int dailyCap
-      string senderTitle
-    }
-    CONTACT {
-      string email
-      enum kind "FACULTY or SPONSOR"
-      enum status
-      enum verification
-      string company
-      string website
-      string industry
-    }
-    CAMPAIGN {
-      string id "default = faculty, sponsor = sponsors"
-      string subject
-      string htmlBody
-      bool allowNonValid
-    }
-    SEND_LOG {
-      string result
-      int quotaUnits
-    }
-```
-
-Other tables: `Comment` (team chat), `Notice` (who was told about a message, and whether they were tagged), `QuotaUsage` (daily Gmail quota estimate), `ProcessedMessage` (replies already handled), `Setting` (global pause, leases, bounce baselines) and `Alert` (admin dashboard alerts).
-
-## Screens
-
-| Route | Who | What |
-|---|---|---|
-| `/` | Everyone | Your numbers, replies to sort, next email, test email, pause/resume |
-| `/contacts` | Everyone | The contact sheet, with a tab for each imported sheet: filter, edit cells, pick people, send. Leads see their team's, organizers see their own |
-| `/activity` | Everyone | **Sent mail**: the state of every email, past sends, retry or cancel, scheduler health |
-| `/review` | Everyone | Approve drafts one by one instead of sending from Contacts |
-| `/admin/approvals` | Lead | Approve or send back POCs' emails, and see where everyone stands |
-| `/admin` | Lead | **Results**: totals, A/B test, numbers per POC, pause everyone (admin) |
-| `/admin/import` | Lead | Paste a Google Sheet or upload a CSV, match POCs, share out contacts with no POC |
-| `/admin/organizers` | Admin | **Team**: invite, choose access, pause, disable, daily limit, title |
-| `/admin/template` | Lead | Subject, body or HTML, A/B versions, live preview |
-
-### Contact status and email state
-
-Two separate things. **Status** is the relationship, like the sheet's Status column: Not contacted, Reached out, Interested, Confirmed, Ghosted, Rejected. **Email state** is what happened to the email SPARK sent.
-
-- Only **Not contacted** people are picked by default. **Reached out** and **Ghosted** need a tick in the send window.
-- **Interested**, **Confirmed** and **Rejected** never get the template, even if they were already queued.
-
-| Email state | Meaning |
-|---|---|
-| Waiting | Queued. The Details column says why if something is holding it |
-| Sent | Gmail accepted it. Too soon to rule out a bounce |
-| Delivered | An inbox check at least 24 hours later found no bounce. Gmail does not say whether it was the inbox or spam |
-| Bounced / Failed | It did not arrive, with the reason |
-
-If **Sent mail** shows a red scheduler warning, cron-job.org has stopped calling SPARK.
-
-## Install and notifications
-
-**Download for Mac** and **Download for Windows** are on the landing page and in the menu. Both lead to `/download`, which starts the download by itself and shows how to open the app. It fetches `SPARK.dmg` or `SPARK-Setup.exe` from the newest GitHub release. The app (`desktop/`, Electron) shows the live site in its own window, so changes to SPARK reach it without a new download. Google doesn't allow signing in inside an app, so the app opens the person's browser and gets a code back that works once, for one minute, only for the app that asked.
-
-The app isn't signed with an Apple or Microsoft certificate, so each computer warns the first time. On a Mac: System Settings, Privacy & Security, Open Anyway. It looks for news every 45 seconds while running, except from 3am to 8am Central, so the database can sleep (`src/lib/look-again.ts`). Anything from those hours arrives at 8am. On a Mac it keeps running after the window is closed, until Quit; on Windows closing the window quits it.
-
-To release a new app version, raise `version` in `desktop/package.json`, push it to `main`, then on GitHub open Actions > Desktop app > Run workflow. GitHub builds both files and publishes them. To run it against a local copy: `cd desktop && npm install && SPARK_URL=http://localhost:3000 npm start`. macOS only hands the sign-in back to an installed app, so sign-in can't be finished that way.
-
-The inbox and everything behind it only open in the app (`src/proxy.ts`, `src/lib/app-only.ts`). A browser gets the landing page, the download and the sign-in the app needs. There is no phone version. Staging and development still work in a browser. To let browsers in again, set `SPARK_BROWSER=on` in Vercel and redeploy.
-
-Notifications are on in the app from the start and can be turned off in its menu. People hear about:
-
-- a reply from one of their contacts, once the inbox check (`/api/cron/track`) finds it. Four or more at once arrive as one
-- a tag, or a new message in a team chat they are part of
-- emails waiting for approval (leads and admins), and the answer (whoever asked)
-
-Where a browser is allowed in, notifications are turned on per browser from its menu, and signing out turns them off. There is nothing to set up: the key pair browsers ask for is worked out from `ENCRYPTION_KEY`. Change that and those browsers have to turn them on again.
-
-## Local setup
+## Run it yourself
 
 ```bash
 cd reach
-npm install --legacy-peer-deps
-cp .env.example .env       # fill in values (see below)
-npx prisma migrate deploy  # or: npx prisma migrate dev
-npm run seed               # optional: 2 fake organizers + 200 fake contacts
+npm install
+cp .env.example .env       # what goes in it: docs/guide.md
+npx prisma migrate deploy
 npm run dev                # http://localhost:3000
-npm test                   # unit tests
 ```
 
-Generate secrets:
-
-```bash
-openssl rand -base64 32   # NEXTAUTH_SECRET
-openssl rand -base64 32   # ENCRYPTION_KEY (must decode to exactly 32 bytes)
-openssl rand -hex 24      # CRON_SECRET
-```
-
-If a dev server is running, stop it before `npx prisma generate`, or Windows will refuse to replace the client.
-
-### Environment variables
-
-| Name | Purpose |
-|------|---------|
-| `DATABASE_URL` | Neon **pooled** connection (host has `-pooler`), with `&pgbouncer=true&connection_limit=5&connect_timeout=15` added |
-| `DIRECT_URL` | Neon **direct** connection (no `-pooler`), used by migrations |
-| `NEXTAUTH_URL` | `http://localhost:3000` locally, your Vercel URL in prod |
-| `NEXTAUTH_SECRET` | Session signing secret |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth web client |
-| `ALLOWED_DOMAIN` | Defaults to `acmutd.co` |
-| `ADMIN_EMAIL` | The first sign-in with this email becomes admin |
-| `ENCRYPTION_KEY` | AES-256-GCM key for refresh tokens at rest |
-| `CRON_SECRET` | Bearer token the cron routes require |
-| `GEMINI_API_KEY` | Optional. Free Google Gemini key for **Sort it out with AI** on the import page and **Draft with AI** on a conversation, from https://aistudio.google.com/apikey |
-| `CHAT_WEBHOOK_URL` | Optional. Slack or Discord incoming webhook. Posts a line with a link when someone is tagged in team chat |
-
-Local runs use the **same database** as production if `.env` points at it. Imports and assignments made locally are live.
-
-## Google Cloud setup
-
-1. In the Google Cloud console, create a project under the **acmutd.co** organization.
-2. **APIs & Services > Library**: enable **Gmail API**.
-3. **OAuth consent screen**: user type **Internal** (no Google verification needed). Add scopes `.../auth/gmail.send` and `.../auth/gmail.readonly`.
-4. **Credentials > Create credentials > OAuth client ID > Web application**. Authorized redirect URIs:
-   - `http://localhost:3000/api/auth/callback/google`
-   - `http://localhost:3000/api/auth/callback/gmail`
-   - `https://YOUR-APP.vercel.app/api/auth/callback/google`
-   - `https://YOUR-APP.vercel.app/api/auth/callback/gmail`
-5. Copy the client ID and secret into `.env`.
-
-## Deploy (Vercel)
-
-The Vercel project's **Root Directory** is `reach`, and every push to `main` deploys.
-
-```bash
-npm i -g vercel
-vercel link
-# add every variable from .env.example (use the Vercel URL for NEXTAUTH_URL):
-vercel env add DATABASE_URL production      # repeat for each variable
-vercel --prod
-```
-
-`postinstall` runs `prisma generate`. Run `npx prisma migrate deploy` against Neon (with `DIRECT_URL` set) **before** pushing code that needs a new column. Migrations are additive, so the old code keeps working while the new one deploys.
-
-### Moving to a new database
-
-`bash scripts/move-db.sh` (from `reach/`) copies everything into a new, empty Neon database, compares the row counts, applies the migrations, then builds SPARK and tries it on the new database (reads, a write that is undone, and an admin's contacts and inbox). Start it with `NEON_HOST=ep-...` in front to refuse every Neon project but that one. It only reads the old database, and asks for both connection strings without showing or saving them. Pause all sending first, so nothing changes halfway. Afterwards change `DATABASE_URL` and `DIRECT_URL` in Vercel and deploy. Keep `ENCRYPTION_KEY` as it is, or everyone has to connect Gmail again.
-
-Don't run `neon deploy` or `neon env pull` in `reach/`: they write the Neon database into your local `.env`, and `npm run dev` would then work on live contacts.
-
-### Staging
-
-A second copy for trying things out, with its own address and database. Work goes to the `staging` branch first, then to `main`.
-
-1. In Neon, create a separate project for staging. Copy its two connection strings.
-2. In Vercel, add a new project from this same repository. Root Directory `reach`. Under Settings > Environments > Production, set the branch to `staging`.
-3. Add every variable from `.env.example`, with these differences: `SPARK_ENV=staging`, the staging `DATABASE_URL` and `DIRECT_URL`, `NEXTAUTH_URL` set to the staging address, and new values for `NEXTAUTH_SECRET`, `ENCRYPTION_KEY` and `CRON_SECRET`.
-4. In Google Cloud, add the staging address to the OAuth client: the origin, plus `/api/auth/callback/google` and `/api/auth/callback/gmail`.
-5. Run `npx prisma migrate deploy` with the staging `DATABASE_URL` and `DIRECT_URL`, then redeploy.
-
-A staging copy shows an orange label and refuses to email anyone outside `ALLOWED_DOMAIN`, checked on the finished email just before it goes to Gmail. A contact outside it ends up as an error, with nothing sent. Vercel preview deployments follow the same rule without the setting. Never give a preview or staging copy the live `DATABASE_URL`, because it would mark real contacts as failed.
-
-### Crons
-
-Vercel **Hobby** only allows daily crons, so use a free external scheduler such as [cron-job.org](https://cron-job.org). Set the job's time zone to America/Chicago and create two `POST` jobs with the header `Authorization: Bearer <CRON_SECRET>`:
-
-| URL | Schedule |
-|-----|----------|
-| `https://YOUR-APP.vercel.app/api/cron/send` | every 15 minutes, 8am-6:45pm Central |
-| `https://YOUR-APP.vercel.app/api/cron/track` | every 30 minutes, 8am-6:30pm Central |
-
-**Why not all day:** Neon's free plan includes 100 compute hours a month, which is about 400 hours awake at the smallest size, and it stays up for 5 minutes after every visit. A job every 5 minutes around the clock would use about 183. The schedule above uses roughly 40 and leaves the rest for people. Set the compute's maximum size to 0.25 CU in Neon so it can't scale up. Open tabs also stop refreshing when hidden or left alone for 10 minutes.
-
-On **Vercel Pro** you can instead add `crons` to `vercel.json` (Vercel sends `Authorization: Bearer $CRON_SECRET` automatically when `CRON_SECRET` is set):
-
-```json
-{ "crons": [
-  { "path": "/api/cron/send",  "schedule": "*/15 13-23,0 * * *" },
-  { "path": "/api/cron/track", "schedule": "*/30 13-23,0 * * *" }
-] }
-```
-
-## Day-to-day
-
-```mermaid
-flowchart LR
-    A[Invite organizers] --> B[Import CSV]
-    B --> C[Assign contacts]
-    C --> D[Edit template and send a test]
-    D --> E[Review drafts and approve]
-    E --> H[Lead approves]
-    H --> F[Emails send in the 8am-7pm window]
-    F --> G[Replies, bounces and opt-outs tracked]
-```
-
-**Add organizers:** Admin > Team > type their @acmutd.co email, pick their access and press **Invite**. They can then sign in. Only invited accounts (and `ADMIN_EMAIL`) get in.
-
-**Import contacts:** Contacts > Import from Google Sheets. Select all in the sheet, copy, paste. Section headings are skipped, a cell with several addresses becomes one contact each, and rows with no address are listed. When a contact has no name, a clear `first.last@` address supplies one. Give each sheet a name: it becomes a tab along the bottom of Contacts, next to **All sheets**, and a contact can be in several. Importing under a name you already used adds to that sheet. Contacts from before sheets had names are under **Earlier imports**. Paste the sheet again any time to refresh POC, status and notes; blank cells never erase anything, and the POC is fixed once a contact has been emailed.
-
-| Sponsor CSV column | Maps to |
+| | |
 |---|---|
-| `best_email` | Email (required) |
-| `name` | Company |
-| `website`, `industry`, `location` | same names |
-| `contact_name` (optional) | Contact person |
+| [How it works](docs/guide.md#how-it-works) | Teams, roles, sending and tracking |
+| [Architecture](docs/guide.md#architecture) | Diagrams, data model and project layout |
+| [Set it up](docs/guide.md#local-setup) | Local setup, Google Cloud and Vercel |
+| [Day-to-day](docs/guide.md#day-to-day) | Importing, approving and fixing things |
 
-Rows with no usable `best_email` are counted as "missing or bad emails" and skipped. If you include a NeverBounce/ZeroBounce result column, map it to **Verification**. Faculty contacts are sent to only if `valid`, unless "Also send to risky/unknown" is on for that template. `invalid` contacts are never sent.
+Built with Next.js, TypeScript, Tailwind, Prisma, Neon Postgres and the Gmail API. The desktop app is Electron.
 
-**Import a sheet with an unusual layout:** paste it and click **Sort it out with AI**. Google Gemini says where the contacts are (sideways trackers, title lines, several lists in one tab, addresses in a Notes column) and what each status means, and SPARK copies the cells itself, so an address is never written by the AI. Email addresses and phone numbers are hidden before the sheet is sent; names, companies and notes are sent, and on Gemini's free tier Google may use them to improve its products. Tick the lists to import, check the statuses and the contacts, then import as usual. Sheets over 1,500 rows are read from their first 1,500.
-
-**Assign contacts with no POC:** Import page > Share out. Contacts whose sheet names a POC are left for that person. Only people on that team and admins can be given its contacts. Leave everyone unticked to split round-robin across all of them, or tick specific people (for example only yourself) to give them everything. The **Max per person** box overrides the Template tab's limit (default 1,300).
-
-**Check addresses:** Import page > Check for dead domains looks up the email domain of every contact not yet sent and removes the ones whose domain cannot receive mail (no mail server). New imports are checked automatically. This does not catch a mailbox that does not exist on a working domain, which is the usual cause of "Address not found" bounces. For those, run the list through a verification service (NeverBounce, ZeroBounce) and import with a verification column.
-
-**Choose who sees what:** an admin picks each person's access under Admin > Team.
-
-| Access | Sees |
-|---|---|
-| Marketing, Industry, or Marketing and Industry | Their own contacts on that team, and contacts there they are tagged on |
-| Marketing lead, Industry lead, or Lead of both | Everyone's contacts on that team, plus approvals, results, template and import |
-| Admin | Everything on both teams, and the Team page |
-
-The change counts from their next click. Moving someone off a team does not move their contacts: they stay POC there, and emails already approved still go out, so give their contacts to someone else on the Contacts page first. The POC can't change once a contact has been emailed. After the update that added teams, everyone starts on the teams they lead or have contacts in; anyone with neither is marked **No team** and needs one picked.
-
-**Approve what POCs send (leads):** the lead gives companies to POCs (the sheet's Assigned to column, or the POC column on Contacts). A POC picks who to email and asks to send, and the request waits under **Approvals**. There the lead sees the companies and the exact email, unticks anyone who should be left out, adds a note, and approves or sends it all back. Approved emails go out from the POC's own Gmail; the POC reads the answer in their inbox. The same page shows where every POC stands: assigned, not contacted, reached out, quiet for 7+ days, interested, confirmed. A lead's own sends for their team skip this step, so a lead can also email everyone's contacts directly from Contacts. To let POCs send without approval, untick the rule under Template > Sending rules (one setting per team).
-
-**Work through the inbox (POCs):** the icons on the left are the menu, New email and Search. The menu has Inbox, Sent and Contacts, plus the lead pages for leads; a red dot means something needs approval. The inbox has four tabs: Replies, Follow-ups, New and Team chat. Open a contact to see the whole Gmail thread, with the reply box under it and team chat beside it.
-
-| Keys | Where | What |
-|---|---|---|
-| J / K, Enter, left / right | lists | move, open, change tab |
-| G then I, S or P | anywhere | go to Inbox, Sent or Contacts (leads also have A, R, T; admins O) |
-| C, / or Cmd/Ctrl+K | anywhere | new email, search |
-| R, Cmd/Ctrl+Enter, Z | conversation | reply, send, undo send |
-| E, H, M, Esc | conversation | no reply needed, put off a follow-up, team chat, back |
-
-**New email:** add contacts by name, or type a number like 50 to add that many people nobody has emailed yet. You see the filled-in template before anything goes, and a POC's request still goes to their lead first.
-
-**Reply and follow up:** only the contact's POC can write to them. A reply or follow-up waits 5 seconds in the browser so it can be undone, then goes out from the POC's own Gmail, in the same thread, without lead approval, and count toward the daily cap. A follow-up comes due 5 days after the last email with no answer, at most twice; leads write its text under Template and the POC can edit it before sending. Half-written replies are kept in that browser tab until sent. If the contact writes again while you type, nothing is sent until you have seen the new email. **Draft with AI** fills the reply box and never sends. It gives Gemini the conversation and the contact's notes with addresses and phone numbers hidden; on the free tier Google may use that to improve its products. **Copy for ChatGPT** puts the same prompt on your clipboard instead.
-
-**Team chat:** every contact has a chat the contact never sees. Type `@` to tag someone on that contact's team, or an admin. That person can then open that one contact, read its emails and chat, but not email them or change anything.
-
-**Review:** nothing sends until it is approved. Review drafts shows 10 emails at a time. Approve or skip the first 10 of a kind, and an **Approve all** button unlocks for everything that is left (fails with `E_REVIEW_FIRST` before then). You can still pull any approved email back before it goes out.
-
-## Templates
-
-Each kind has its own template (Admin > Template, under the Marketing or Industry tab). Use plain text or paste a full HTML email. HTML templates need inline styles and table layout so they survive Gmail and Outlook. Values are HTML-escaped, and the STOP line is added automatically.
-
-| Placeholder | Faculty | Sponsors |
-|---|---|---|
-| `{{greeting}}` | `Hi Professor Smith` | `Hi Acme team` (no comma, add your own) |
-| `{{name}}` `{{first_name}}` `{{last_name}}` `{{prof_last_name}}` | yes | contact person if known, else `there` |
-| `{{title}}` `{{department}}` `{{uni}}` | yes | n/a |
-| `{{company}}` `{{industry}}` `{{website}}` `{{location}}` | n/a | yes |
-| `{{sender_name}}` `{{sender_title}}` `{{sender_email}}` | yes | yes |
-
-Names lose Dr./Prof./suffixes, handle "Last, First", and fall back to "Professor" or "Hello". The linter warns about extra links, shorteners, ALL CAPS subjects and spammy words.
-
-### A/B testing
-
-Test two versions of an email against each other, for example plain text against HTML. Turn it on in Admin > Template under the tab of the team you are testing for.
-
-- **Version A** is the normal subject, body and optional HTML. **Version B** has its own subject, body and optional HTML. Leave a version's HTML empty and it goes out as a plain-text email.
-- A send from Contacts splits exactly by the share you choose, evenly within each POC. Drafts approved one by one use a hash of the contact id.
-- **Send a test to myself** sends both versions as `[TEST A]` and `[TEST B]`.
-- **Results** shows, per version: delivered, reply rate with its 95% range, interested rate (replies marked Interested or Confirmed), median time to reply, opt-out rate, bounce rate, and replies by sender.
-- Rates are out of delivered emails, so a bad address does not count against the wording. There is no open tracking.
-- A winner needs 20 delivered emails per version and p < 0.05 on Fisher's exact test, which holds up on small sends. Only big gaps show up with 50 people. Otherwise the page says about how many emails would settle it.
-- Decide when to look before you start. Checking daily and stopping at the first "winner" makes false wins more likely.
-- Turning the test on, or editing either version while it runs, restarts the count.
-- If version B is missing its subject or text, everyone gets A.
-
-Load a plain-text file as version B from the command line (the test stays off until you switch it on):
-
-```bash
-npx tsx --env-file=.env prisma/load-version-b.ts email-templates/sponsor-plain.txt sponsor
-```
-
-Load a template file from the command line:
-
-```bash
-npx tsx --env-file=.env prisma/load-template.ts email-templates/sponsor.html "Subject line" sponsor
-```
-
-Leave off `sponsor` to load the faculty template.
-
-## Limits and auto-pauses
-
-| Rule | Value |
-|------|-------|
-| Daily cap per organizer | 1,000 default, hard max 1,500, rolling 24h window, shared by faculty and sponsors |
-| Ramp (admin toggle) | First 24h after first send: 300, then full cap |
-| Window | 8am-7pm in the organizer's timezone |
-| Pace | Up to 200 an hour per organizer, 8-16s random gaps, never above 30/min, and never past the daily cap. Each 5-minute run sends about 17 per organizer. At the 1,000/day cap that is about 5 hours of sending |
-| Recipients | One per message, never BCC or CC |
-
-What each auto-pause means (all show on the admin dashboard as alerts):
-
-- **User bounce rate**: more than 3% of that organizer's last 100 sends bounced (needs at least 50 sends). That organizer is paused. Clean the list, then Unpause on the Organizers tab, which restarts the count from that moment.
-- **Global bounce rate**: more than 3% of all sends in 7 days bounced (needs 100+ sends). **Everyone** is paused. "Resume everyone" on the dashboard restarts the count from that moment.
-- **Per-list bounce rate**: the same 3% rule is also checked separately for faculty and sponsors on each organizer's last 100 sends of that list. If one list is bad, only that list is paused (an alert appears on the dashboard) and the other keeps sending. Fix the list, then press **Resume** for it, which restarts the count.
-- **Gmail suspicious activity / sending limit error**: Google flagged an account. **Everyone** is paused. Do not resume until you know why.
-- **Rate limit (429)**: retried with backoff, then that organizer is paused for 1 hour automatically.
-- **Daily limit**: that organizer is paused until their rolling 24h window clears.
-- **Quota guard**: estimated project quota reaches 40M units in a day (Google's cap is 80M). Everyone is paused until an admin resumes.
-- **gmail auth expired**: the refresh token was revoked. The organizer clicks Connect Gmail again, which unpauses them.
-- **manual**: set by the organizer, or by an admin. An admin pause can only be lifted by an admin.
-- **disabled**: an admin offboarded the user. Their stored Gmail token is deleted and they cannot sign in.
-
-Contacts stuck mid-send (a crash between Gmail accepting a message and the database update) are never retried automatically, because they may have been delivered. After 30 minutes they are flagged `ERROR` for a human to check the Sent folder.
-
-## Reply, bounce and opt-out tracking
-
-The tracker lists the recent inbox once per organizer and matches messages to sent threads by thread id, fetching full messages only for matches. A reply marks the contact `replied`. A reply containing "unsubscribe", "remove", "stop" or "not interested" (outside quoted text) marks `opted_out` and the contact is never emailed again. Out-of-office auto-replies are ignored. Bounces from mailer-daemon/postmaster mark the failed recipient `bounced`.
-
-## Error codes
-
-Every error the app shows ends with a code in brackets, for example `Admin only [E_FORBIDDEN]`. Quote the code when reporting a problem.
-
-| Code | Meaning |
-|---|---|
-| `E_NETWORK` | The browser could not reach the server (server down, offline, blocked) |
-| `E_BAD_RESPONSE` | The server answered with something that was not the expected JSON |
-| `E_VALIDATION` | A field in the request was missing or invalid. The message names the field |
-| `E_BAD_JSON` / `E_BAD_CONTENT_TYPE` | The request body was not valid JSON |
-| `E_UNAUTHENTICATED` | Not signed in |
-| `E_FORBIDDEN` | Signed in, but not allowed: not your team, or only for leads or admins |
-| `E_CROSS_ORIGIN` | Request came from a different site and was blocked |
-| `E_NOT_FOUND` | The record does not exist |
-| `E_AB_INCOMPLETE` | The A/B test needs version B's subject and text before it can be turned on |
-| `E_NOTHING_TO_SEND` | Nobody in the selection can be emailed. The send window lists why |
-| `E_GMAIL_CHECK` | The inbox check for replies and bounces did not finish |
-| `E_REVIEW_FIRST` | Approve-all is locked until you have reviewed 10 emails of that kind |
-| `E_USER_PAUSED` | Your sending is paused by an admin or a safety rule |
-| `E_GMAIL_NOT_CONNECTED` | Connect Gmail first |
-| `E_GMAIL_<KIND>` | Gmail rejected the call, for example `E_GMAIL_RATE_LIMIT` or `E_GMAIL_AUTH` |
-| `E_INTERNAL` | Unexpected server error. The message shows a `ref`, which matches the `route error [E_INTERNAL ref]` line in the server log |
-
-## Project layout
-
-```
-reach/
-  prisma/              schema, migrations, seed, load-template script
-  email-templates/     zero-day.html (faculty), sponsor.html
-  src/app/             pages and API routes (api/admin, api/organizer, api/cron)
-  src/components/      Shell, OrganizerPanel (inbox), ActivityLog (Sent), MailList, Conversation, TeamChat, Compose, CommandMenu, Toast, LoginScreen, KindContext (Marketing or Industry)
-  src/lib/
-    engine.ts          send tick, per-kind campaigns, start sending, per-kind pause
-    scheduler.ts       window, pacing, gaps
-    limits.ts          rolling cap, ramp, quota costs
-    safety.ts          bounce-rate and auto-pause rules
-    csv-import.ts      column matching and import for both kinds
-    sheet-layout.ts    turns a messy sheet into a plain table, given its layout
-    ai-layout.ts       asks Gemini for that layout
-    template.ts        placeholders and rendering (text and HTML)
-    compose.ts, mime.ts, gmail.ts   building and sending the message
-    tracker.ts, reply.ts, bounce.ts reply, opt-out and bounce detection
-    conversation.ts, follow-up.ts, draft-reply.ts   threads, replies, follow-ups, AI drafts
-    chat.ts, ping.ts   team chat tags and the Slack or Discord ping
-    outbox.ts          undo send, drafts and the message in the corner (browser only)
-    roles.ts, access.ts  who sees which team, and the choices on the Team page
-    http.ts            route wrapper, error codes
-```
-
-## Tests
-
-`npm test` runs unit tests for the name parser, template rendering (including sponsor greetings), linter, CSV import and dedupe for both kinds, who can see which team (the API routes run against a pretend database), assignment, rolling cap, pacing scheduler, bounce parser, reply and opt-out detection, MIME building, token encryption and safety rules. `npm run test:cov` adds coverage.
+<sub>Everyone and every company in these screenshots is made up.</sub>
