@@ -3,8 +3,13 @@ import { parseKind } from '@/lib/kind';
 import { fileInfo, inShort } from '@/lib/chat-files';
 import { prisma } from '@/lib/db';
 import { dueNow, REPLIES_WAITING } from '@/lib/follow-up';
+import { waitReason } from '@/lib/delivery';
+import { getCampaign } from '@/lib/engine';
 import { handle, ok } from '@/lib/http';
 import { unreadMailChats } from '@/lib/mail-chat';
+import { nextMorning, readyFor } from '@/lib/ready';
+import { inSendWindow } from '@/lib/scheduler';
+import { senderState } from '@/lib/senders';
 import { assertTeam, teamsOf } from '@/lib/roles';
 import { getGlobalPause } from '@/lib/settings';
 import { allOrganizerStats, remainingForUser } from '@/lib/stats';
@@ -19,7 +24,7 @@ export const GET = handle(async (req: Request) => {
   assertTeam(user, kind);
   const now = new Date();
   const isFresh = { assignedToId: user.id, kind, status: 'PENDING', stage: 'NEW' } as const;
-  const [stats, limits, global, freshCount, fresh, replies, replyCount, due, dueCount, unread, lastAsk, mailChats] = await Promise.all([
+  const [stats, limits, global, freshCount, fresh, replies, replyCount, due, dueCount, unread, lastAsk, mailChats, approved, campaign] = await Promise.all([
     allOrganizerStats([user.id], now, kind),
     remainingForUser(user),
     getGlobalPause(),
@@ -44,19 +49,28 @@ export const GET = handle(async (req: Request) => {
     prisma.batch.findFirst({
       where: { createdById: user.id, kind, asked: { gt: 0 } },
       orderBy: { createdAt: 'desc' },
-      select: { name: true, approval: true, asked: true, approved: true, note: true, decidedAt: true, decidedBy: { select: { name: true, email: true } } },
+      select: { id: true, name: true, approval: true, asked: true, approved: true, note: true, decidedAt: true, decidedBy: { select: { name: true, email: true } } },
     }),
     // About their own Gmail, so not for a super admin looking on.
     user.viewed ? [] : unreadMailChats(user.id),
+    prisma.batch.findMany({
+      where: { kind, ...readyFor(user.id, now) },
+      orderBy: { decidedAt: 'asc' },
+      take: 20,
+      select: { id: true, name: true, note: true, asked: true, sendAt: true, decidedBy: { select: { name: true, email: true } }, _count: { select: { contacts: { where: { assignedToId: user.id, status: { in: ['IN_REVIEW', 'QUEUED'] } } } } } },
+    }),
+    getCampaign(kind),
   ]);
   // One line per contact, with its newest message.
   const chats = unread.filter((n, i) => unread.findIndex((x) => x.contact.id === n.contact.id) === i);
   // What the lead said about the latest request, until the next request or two weeks pass. A plain yes needs no notice.
-  const answered = lastAsk?.decidedAt && Date.now() - lastAsk.decidedAt.getTime() < 14 * 86_400_000 && (lastAsk.approved < lastAsk.asked || lastAsk.note) ? lastAsk : null;
+  const answered = lastAsk?.decidedAt && Date.now() - lastAsk.decidedAt.getTime() < 14 * 86_400_000 && (lastAsk.approved < lastAsk.asked || lastAsk.note) && !approved.some((b) => b.id === lastAsk.id) ? lastAsk : null;
   return ok({
     answer: answered && { name: answered.name, asked: answered.asked, approved: answered.approved, note: answered.note, by: answered.decidedBy?.name || answered.decidedBy?.email || 'A lead' },
     user: { name: user.name, email: user.email, role: user.role, gmailConnected: user.gmailConnected, paused: user.paused, pausedReason: user.pausedReason, pausedKinds: user.pausedKinds },
-    stats: stats.get(user.id),
+    ready: approved.map((b) => ({ id: b.id, name: b.name, note: b.note, asked: b.asked, count: b._count.contacts, sendAt: b.sendAt && b.sendAt > now ? b.sendAt : null, by: b.decidedBy?.name || b.decidedBy?.email || 'A lead' })),
+    times: { morning: nextMorning(now, user.timezone), nowOk: inSendWindow(now, user.timezone), hold: waitReason({ ...senderState(user, kind), inWindow: true }, { globalPaused: global.paused ? '' : null, campaignActive: campaign.active }) },
+    stats: { ...stats.get(user.id)!, review: Math.max(0, stats.get(user.id)!.review - approved.filter((b) => !b.sendAt || b.sendAt <= now).reduce((n, b) => n + b._count.contacts, 0)) },
     limits,
     globalPaused: global.paused ? global.reason : null,
     fresh: { total: freshCount, rows: fresh },

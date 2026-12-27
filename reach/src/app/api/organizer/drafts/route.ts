@@ -58,6 +58,7 @@ export const GET = handle(async (req: Request) => {
       where: view === 'queued' ? queuedWhere : pendingWhere,
       orderBy: { id: 'asc' },
       take: PAGE_SIZE + 1,
+      include: { batch: { select: { approval: true } } },
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     }),
     prisma.contact.count({ where: pendingWhere }),
@@ -80,6 +81,7 @@ export const GET = handle(async (req: Request) => {
         org: c.company || c.uni,
         notes: c.notes,
         inReview: c.status === 'IN_REVIEW',
+        approved: c.batch?.approval === 'APPROVED',
         // Which A/B version this contact gets; null when no test is running.
         variant: abActive(campaign) ? variant : null,
         ...composeEmail(contentFor(campaign, variant), c, senderOf(user)),

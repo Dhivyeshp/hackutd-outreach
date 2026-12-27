@@ -82,9 +82,9 @@ export default function ApprovalsPage() {
     setBusy(true);
     setMsg(null);
     try {
-      const d = await api<{ sent: number; back: number }>('/api/admin/approvals', { body: { batchId: r.id, approve, leaveOut, note } });
+      const d = await api<{ approved: number; back: number }>('/api/admin/approvals', { body: { batchId: r.id, approve, leaveOut, note } });
       const back = d.back ? `${plural(d.back, 'email')} went back to ${r.by}.` : '';
-      setMsg({ tone: 'green', text: d.sent ? `Approved. ${plural(d.sent, 'email')} will go out from ${r.by}'s inbox. ${back}` : back });
+      setMsg({ tone: 'green', text: d.approved ? `Approved. ${r.by} can send ${plural(d.approved, 'email')} now or pick a time. ${back}` : back });
     } catch (e) {
       setMsg({ tone: 'red', text: (e as Error).message });
     } finally {

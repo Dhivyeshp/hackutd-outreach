@@ -5,6 +5,7 @@ import { campaignIdFor, KINDS, type Kind } from './kind';
 import { senderOf } from './sender';
 import { NEVER_SEND_STAGES } from './stage';
 import { prisma } from './db';
+import { dueToSend } from './ready';
 import { GmailClient, GmailError } from './gmail';
 import { DAY_MS, effectiveDailyCap, perMinuteRemaining, remainingToday } from './limits';
 import { templateFiles } from './mail-files';
@@ -136,7 +137,7 @@ export async function runSendTick(now = new Date()): Promise<TickSummary> {
         paused: false,
         disabled: false,
         encryptedRefreshToken: { not: null },
-        contacts: { some: { status: 'QUEUED', kind: { in: activeKinds } } },
+        contacts: { some: { status: 'QUEUED', kind: { in: activeKinds }, ...dueToSend(now) } },
       },
     });
     const results = await Promise.all(
@@ -217,7 +218,7 @@ async function sendForUser(user: User, campaigns: Record<Kind, Campaign>, campai
   const dates = logs.map((l) => l.sentAt);
   const cap = effectiveDailyCap({ dailyCap: user.dailyCap, rampEnabled: user.rampEnabled, firstSendAt: user.firstSendAt, now });
   const [queued, inFlight] = await Promise.all([
-    prisma.contact.count({ where: { assignedToId: user.id, status: 'QUEUED', kind: { in: activeKinds } } }),
+    prisma.contact.count({ where: { assignedToId: user.id, status: 'QUEUED', kind: { in: activeKinds }, ...dueToSend(now) } }),
     prisma.contact.count({ where: { assignedToId: user.id, status: 'SENDING' } }),
   ]);
   const n = batchSize({
@@ -230,7 +231,7 @@ async function sendForUser(user: User, campaigns: Record<Kind, Campaign>, campai
   if (n === 0) return { userId: user.id, sent: 0, note: 'no allowance' };
 
   const batch = await prisma.contact.findMany({
-    where: { assignedToId: user.id, status: 'QUEUED', kind: { in: activeKinds } },
+    where: { assignedToId: user.id, status: 'QUEUED', kind: { in: activeKinds }, ...dueToSend(now) },
     orderBy: { createdAt: 'asc' },
     take: n,
   });
@@ -267,7 +268,7 @@ export async function sendOne(user: User, contact: Contact, campaign: Campaign, 
   const variant = variantFor(campaign, contact.id, contact.variant);
   // Idempotency: only one tick can flip QUEUED -> SENDING for a contact.
   const claim = await prisma.contact.updateMany({
-    where: { id: contact.id, status: 'QUEUED', assignedToId: user.id },
+    where: { id: contact.id, status: 'QUEUED', assignedToId: user.id, ...dueToSend(new Date()) },
     // The version is stored only while a test is running, so results never mix in sends from before it.
     data: { status: 'SENDING', variant: abActive(campaign) ? variant : null },
   });

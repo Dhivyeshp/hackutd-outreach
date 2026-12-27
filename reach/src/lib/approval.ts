@@ -36,7 +36,7 @@ export function sortDecision(waiting: readonly string[], approve: readonly strin
   };
 }
 
-export async function decide(o: { batchId: string; lead: Ranked & { id: string }; approve: string[]; leaveOut: string[]; note: string }): Promise<{ sent: number; back: number; askedBy: string | null }> {
+export async function decide(o: { batchId: string; lead: Ranked & { id: string }; approve: string[]; leaveOut: string[]; note: string }): Promise<{ approved: number; back: number; askedBy: string | null }> {
   const batch = await prisma.batch.findUnique({ where: { id: o.batchId }, select: { kind: true, createdById: true } });
   if (!batch) throw new HttpError(404, 'That request no longer exists');
   assertLead(o.lead, batch.kind);
@@ -45,12 +45,12 @@ export async function decide(o: { batchId: string; lead: Ranked & { id: string }
     const waiting = await tx.contact.findMany({ where: { batchId: o.batchId, status: 'IN_REVIEW' }, select: { id: true } });
     const { send, back, unseen } = sortDecision(waiting.map((c) => c.id), o.approve, o.leaveOut);
     if (unseen.length) throw new HttpError(409, 'More emails were added since you opened this. Have another look first.', 'E_CHANGED');
-    const queued = await tx.contact.updateMany({ where: { id: { in: send }, status: 'IN_REVIEW' }, data: { status: 'QUEUED' } });
+    // A yes doesn't send anything. They stay IN_REVIEW until the POC picks a time (lib/ready.ts).
     const returned = await tx.contact.updateMany({ where: { id: { in: back }, status: 'IN_REVIEW' }, data: { status: 'PENDING', batchId: null, variant: null } });
     await tx.batch.update({
       where: { id: o.batchId },
-      data: { approval: queued.count ? 'APPROVED' : 'REJECTED', approved: queued.count, note: o.note, decidedById: o.lead.id, decidedAt: new Date() },
+      data: { approval: send.length ? 'APPROVED' : 'REJECTED', approved: send.length, note: o.note, decidedById: o.lead.id, decidedAt: new Date() },
     });
-    return { sent: queued.count, back: returned.count, askedBy: batch.createdById };
+    return { approved: send.length, back: returned.count, askedBy: batch.createdById };
   });
 }

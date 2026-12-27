@@ -6,7 +6,7 @@ import { requireUser } from '@/lib/auth';
 import { composeEmail } from '@/lib/compose';
 import { templateFileNames } from '@/lib/mail-files';
 import { prisma } from '@/lib/db';
-import { getCampaign, runSendTick } from '@/lib/engine';
+import { getCampaign } from '@/lib/engine';
 import { handle, HttpError, ok, parseBody } from '@/lib/http';
 import { parseKind, type Kind } from '@/lib/kind';
 import { pushTo } from '@/lib/push';
@@ -14,8 +14,6 @@ import { assertAnyLead, assertLead, ledKinds } from '@/lib/roles';
 import { senderOf } from '@/lib/sender';
 import type { Stage } from '@/lib/stage';
 
-// Approved emails start going out right after the response.
-export const maxDuration = 300;
 
 /** Sent this long ago with no answer counts as needing a follow-up. */
 const QUIET_DAYS = 7;
@@ -63,7 +61,7 @@ export const GET = handle(async (req: Request) => {
     prisma.batch.findMany({ where: { kind, decidedAt: { not: null } }, orderBy: { decidedAt: 'desc' }, take: 10, include: { createdBy: person, decidedBy: person } }),
     prisma.user.findMany({ where: { disabled: false }, orderBy: { name: 'asc' }, select: { id: true, name: true, email: true, gmailConnected: true } }),
     prisma.contact.groupBy({ by: ['assignedToId', 'stage'], where: { kind, assignedToId: { not: null }, status: { notIn: ['DUPLICATE', 'INVALID', 'SKIPPED'] } }, _count: { _all: true } }),
-    prisma.contact.groupBy({ by: ['assignedToId'], where: { kind, status: 'IN_REVIEW' }, _count: { _all: true } }),
+    prisma.contact.groupBy({ by: ['assignedToId'], where: { kind, status: 'IN_REVIEW', batch: { approval: 'WAITING' } }, _count: { _all: true } }),
     prisma.contact.groupBy({ by: ['assignedToId'], where: { kind, status: 'SENT', stage: 'REACHED_OUT', sentAt: { lt: quietSince } }, _count: { _all: true } }),
     prisma.contact.groupBy({ by: ['assignedToId'], where: { kind, sentAt: { not: null } }, _max: { sentAt: true } }),
   ]);
@@ -116,24 +114,15 @@ export const POST = handle(async (req: Request) => {
   const choice = await parseBody(req, decision);
   const { askedBy, ...result } = await decide({ ...choice, lead });
   if (askedBy && askedBy !== lead.id) {
-    const total = result.sent + result.back;
+    const total = result.approved + result.back;
     after(() =>
       pushTo([askedBy], {
-        title: result.sent ? `${lead.name || lead.email} approved ${result.sent} of ${total}` : `${lead.name || lead.email} sent your emails back`,
-        body: choice.note || (result.sent ? 'They go out from your Gmail, one at a time' : 'Open to see which ones'),
+        title: result.approved ? `${lead.name || lead.email} approved ${result.approved} of ${total}` : `${lead.name || lead.email} sent your emails back`,
+        body: choice.note || (result.approved ? 'Ready to send. Pick when they go out' : 'Open to see which ones'),
         url: '/todo',
         tag: `decided-${choice.batchId}`,
       }),
     );
-  }
-  if (result.sent) {
-    after(async () => {
-      try {
-        await runSendTick();
-      } catch (err) {
-        process.stderr.write(`send after approval failed: ${err instanceof Error ? err.stack : String(err)}\n`);
-      }
-    });
   }
   return ok(result);
 });

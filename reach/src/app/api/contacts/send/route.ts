@@ -61,7 +61,8 @@ export const POST = handle(async (req: Request) => {
         name: u.name || u.email,
         email: u.email,
         count: chosen.filter((c) => c.assignedToId === u.id).length,
-        note: waitReason(states.get(u.id)!, system),
+        // Someone who picks the time themselves needn't hear that it is night now.
+        note: waitReason({ ...states.get(u.id)!, ...(review ? { inWindow: true } : {}) }, system),
       })),
       attachments: await templateFileNames(kind),
       ab: abActive(campaign) ? { percentB: campaign.abPercentB } : null,

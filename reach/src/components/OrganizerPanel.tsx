@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { ResumeBox } from './ResumeBox';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/client-api';
 import { poll } from '@/lib/poll';
@@ -11,6 +10,8 @@ import type { Stage } from '@/lib/stage';
 import { announceInbox, useKind } from './KindContext';
 import { Keys } from './Mailbox';
 import { MailRows, MailTabs, type MailRow, type RowAction } from './MailList';
+import { ReadyNotice, type Ready, type Times } from './ReadyNotice';
+import { ResumeBox } from './ResumeBox';
 import { ConnectGmailButton } from './SignInButton';
 import { Loading, Notice, ago, linkCls, plural } from './ui';
 
@@ -29,6 +30,8 @@ interface Data {
   stats: { assigned: number; pending: number; review: number; queued: number; sent: number; replied: number; bounced: number; optedOut: number; errors: number; sentLast24h: number };
   limits: { cap: number; remaining: number };
   globalPaused: string | null;
+  ready: Ready[];
+  times: Times;
   answer: { name: string; asked: number; approved: number; note: string; by: string } | null;
   fresh: { total: number; rows: Who[] };
   replies: { total: number; rows: (Who & { lastReplyAt: string | null; lastReply: string; answeredAt: string | null })[] };
@@ -125,6 +128,19 @@ export function OrganizerPanel() {
   const delivered = stats.sent - stats.bounced;
   const clear = splits.every((s) => !s.total);
   const notices: ReactNode[] = [
+    ...data.ready.map((r) => (
+      <ReadyNotice
+        key={r.id}
+        r={r}
+        times={data.times}
+        onDone={async (text) => {
+          setMsg({ tone: 'green', text });
+          await load();
+          announceInbox();
+        }}
+        onError={(text) => setMsg({ tone: 'red', text })}
+      />
+    )),
     data.globalPaused !== null && <Notice key="all" >Automatic emails are off for everyone{data.globalPaused ? `: ${data.globalPaused}` : ''}. You can still write and reply yourself.</Notice>,
     (user.paused || kindPaused) && <Notice key="own">Your automatic {list} emails are paused{user.paused && user.pausedReason && user.pausedReason !== 'manual' ? `: ${user.pausedReason}` : ''}. You can still write and reply yourself.</Notice>,
     answer && (

@@ -49,7 +49,7 @@ describe('sendOne', () => {
     send.mockResolvedValue({ id: 'm1', threadId: 't1' });
     expect(await sendOne(user, contact, campaign, gmail, [])).toBe('sent');
     expect(db.contact.updateMany).toHaveBeenCalledWith({
-      where: { id: 'c1', status: 'QUEUED', assignedToId: 'u1' },
+      where: expect.objectContaining({ id: 'c1', status: 'QUEUED', assignedToId: 'u1' }),
       data: { status: 'SENDING', variant: null },
     });
     expect(db.contact.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'SENT', gmailThreadId: 't1', gmailMessageId: 'm1' }) }));

@@ -79,7 +79,10 @@ Cron routes answer `202` right away and do the work in the background (`after()`
 stateDiagram-v2
     [*] --> PENDING: CSV import
     [*] --> INVALID: bad email or verified invalid
-    PENDING --> QUEUED: Send to selection / Approve
+    PENDING --> QUEUED: Send to selection (no approval needed)
+    PENDING --> IN_REVIEW: Send to lead for approval
+    IN_REVIEW --> QUEUED: lead approved, POC picked a time
+    IN_REVIEW --> PENDING: Sent back / Take back
     QUEUED --> PENDING: Pull back
     PENDING --> SKIPPED: Skip
     QUEUED --> SKIPPED: Skip
@@ -348,7 +351,8 @@ flowchart LR
     C --> D[Edit template and send a test]
     D --> E[Review drafts and approve]
     E --> H[Lead approves]
-    H --> F[Emails send in the 8am-7pm window]
+    H --> T[POC picks when they go]
+    T --> F[Emails send in the 8am-7pm window]
     F --> G[Replies, bounces and opt-outs tracked]
 ```
 
@@ -381,7 +385,7 @@ Rows with no usable `best_email` are counted as "missing or bad emails" and skip
 
 The change counts from their next click. Moving someone off a team does not move their contacts: they stay POC there, and emails already approved still go out, so give their contacts to someone else on the Contacts page first. The POC can't change once a contact has been emailed. After the update that added teams, everyone starts on the teams they lead or have contacts in; anyone with neither is marked **No team** and needs one picked.
 
-**Approve what POCs send (leads):** the lead gives companies to POCs (the sheet's Assigned to column, or the POC column on Contacts). A POC picks who to email and asks to send, and the request waits under **Approvals**. There the lead sees the companies and the exact email, unticks anyone who should be left out, adds a note, and approves or sends it all back. Approved emails go out from the POC's own Gmail; the POC reads the answer in their inbox. The same page shows where every POC stands: assigned, not contacted, reached out, quiet for 7+ days, interested, confirmed. A lead's own sends for their team skip this step, so a lead can also email everyone's contacts directly from Contacts. To let POCs send without approval, untick the rule under Template > Sending rules (one setting per team).
+**Approve what POCs send (leads):** the lead gives companies to POCs (the sheet's Assigned to column, or the POC column on Contacts). A POC picks who to email and asks to send, and the request waits under **Approvals**. There the lead sees the companies and the exact email, unticks anyone who should be left out, adds a note, and approves or sends it all back. Approving sends nothing: the emails show up as ready under the POC's **Needs you**, where they press **Send tomorrow at 8 AM**, **Send now** or **Pick a time** (8am to 7pm, up to 60 days ahead). They can change the time or take the emails back until they go. They leave from the POC's own Gmail, and only while automatic emails are on. The same page shows where every POC stands: assigned, not contacted, reached out, quiet for 7+ days, interested, confirmed. A lead's own sends for their team skip this step, so a lead can also email everyone's contacts directly from Contacts. To let POCs send without approval, untick the rule under Template > Sending rules (one setting per team).
 
 **Work through the inbox (POCs):** the icons on the left are the menu, New email and Search. The menu has Inbox, Sent and Contacts, plus the lead pages for leads; a red dot means something needs approval. The inbox has four tabs: Replies, Follow-ups, New and Team chat. Open a contact to see the whole Gmail thread, with the reply box under it and team chat beside it.
 

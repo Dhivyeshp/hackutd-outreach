@@ -15,7 +15,7 @@ const PAGE = 100;
 const COLUMN = 50;
 const ROW = {
   id: true, email: true, name: true, company: true, uni: true, department: true, status: true, stage: true, notes: true, pocName: true,
-  lastFollowUp: true, nextFollowUp: true, sentAt: true, assignedToId: true, errorNote: true, _count: { select: { comments: true } },
+  lastFollowUp: true, nextFollowUp: true, sentAt: true, assignedToId: true, errorNote: true, batch: { select: { approval: true, sendAt: true } }, _count: { select: { comments: true } },
 } as const;
 
 const query = z.object({

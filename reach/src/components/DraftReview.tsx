@@ -25,6 +25,7 @@ interface Draft {
   isHtmlTemplate: boolean;
   attachments: string[];
   inReview: boolean;
+  approved: boolean;
   variant: 'A' | 'B' | null;
 }
 interface Page {
@@ -146,7 +147,7 @@ export function DraftReview() {
       <p className="shrink-0 border-b border-line px-4 py-2 text-sm text-muted">
         {queuedView
           ? page.needsApproval
-            ? 'Marked emails wait for a team lead. The rest are approved and will send on their own. Pull any back or skip them here.'
+            ? 'Emails marked Needs approval wait for a team lead. Ones marked Ready to send wait for you to pick a time under Needs you. Pull any back or skip them here.'
             : 'These are approved and will send automatically. A send run may take some at any moment. Pull any back or skip them here.'
           : stillToReview > 0
             ? `Nothing is sent until you approve it. Look through and approve ${stillToReview} more ${kindWord} email${stillToReview === 1 ? '' : 's'} first, then you can approve the rest at once.`
@@ -170,7 +171,7 @@ export function DraftReview() {
       {open && (
         <Mailbox
           label={queuedView ? 'Not sent yet' : 'Drafts'}
-          items={items.map((d) => ({ id: d.id, title: d.org || d.name || d.to, sub: d.org ? d.name || d.to : d.to, right: d.inReview ? 'Needs approval' : (d.variant ?? '') }))}
+          items={items.map((d) => ({ id: d.id, title: d.org || d.name || d.to, sub: d.org ? d.name || d.to : d.to, right: d.inReview ? (d.approved ? 'Ready to send' : 'Needs approval') : (d.variant ?? '') }))}
           openId={open.id}
           onOpen={setOpen}
           side={<Facts title={open.org || open.name || open.to} items={[['Contact', open.name], ['Email', open.to], ['Notes', open.notes], ['Version', open.variant && `${open.variant}, ${open.isHtmlTemplate ? 'HTML' : 'plain text'}`]]} />}

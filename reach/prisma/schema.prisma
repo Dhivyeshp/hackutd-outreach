@@ -116,6 +116,8 @@ model Batch {
   decidedById String?
   decidedBy   User?       @relation("decided", fields: [decidedById], references: [id], onDelete: SetNull)
   decidedAt   DateTime?
+  /// When the POC wants an approved send to go out. Empty means right away.
+  sendAt      DateTime?
 
   @@index([approval])
 }

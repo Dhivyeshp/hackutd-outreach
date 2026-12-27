@@ -42,7 +42,7 @@ export const GET = handle(async (req: Request) => {
       where: { ...inBatch, status: { in: [...VIEWS[f.view]] } },
       orderBy: [{ sentAt: { sort: 'desc', nulls: 'first' } }, { updatedAt: 'desc' }],
       take: 200,
-      include: { assignedTo: true },
+      include: { assignedTo: true, batch: { select: { approval: true, sendAt: true } } },
     }),
     prisma.contact.groupBy({ by: ['status'], where: inBatch, _count: { _all: true } }),
     prisma.batch.findMany({ where: { kind: f.kind, contacts: { some: mine } }, orderBy: { createdAt: 'desc' }, take: 12, include: { createdBy: { select: { name: true, email: true } }, decidedBy: { select: { name: true, email: true } } } }),
@@ -52,6 +52,7 @@ export const GET = handle(async (req: Request) => {
     lastCronRun('send'),
     lastCronRun('track'),
   ]);
+  const now = new Date();
   const tracked = await trackedTimes([...new Set(rows.flatMap((r) => (r.assignedToId ? [r.assignedToId] : [])))]);
   const system = { globalPaused: global.paused ? global.reason : null, campaignActive: campaign.active };
   const n = (view: View, list: { status: string; _count: { _all: number } }[]) =>
@@ -81,7 +82,7 @@ export const GET = handle(async (req: Request) => {
       sentAt: r.sentAt,
       repliedAt: r.repliedAt,
       bouncedAt: r.bouncedAt,
-      detail: r.status === 'QUEUED' && r.assignedTo ? waitReason(senderState(r.assignedTo, f.kind), system) : r.status === 'BOUNCED' || r.status === 'ERROR' ? r.errorNote : null,
+      detail: r.status === 'QUEUED' && r.batch?.sendAt && r.batch.sendAt > now ? `set for ${r.batch.sendAt.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: user.timezone })}` : r.status === 'QUEUED' && r.assignedTo ? waitReason(senderState(r.assignedTo, f.kind), system) : r.status === 'BOUNCED' || r.status === 'ERROR' ? r.errorNote : null,
       canRetry: r.status === 'ERROR' && !r.errorNote?.startsWith(UNCONFIRMED),
       // Only opens for the person who sent it, since the thread is in their mailbox.
       gmailUrl: r.gmailThreadId && r.assignedToId === user.id ? `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(user.email)}#all/${r.gmailThreadId}` : null,
