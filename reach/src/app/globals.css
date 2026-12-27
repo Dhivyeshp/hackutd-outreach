@@ -108,6 +108,25 @@ input[type='checkbox'] {
   color: #767676;
   font-size: 11px;
 }
+/* Scrolling across to the notes keeps the company in sight. */
+@media (min-width: 768px) {
+  .sheet .num,
+  .sheet .who {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+  }
+  .sheet .who {
+    left: 56px;
+  }
+  .sheet td.who {
+    background: #fff;
+  }
+  .sheet th.num,
+  .sheet th.who {
+    z-index: 11;
+  }
+}
 .sheet tr:hover td:not([class*='bg-']) {
   background: #f7f7f7;
 }
@@ -128,6 +147,31 @@ input[type='checkbox'] {
 }
 .sheet input.cell:focus {
   background: #fff;
+}
+.sheet .note {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 7px 8px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  resize: none;
+}
+/* Sits over the rows below while you type, so the sheet never jumps. */
+.sheet .note:focus {
+  z-index: 5;
+  width: max(100%, 26rem);
+  height: auto;
+  min-height: 132px;
+  max-height: 260px;
+  field-sizing: content;
+  padding: 10px 12px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-y: auto;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
 }
 /* A dropdown that reads as plain text or a tag until you use it. */
 .sheet select {

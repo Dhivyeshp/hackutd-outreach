@@ -19,6 +19,7 @@ interface Row {
   uni: string;
   department: string;
   status: string;
+  batch: { approval: string; sendAt: string | null } | null;
   stage: Stage;
   notes: string;
   pocName: string;
@@ -60,28 +61,31 @@ const savedView = (): View => {
   }
 };
 
-/** Up, down and Enter move between rows and Esc undoes, as in a spreadsheet. */
+/** Up, down and Enter move between rows and Esc undoes, as in a spreadsheet. In a note, the arrows and Shift+Enter stay with the text. */
 function moveInSheet(e: KeyboardEvent<HTMLElement>) {
   const el = e.target;
-  if (!(el instanceof HTMLInputElement) || !el.classList.contains('cell')) return;
+  const inNote = el instanceof HTMLTextAreaElement;
+  if (!(inNote || el instanceof HTMLInputElement) || !el.classList.contains('cell')) return;
   if (e.key === 'Escape') {
     el.value = el.defaultValue;
     el.blur();
     return;
   }
+  if (inNote && (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing)) return;
   const down = e.key === 'ArrowDown' || (e.key === 'Enter' && !e.shiftKey);
   if (!down && e.key !== 'ArrowUp' && e.key !== 'Enter') return;
   e.preventDefault();
   const td = el.closest('td')!;
   const row = td.parentElement as HTMLTableRowElement;
   const next = (down ? row.nextElementSibling : row.previousElementSibling) as HTMLTableRowElement | null;
-  const target = next?.cells[td.cellIndex].querySelector('input');
+  const target = next?.cells[td.cellIndex].querySelector<HTMLElement>('input, textarea');
   if (target) target.focus();
   else el.blur();
 }
 
 const EMAIL_STATE: Record<string, { label: string; tone: Tone }> = {
   IN_REVIEW: { label: 'Waiting for approval', tone: 'amber' },
+  READY: { label: 'Ready to send', tone: 'green' },
   QUEUED: { label: 'Waiting to send', tone: 'amber' },
   SENDING: { label: 'Sending', tone: 'amber' },
   SENT: { label: 'Sent', tone: 'blue' },
@@ -211,7 +215,7 @@ export function ContactSheet() {
   const pages = Math.ceil(data.total / data.pageSize);
   const sponsor = kind === 'SPONSOR';
   const grandTotal = Object.values(data.stages).reduce((a, n) => a + n, 0);
-  const cell = (r: Row, field: 'name' | 'notes' | 'lastFollowUp' | 'nextFollowUp', label: string) => (
+  const cell = (r: Row, field: 'name' | 'lastFollowUp' | 'nextFollowUp', label: string) => (
     <input
       key={`${r.id}-${r[field]}`}
       className="cell"
@@ -219,6 +223,23 @@ export function ContactSheet() {
       title={r[field]}
       defaultValue={r[field]}
       onBlur={(e) => e.target.value.trim() !== r[field] && save([r.id], { [field]: e.target.value.trim() })}
+    />
+  );
+
+  /** One line at rest, then a box that grows with the note while you're in it. */
+  const note = (r: Row) => (
+    <textarea
+      key={`${r.id}-${r.notes}`}
+      className="cell note"
+      rows={1}
+      maxLength={2000}
+      aria-label={`Notes for ${r.email}`}
+      title={r.notes}
+      defaultValue={r.notes}
+      onBlur={(e) => {
+        e.target.scrollTop = 0;
+        if (e.target.value.trim() !== r.notes) void save([r.id], { notes: e.target.value.trim() });
+      }}
     />
   );
 
@@ -282,23 +303,23 @@ export function ContactSheet() {
         <ContactBoard cards={rows} counts={data.stages} pocName={pocOf} picked={picked} onPick={(id, on) => toggle([id], on)} onMove={move} onSeeAll={(s) => show('sheet', s)} />
       ) : (
       <div className="min-h-0 flex-1 overflow-auto">
-        <table onKeyDown={moveInSheet} className="sheet w-full min-w-[1330px] table-fixed border-separate border-spacing-0 text-[13px]">
+        <table onKeyDown={moveInSheet} className="sheet w-full min-w-[1430px] table-fixed border-separate border-spacing-0 text-[13px]">
           <colgroup>
-            <col className="w-14" /><col className="w-44" /><col className="w-36" /><col className="w-60" /><col className="w-36" /><col className="w-32" /><col className="w-36" /><col className="w-28" /><col className="w-28" /><col />
+            <col className="w-14" /><col className="w-40" /><col className="w-32" /><col className="w-48" /><col className="w-32" /><col className="w-32" /><col /><col className="w-32" /><col className="w-28" /><col className="w-28" />
           </colgroup>
           <thead className="text-left text-xs">
             <tr>
-              <th className="text-center">
+              <th className="num text-center">
                 <input type="checkbox" aria-label="Select this page" checked={allOnPage} onChange={(e) => toggle(rows.map((r) => r.id), e.target.checked)} />
               </th>
-              {[sponsor ? 'Company' : 'University', 'Contact', 'Email', 'POC', 'Status', 'Email sent?', 'Last follow-up', 'Next follow-up', 'Notes'].map((h) => (
-                <th key={h} className="px-2 font-semibold">{h}</th>
+              {[sponsor ? 'Company' : 'University', 'Contact', 'Email', 'POC', 'Status', 'Notes', 'Email sent?', 'Last follow-up', 'Next follow-up'].map((h, i) => (
+                <th key={h} className={`px-2 font-semibold ${i === 0 ? 'who' : ''}`}>{h}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {rows.map((r, i) => {
-              const mail = EMAIL_STATE[r.status];
+              const mail = EMAIL_STATE[r.status === 'IN_REVIEW' && r.batch?.approval === 'APPROVED' ? 'READY' : r.status];
               const poc = pocOf(r);
               return (
                 <tr key={r.id} className={picked.has(r.id) ? 'picked' : ''}>
@@ -308,7 +329,7 @@ export function ContactSheet() {
                       <span aria-hidden className="w-5 text-left tabular-nums">{page * data.pageSize + i + 1}</span>
                     </label>
                   </td>
-                  <td className="truncate px-2 font-semibold" title={sponsor ? r.company : r.uni}>
+                  <td className="who truncate px-2 font-semibold" title={sponsor ? r.company : r.uni}>
                     <Link href={`/c/${r.id}`} className="hover:underline">{(sponsor ? r.company : r.uni) || 'Open'}</Link>
                     {r._count.comments > 0 && <span className="ml-1.5 text-xs font-medium text-muted">{plural(r._count.comments, 'comment')}</span>}
                   </td>
@@ -329,10 +350,10 @@ export function ContactSheet() {
                       {STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
                     </select>
                   </td>
+                  <td className="relative">{note(r)}</td>
                   <td className={`truncate px-2 ${mail?.tone === 'red' ? 'font-semibold text-red-700' : ''}`} title={r.errorNote ?? undefined}>{mail?.label}</td>
                   <td>{cell(r, 'lastFollowUp', 'Last follow-up')}</td>
                   <td>{cell(r, 'nextFollowUp', 'Next follow-up')}</td>
-                  <td>{cell(r, 'notes', 'Notes')}</td>
                 </tr>
               );
             })}
