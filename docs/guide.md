@@ -179,7 +179,7 @@ erDiagram
     }
 ```
 
-Other tables: `Comment` (team chat), `Notice` (who was told about a message, and whether they were tagged), `QuotaUsage` (daily Gmail quota estimate), `ProcessedMessage` (replies already handled), `Setting` (global pause, leases, bounce baselines, what each person let SPARK do in their Gmail) and `Alert` (admin dashboard alerts).
+Other tables: `Comment` (team chat), `Notice` (who was told about a message, and whether they were tagged), `QuotaUsage` (daily Gmail quota estimate), `ProcessedMessage` (replies already handled), `Setting` (global pause, leases, bounce baselines, what each person let SPARK do in their Gmail, which Gmail draft an unfinished email is in) and `Alert` (admin dashboard alerts).
 
 ## Screens
 
@@ -277,7 +277,7 @@ Local runs use the **same database** as production if `.env` points at it. Impor
 
 1. In the Google Cloud console, create a project under the **acmutd.co** organization.
 2. **APIs & Services > Library**: enable **Gmail API**.
-3. **OAuth consent screen**: user type **Internal** (no Google verification needed). Add scopes `.../auth/gmail.send`, `.../auth/gmail.readonly` and `.../auth/gmail.modify`. The last one is for archiving, deleting, starring and marking as read. SPARK works without it, so someone who leaves it unticked is still connected.
+3. **OAuth consent screen**: user type **Internal** (no Google verification needed). Add scopes `.../auth/gmail.send`, `.../auth/gmail.readonly` and `.../auth/gmail.modify`. The last one is for archiving, deleting, starring, marking as read and keeping drafts. SPARK works without it, so someone who leaves it unticked is still connected.
 4. **Credentials > Create credentials > OAuth client ID > Web application**. Authorized redirect URIs:
    - `http://localhost:3000/api/auth/callback/google`
    - `http://localhost:3000/api/auth/callback/gmail`
@@ -407,7 +407,7 @@ The change counts from their next click. Moving someone off a team does not move
 | E, #, !, S | your own mail, in a list or open | archive, delete, report spam, star (# and S also work on a contact's conversation) |
 | X, U | your own mail, in a list | tick, mark as unread or read. With rows ticked, the keys above go to all of them |
 
-**Tidy your Gmail:** opening an email in SPARK marks it as read in Gmail. Archive, Delete, Report spam, Mark as unread and the star are on every row and along the top of an open email. Spam and Trash have Not spam and Move to inbox instead, and All mail has Move to inbox for what was archived. Tick rows (shift-click for a range, the box on top for the page) to do several at once, up to 100. The list changes right away and goes back if Gmail refuses. Archive, Delete and Report spam can be undone for 5 seconds (Z). Delete moves to Trash, where Gmail keeps it for 30 days; SPARK never deletes anything for good. In Drafts there is no Delete, because it would take the whole conversation with it.
+**Tidy your Gmail:** opening an email in SPARK marks it as read in Gmail. Archive, Delete, Report spam, Mark as unread and the star are on every row and along the top of an open email. Spam and Trash have Not spam and Move to inbox instead, and All mail has Move to inbox for what was archived. Tick rows (shift-click for a range, the box on top for the page) to do several at once, up to 100. The list changes right away and goes back if Gmail refuses. Archive, Delete and Report spam can be undone for 5 seconds (Z). Delete moves to Trash, where Gmail keeps it for 30 days; SPARK never deletes anything for good. In Drafts there is no Delete, because it would take the whole conversation with it; **Discard** there throws away only the draft.
 
 Everyone who connected Gmail before this has to connect it once more. Until then nothing changes for them: emails stay unread, and the buttons say so with a link to connect. What Google says they allowed is kept in `Setting` as `gmailScope:<user id>`.
 
@@ -419,11 +419,19 @@ A contact's conversation can be archived or deleted without losing track of them
 
 **Formatting:** the buttons beside Send (or Cmd/Ctrl+B and I) add marks to the text: `*bold*`, `_italic_`, `[words](address)` and lines that start with `- `. They arrive as real formatting (`src/lib/letter.ts`). Templates don't use them.
 
+**Drafts:** an unfinished new email, or a reply in an ordinary conversation, is saved to your own Gmail drafts 3 seconds after you stop typing, at least every 20 seconds while you type, and when the window closes. **Saved** or **Not saved** beside Discard says how that went. Closing the new-email window leaves the email in **Drafts**, and the next one starts empty. A click on a draft goes on with it: new emails in the new-email window, replies in their conversation. Sending, scheduling and Discard delete the draft in Gmail, but only once that worked, so a failed send or an Undo keeps it. A discarded draft can't be brought back; Gmail doesn't put drafts in Trash.
+
+- Drafts written in Gmail open here too when SPARK can show all of it: text, bold, italics, bullets and links. Anything else (colours, tables, attached files, an answer written inside the quote, a reply to someone else) is only shown, with **Finish it in Gmail**, and never changed.
+- Attached files and a forwarded email stay in SPARK until the email is sent, instead of being uploaded to Gmail again with every save. A line in the Gmail draft says which ones are missing there. SPARK keeps the files for 30 days after the last save, and says so when one is gone. The signature and the quoted email are also added by SPARK on sending, so an email finished in Gmail goes without them.
+- The same draft open in two places: the last save wins, but a window that hasn't seen the newest version stops and asks which one to keep. If the draft was sent or deleted elsewhere, it says that instead of sending it again or making a new one.
+- Only for people who let SPARK change their Gmail (see above). For everyone else, and for replies to contacts, an unfinished email stays in that browser tab until sent. Nothing is saved while viewing as someone else.
+- The code is in `src/lib/gmail-drafts.ts` (server) and `autosave.ts` (browser). SPARK's own drafts carry an `X-Spark-Draft` header, so they come back exactly as typed. Which draft belongs to which email is noted in `Setting` as `draft:<user id>:<email>`.
+
 **Files and forwarding:** a click on a file under an email downloads it, always as a download and never opened by the browser itself. The arrow on an email (or F) forwards it as a new email with its text, pictures and files, up to 15 MB together. Only emails in your own Gmail can be forwarded. A reply carries the email it answers under it, as in Gmail; SPARK hides that part when it shows the conversation.
 
 **Send later:** the arrow beside Send (new emails, replies and follow-ups) offers the next morning, afternoon and Monday, or a date and time in the next 60 days between 8am and 6:45pm. The email is saved in `ScheduledMail` and the send cron hands it to Gmail within 15 minutes of that time, with SPARK closed and with automatic emails off. Until then it is under **Scheduled** (G then L) and in its conversation, where it can be moved, sent now or taken back as a draft. If the other person writes again first, or Gmail refuses it, it isn't sent: the writer is notified and the text is kept. Each one is tried once by itself.
 
-**Reply and follow up:** only the contact's POC can write to them. A reply or follow-up waits 5 seconds in the browser so it can be undone, then goes out from the POC's own Gmail, in the same thread, without lead approval, and count toward the daily cap. A follow-up comes due 5 days after the last email with no answer, at most twice; leads write its text under Template and the POC can edit it before sending. Half-written replies are kept in that browser tab until sent. If the contact writes again while you type, nothing is sent until you have seen the new email. **Draft with AI** fills the reply box and never sends. It gives Gemini the conversation and the contact's notes with addresses and phone numbers hidden; on the free tier Google may use that to improve its products. **Copy for ChatGPT** puts the same prompt on your clipboard instead.
+**Reply and follow up:** only the contact's POC can write to them. A reply or follow-up waits 5 seconds in the browser so it can be undone, then goes out from the POC's own Gmail, in the same thread, without lead approval, and count toward the daily cap. A follow-up comes due 5 days after the last email with no answer, at most twice; leads write its text under Template and the POC can edit it before sending. Half-written replies to contacts are kept in that browser tab until sent. If the contact writes again while you type, nothing is sent until you have seen the new email. **Draft with AI** fills the reply box and never sends. It gives Gemini the conversation and the contact's notes with addresses and phone numbers hidden; on the free tier Google may use that to improve its products. **Copy for ChatGPT** puts the same prompt on your clipboard instead.
 
 **Team chat:** every contact has a chat the contact never sees. Type `@` to tag someone on that contact's team, or an admin. That person can then open that one contact, read its emails and chat, but not email them or change anything.
 
@@ -521,6 +529,9 @@ Every error the app shows ends with a code in brackets, for example `Admin only 
 | `E_USER_PAUSED` | Your automatic sending is paused by an admin or a safety rule |
 | `E_GMAIL_NOT_CONNECTED` | Connect Gmail first |
 | `E_GMAIL_SCOPE` | This person hasn't let SPARK change their Gmail yet. They need to connect it once more |
+| `E_DRAFT_CHANGED` | This draft was changed in Gmail or in another window. Choose which one to keep |
+| `E_DRAFT_GONE` | This draft was sent or deleted somewhere else. Check the Sent folder before sending it again |
+| `E_DRAFT_BUSY` | An earlier save of this draft is still going |
 | `E_GMAIL_<KIND>` | Gmail rejected the call, for example `E_GMAIL_RATE_LIMIT` or `E_GMAIL_AUTH` |
 | `E_INTERNAL` | Unexpected server error. The message shows a `ref`, which matches the `route error [E_INTERNAL ref]` line in the server log |
 
@@ -547,7 +558,9 @@ reach/
     chat.ts, ping.ts   team chat tags and the Slack or Discord ping
     tidy.ts, mail-actions.ts, gmail-scope.ts   archive, delete, star and the like, and who allowed it
     mailbox.ts         the inbox as the browser remembers it (browser only)
-    outbox.ts          undo send, drafts and the message in the corner (browser only)
+    outbox.ts, kept.ts undo send, the message in the corner, and unfinished emails in this tab (browser only)
+    autosave.ts, open-draft.ts   keeps those in Gmail as well, and opens them from Drafts (browser only)
+    gmail-drafts.ts, draft-slot.ts, draft-text.ts   drafts in Gmail: saving, opening, discarding
     roles.ts, access.ts  who sees which team, and the choices on the Team page
     http.ts            route wrapper, error codes
 ```
