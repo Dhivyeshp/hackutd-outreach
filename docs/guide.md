@@ -71,7 +71,7 @@ flowchart LR
     API -- "Google sign-in" --> GAUTH[Google OAuth]
 ```
 
-Cron routes answer `202` right away and do the work in the background (`after()` from `next/server`), so cron-job.org's 30 second timeout never matters. Add `?wait=1` to run synchronously when debugging.
+Cron routes answer `202` right away and do the work in the background (`after()` from `next/server`), so cron-job.org's 30 second timeout never matters. Add `?wait=1` to run synchronously when debugging, at any time of day.
 
 ## A contact's life
 
@@ -214,7 +214,7 @@ If **Sent mail** shows a red scheduler warning, cron-job.org has stopped calling
 
 **Download for Mac** and **Download for Windows** are on the landing page and in the menu. Both lead to `/download`, which starts the download by itself and shows how to open the app. It fetches `SPARK.dmg` or `SPARK-Setup.exe` from the newest GitHub release. The app (`desktop/`, Electron) shows the live site in its own window, so changes to SPARK reach it without a new download. Google doesn't allow signing in inside an app, so the app opens the person's browser and gets a code back that works once, for one minute, only for the app that asked.
 
-The app isn't signed with an Apple or Microsoft certificate, so each computer warns the first time. On a Mac: System Settings, Privacy & Security, Open Anyway. It looks for news every 45 seconds while running, except from 3am to 8am Central, so the database can sleep (`src/lib/look-again.ts`). Anything from those hours arrives at 8am. On a Mac it keeps running after the window is closed, until Quit; on Windows closing the window quits it.
+The app isn't signed with an Apple or Microsoft certificate, so each computer warns the first time. On a Mac: System Settings, Privacy & Security, Open Anyway. It looks for news about every minute and a half while running, day and night, without waking the database (see [Notifications without the database](#notifications-without-the-database)). On a Mac it keeps running after the window is closed, until Quit; on Windows closing the window quits it.
 
 The app has its own right-click menu (`desktop/main.js`): spelling suggestions, cut, copy and paste, link addresses, and copying or saving a picture. It works inside an email too. Downloads ask where to save, and a picture attached to an email opens in a small window of the app, because the browser isn't let in to see it.
 
@@ -226,9 +226,19 @@ The inbox and everything behind it only open in the app (`src/proxy.ts`, `src/li
 
 Notifications are on in the app from the start and can be turned off in its menu. People hear about:
 
-- a reply from one of their contacts, once the inbox check (`/api/cron/track`) finds it. Four or more at once arrive as one
+- every new email in their inbox, replies from contacts included. Four or more at once arrive as one
 - a tag, or a new message in a team chat they are part of
 - emails waiting for approval (leads and super admins), and the answer (whoever asked)
+
+### Notifications without the database
+
+Neon bills for every hour the database is awake, and it only falls asleep after 5 quiet minutes. One laptop asking it for news all day would cost more than everything else together, so it isn't asked:
+
+- **New email** comes straight from Gmail. The app carries a sealed cookie (`src/lib/watch.ts`) with the person's encrypted Gmail key and where the last look ended. Only the server can open it, no page can read it, and it does nothing without that person's own sign-in. `/api/push/recent` looks at Gmail with it (`src/lib/new-mail.ts`).
+- **Tags, chat messages and approvals** are saved in `PushNote`, then Pusher tells the person's app to look now (`tellNews` in `src/lib/live.ts`, `src/components/useNews.ts`). Only the time goes through Pusher. This also works with the window closed on a Mac.
+- **Anything missed** is picked up with the first look after each quarter hour from 8am to 7pm Central, when the send job has just woken the database anyway. Without the `PUSHER_*` keys, tags and approvals arrive this way too, so up to 15 minutes late and not in the evening.
+
+Someone who is removed from SPARK can still hear about their own new email until the next time the database is asked: 15 minutes by day, the next morning otherwise.
 
 Where a browser is allowed in, notifications are turned on per browser from its menu, and signing out turns them off. There is nothing to set up: the key pair browsers ask for is worked out from `ENCRYPTION_KEY`. Change that and those browsers have to turn them on again.
 
@@ -335,7 +345,7 @@ Vercel **Hobby** only allows daily crons, so use a free external scheduler such 
 | `https://YOUR-APP.vercel.app/api/cron/send` | every 15 minutes, 8am-6:45pm Central |
 | `https://YOUR-APP.vercel.app/api/cron/track` | every 30 minutes, 8am-6:30pm Central |
 
-**Why not all day:** Neon's free plan includes 100 compute hours a month, which is about 400 hours awake at the smallest size, and it stays up for 5 minutes after every visit. A job every 5 minutes around the clock would use about 183. The schedule above uses roughly 40 and leaves the rest for people. Set the compute's maximum size to 0.25 CU in Neon so it can't scale up. Open tabs also stop refreshing when hidden or left alone for 10 minutes.
+**Why not more often:** Neon bills for every hour awake, about 2.7 cents at the smallest size, and the database stays up for 5 minutes after every visit. A job every 2 minutes keeps it up around the clock, about $20 a month. The schedule above costs about $3. SPARK also turns away calls outside the first 3 minutes of each quarter or half hour, and any from 7pm to 8am, before they wake the database (`jobDue` in `src/lib/scheduler.ts`), so start the jobs on the hour. `?wait=1` always runs. Set the compute's maximum size to 0.25 CU in Neon so it can't scale up. Open tabs also stop refreshing when hidden or left alone for 10 minutes.
 
 On **Vercel Pro** you can instead add `crons` to `vercel.json` (Vercel sends `Authorization: Bearer $CRON_SECRET` automatically when `CRON_SECRET` is set):
 

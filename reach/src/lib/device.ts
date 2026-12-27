@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { api } from './client-api';
+import { NEWS_COOKIE, WATCH_PATH } from './news-cookie';
 
 /** Set by the desktop app (desktop/preload.js) and missing in a browser. */
 interface DesktopApp {
@@ -109,6 +110,15 @@ export async function forgetBrowser(): Promise<void> {
     await sub.unsubscribe();
   }
   set({ alerts: 'off' });
+}
+
+/** Something is waiting: have the app look now, not at its next turn. `at` is what makes it ask further than its memory. */
+export async function lookNow(at: number): Promise<void> {
+  const app = desktop();
+  if (!app || !(await app.alerts())) return;
+  document.cookie = `${NEWS_COOKIE}=${at}; path=${WATCH_PATH}; max-age=86400; samesite=lax`;
+  // Turning on what is on already makes it look. Every version of the app can do that.
+  await app.alerts(true);
 }
 
 /** The number on the app's icon. */

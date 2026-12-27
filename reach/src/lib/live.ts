@@ -34,6 +34,18 @@ export function liveFor(kind: ChatKind, id: string): Live | null {
   return k && { key: k.key, cluster: k.cluster, channel: channelFor(kind, id) };
 }
 
+/** One for each person, so their app hears that there is a notification without asking the database all day. */
+const newsChannel = (userId: string) => `private-user-${userId}`;
+export function newsFor(userId: string): Live | null {
+  const k = keys();
+  return k && { key: k.key, cluster: k.cluster, channel: newsChannel(userId) };
+}
+/** Pusher's proof for someone's own channel. Null for anyone else's. */
+export function admitToNews(userId: string, socketId: string, channel: string): { auth: string } | null {
+  const k = keys();
+  return k && channel === newsChannel(userId) ? { auth: `${k.key}:${sign(k.secret, `${socketId}:${channel}`)}` } : null;
+}
+
 export const sign = (secret: string, text: string) => createHmac('sha256', secret).update(text).digest('hex');
 
 /** Pusher's proof that this person may join. Only call it after checking that they may open the chat. */
@@ -50,11 +62,10 @@ export function eventQuery(k: { id: string; key: string; secret: string }, body:
   return `${query}&auth_signature=${sign(k.secret, `POST\n/apps/${k.id}/events\n${query}`)}`;
 }
 
-/** Tell everyone with this chat open to fetch it again. Never throws: the message is already saved. */
-export async function nudge(kind: ChatKind, id: string, by: string): Promise<void> {
+async function trigger(name: string, channels: string[], data: object): Promise<void> {
   const k = keys();
   if (!k) return;
-  const body = JSON.stringify({ name: 'changed', channels: [channelFor(kind, id)], data: JSON.stringify({ by }) });
+  const body = JSON.stringify({ name, channels, data: JSON.stringify(data) });
   try {
     const res = await fetch(`https://api-${k.cluster}.pusher.com/apps/${k.id}/events?${eventQuery(k, body, Math.floor(Date.now() / 1000))}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(4_000) });
     if (!res.ok) process.stderr.write(`live chat: Pusher answered ${res.status}\n`);
@@ -62,3 +73,9 @@ export async function nudge(kind: ChatKind, id: string, by: string): Promise<voi
     process.stderr.write(`live chat: ${err instanceof Error ? err.message : String(err)}\n`);
   }
 }
+
+/** Tell everyone with this chat open to fetch it again. Never throws: the message is already saved. */
+export const nudge = (kind: ChatKind, id: string, by: string) => trigger('changed', [channelFor(kind, id)], { by });
+
+/** Tell these people's apps to look now. Only says when, never what. */
+export const tellNews = (userIds: readonly string[]) => trigger('news', userIds.map(newsChannel), { at: Date.now() });

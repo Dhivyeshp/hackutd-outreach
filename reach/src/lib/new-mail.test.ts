@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { mailPushes } from './new-mail';
 
-const mail = (n: number) => Array.from({ length: n }, (_, i) => ({ thread: `t${i}`, from: `P${i}`, subject: `S${i}`, contact: i === 1 ? 'c1' : null }));
+const mail = (n: number) => Array.from({ length: n }, (_, i) => ({ thread: `t${i}`, from: `P${i}`, subject: `S${i}` }));
 
 describe('mailPushes', () => {
-  it('gives a few emails one each, opening the contact when there is one', () => {
-    expect(mailPushes(mail(2), 2)).toEqual([{ title: 'P0', body: 'S0', url: '/mail/t0', tag: 'mail-t0' }, { title: 'P1', body: 'S1', url: '/c/c1', tag: 'contact-c1' }]);
+  it('gives a few emails one each', () => {
+    expect(mailPushes(mail(2), 2)).toEqual([{ title: 'P0', body: 'S0', url: '/mail/t0', tag: 'mail-t0' }, { title: 'P1', body: 'S1', url: '/mail/t1', tag: 'mail-t1' }]);
     expect(mailPushes([], 0)).toEqual([]);
   });
   it('makes one out of many', () => {

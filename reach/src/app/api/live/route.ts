@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { requireUser } from '@/lib/auth';
+import { requireSelf, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
-import { admit, parseChannel } from '@/lib/live';
+import { admit, admitToNews, parseChannel } from '@/lib/live';
 import { sharedChat } from '@/lib/mail-chat';
 import { openTo } from '@/lib/roles';
 
@@ -10,8 +10,13 @@ const schema = z.object({ socketId: z.string().regex(/^\d+\.\d+$/).max(64), chan
 
 /** Let someone into a chat's live channel, if they may open that chat. */
 export const POST = handle(async (req: Request) => {
-  const user = await requireUser();
   const { socketId, channel } = await parseBody(req, schema);
+  if (channel.startsWith('private-user-')) {
+    const pass = admitToNews((await requireSelf()).id, socketId, channel);
+    if (!pass) throw new HttpError(404, 'No such channel');
+    return ok(pass);
+  }
+  const user = await requireUser();
   const chat = parseChannel(channel);
   if (!chat) throw new HttpError(404, 'No such chat');
   if (chat.kind === 'mail') await sharedChat(user, chat.id);

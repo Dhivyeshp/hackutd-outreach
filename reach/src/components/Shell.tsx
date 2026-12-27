@@ -15,6 +15,7 @@ import { SignatureBox } from './Signature';
 import { Dot, TagPicker } from './Tags';
 import { NoTeam } from './NoTeam';
 import { Toast } from './Toast';
+import { useNews } from './useNews';
 import { Tour, wasClosed } from './Tour';
 import { TEAM, type Kind } from '@/lib/kind';
 import { badge, checkAlerts, forgetBrowser, onOpen } from '@/lib/device';
@@ -129,6 +130,7 @@ function Frame({ children }: { children: ReactNode }) {
   const later = useLater().list?.length ?? 0;
   const inbox = useInboxCount();
   useEffect(() => void checkAlerts(), []);
+  useNews(user.news);
   useEffect(() => badge(inbox), [inbox]);
   const router = useRouter();
   useEffect(() => onOpen((url) => router.push(url)), [router]);

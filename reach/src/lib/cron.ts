@@ -1,6 +1,7 @@
 import { after } from 'next/server';
 import { requireCron } from './auth';
 import { handle, ok } from './http';
+import { jobDue } from './scheduler';
 import { recordCronRun, type JobName } from './settings';
 
 /**
@@ -11,8 +12,10 @@ import { recordCronRun, type JobName } from './settings';
 export function cronHandler<T>(name: JobName, run: () => Promise<T>) {
   return handle(async (req: Request) => {
     requireCron(req);
+    const wait = new URL(req.url).searchParams.get('wait') === '1';
+    if (!wait && !jobDue(name, new Date())) return ok({ accepted: false, job: name, reason: 'Not due yet' }, { status: 202 });
     await recordCronRun(name);
-    if (new URL(req.url).searchParams.get('wait') === '1') return ok(await run());
+    if (wait) return ok(await run());
 
     after(async () => {
       try {

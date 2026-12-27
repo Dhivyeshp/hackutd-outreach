@@ -35,6 +35,16 @@ export function minutesIntoDay(now: Date, timeZone = DEFAULT_TZ): number | null 
   return (localHour(now, timeZone) - WINDOW_START_HOUR) * 60 + now.getUTCMinutes();
 }
 
+const LATE_MIN = 3;
+/**
+ * Whether a call from the outside scheduler counts. One that comes too often, or at night, is turned away before it wakes the
+ * database, so a wrong setting over there can't run up the bill.
+ */
+export function jobDue(job: 'send' | 'track', now: Date): boolean {
+  const m = minutesIntoDay(now);
+  return m !== null && m % (job === 'send' ? SEND_EVERY_MIN : TRACK_EVERY_MIN) < LATE_MIN;
+}
+
 /** Random 8-16s gap between sends. */
 export function gapMs(rand: () => number = Math.random): number {
   return GAP_MIN_MS + Math.floor(rand() * (GAP_MAX_MS - GAP_MIN_MS + 1));

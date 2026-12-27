@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { admit, eventQuery, liveFor, nudge, parseChannel, sign } from './live';
+import { admit, admitToNews, eventQuery, liveFor, nudge, newsFor, parseChannel, sign, tellNews } from './live';
 import { typingLine } from './typing';
 
 // The worked examples from Pusher's own docs.
@@ -46,6 +46,18 @@ describe('live chat', () => {
     vi.stubGlobal('fetch', fetched);
     await nudge('contact', 'c1', 'u1');
     expect(JSON.parse(fetched.mock.calls[0][1].body)).toEqual({ name: 'changed', channels: ['presence-contact-c1'], data: '{"by":"u1"}' });
+  });
+  it('lets people hear only their own notifications, and never says what they are', async () => {
+    setKeys();
+    const mine = newsFor('u1')!.channel;
+    expect(admitToNews('u1', '1.1', mine)).toEqual({ auth: `${DOCS.key}:${sign(DOCS.secret, `1.1:${mine}`)}` });
+    expect(admitToNews('u2', '1.1', mine)).toBeNull();
+    const fetched = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetched);
+    await tellNews(['u1', 'u2']);
+    const sent = JSON.parse(fetched.mock.calls[0][1].body);
+    expect(sent).toMatchObject({ name: 'news', channels: ['private-user-u1', 'private-user-u2'] });
+    expect(Object.keys(JSON.parse(sent.data))).toEqual(['at']);
   });
   it('only knows its own channels', () => {
     expect(parseChannel('presence-contact-abc')).toEqual({ kind: 'contact', id: 'abc' });
