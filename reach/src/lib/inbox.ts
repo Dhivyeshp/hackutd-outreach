@@ -11,7 +11,8 @@ import { ownChat } from './mail-chat';
 import { forgetFiles, pickedFiles } from './mail-files';
 import { buildMime, toBase64Url } from './mime';
 import { visibleTo } from './roles';
-import { textToHtml } from './template';
+import { withQuote } from './quote';
+import { signed } from './signature';
 import { isFrom, receivedAt } from './tracker';
 
 /** Someone's own Gmail, shown to them and nobody else. SPARK only reads it: stars, labels and what is unread stay as they are in Gmail. */
@@ -185,10 +186,11 @@ export async function startChat(user: User, id: string) {
 }
 
 /** Answer an ordinary email from your own inbox. Conversations with SPARK contacts are answered on the contact's page, where they are tracked. */
-export async function answerMail(user: User, id: string, text: string, lastId: string, copies: Copies = NO_COPIES, fileIds: readonly string[] = []): Promise<{ to: string }> {
+export async function answerMail(user: User, id: string, text: string, lastId: string, copies: Copies = NO_COPIES, fileIds: readonly string[] = [], sign = false): Promise<{ to: string }> {
   connected(user);
   if (await prisma.contact.findFirst({ where: { gmailThreadId: id, assignedToId: user.id }, select: { id: true } })) throw new HttpError(409, 'This is one of your SPARK contacts. Open them to reply');
   const files = await pickedFiles(user.id, fileIds);
+  const body = await signed(user.id, text, sign);
   return withGmail(user, async (gmail) => {
     const { messages, writable } = await openMail(gmail, id);
     const last = messages.at(-1);
@@ -207,8 +209,7 @@ export async function answerMail(user: User, id: string, text: string, lastId: s
         ...others,
         files,
         subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
-        text,
-        html: textToHtml(text),
+        ...withQuote(body, last, user.timezone),
         ...(messageId ? { inReplyTo: messageId, references: oneLine(`${headerValue(last.payload, 'References')} ${messageId}`) } : {}),
       }),
     );

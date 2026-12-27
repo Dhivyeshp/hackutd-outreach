@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { api } from './client-api';
 import type { ChatFileInfo } from './file-types';
-import { draftOf, dropDraft, saveDraft, say, SENT_EVENT, type Outgoing } from './outbox';
+import { assertFree, openDraft, restore, type Along } from './draft';
+import { dropDraft, saveDraft, say, SENT_EVENT, type Outgoing } from './outbox';
 import { sayWhen } from './when';
 
 /** One of your own emails that is set for later. */
@@ -82,23 +83,16 @@ export const sendNow = (l: Later) =>
     return `Sent to ${l.who}.`;
   });
 
-/** Opens the new-email window. */
-export const COMPOSE_EVENT = 'spark:compose';
 /** Puts the draft back where it was written, with its files and copies. */
 export const takeBack = (l: Later) =>
   attempt(l, async () => {
     const fresh = l.draft.startsWith('new.');
-    const open = draftOf('new.id');
-    if (fresh && open && (draftOf(`new.${open}`) || draftOf(`new.${open}.head`))) throw new Error("Send or discard the new email you're writing first, then take this one back.");
-    const d = await post<{ text: string; cc: string[]; bcc: string[]; files: ChatFileInfo[]; to?: string; subject?: string }>({ action: 'back', id: l.id });
-    saveDraft(l.draft, d.text);
-    saveDraft(`${l.draft}.copies`, d.cc.length || d.bcc.length ? JSON.stringify({ cc: d.cc, bcc: d.bcc }) : '');
-    saveDraft(`${l.draft}.files`, d.files.length ? JSON.stringify(d.files) : '');
-    window.dispatchEvent(new CustomEvent(SENT_EVENT, { detail: l.draft }));
-    if (fresh) {
-      saveDraft(`${l.draft}.head`, JSON.stringify({ to: d.to, subject: d.subject }));
-      saveDraft('new.id', l.draft.slice(4));
-      window.dispatchEvent(new Event(COMPOSE_EVENT));
+    if (fresh) assertFree();
+    const { cc, bcc, ...d } = await post<{ text: string; cc: string[]; bcc: string[]; files: ChatFileInfo[]; to?: string[]; subject?: string; forward?: Along }>({ action: 'back', id: l.id });
+    if (fresh) openDraft({ ...d, copies: { cc, bcc } }, l.draft.slice(4));
+    else {
+      restore(l.draft, { ...d, copies: { cc, bcc } });
+      window.dispatchEvent(new CustomEvent(SENT_EVENT, { detail: l.draft }));
     }
     return "Taken back. It's a draft again.";
   });

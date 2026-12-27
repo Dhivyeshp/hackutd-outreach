@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressOf, attachmentNames, extractText, headerValue, richBody } from './gmail-parse';
+import { addressOf, attachedFiles, extractText, headerValue, richBody } from './gmail-parse';
 
 const b64 = (s: string) => Buffer.from(s).toString('base64url');
 
@@ -37,12 +37,12 @@ describe('richBody', () => {
   it('points inline pictures at our own address and lists the ones the text never places', () => {
     const payload = { mimeType: 'multipart/related', parts: [html('<img src="cid:Logo%401"><img src="cid:gone">'), picture('1', 'logo@1', 'logo.png'), picture('2', '', 'booth.png')] };
     expect(richBody(payload, src)).toEqual({ html: '<img src="/pic/1"><img src="cid:gone">', pictures: [{ src: '/pic/2', name: 'booth.png' }] });
-    expect(attachmentNames(payload)).toEqual([]);
+    expect(attachedFiles(payload).map((f) => f.name)).toEqual([]);
   });
   it('never treats an SVG as a picture', () => {
     const payload = { mimeType: 'multipart/mixed', parts: [html('hi'), { partId: '1', mimeType: 'image/svg+xml', filename: 'x.svg', body: { attachmentId: 'a' } }] };
     expect(richBody(payload, src).pictures).toEqual([]);
-    expect(attachmentNames(payload)).toEqual(['x.svg']);
+    expect(attachedFiles(payload).map((f) => f.name)).toEqual(['x.svg']);
   });
   it('has no HTML for a plain email', () => {
     expect(richBody({ mimeType: 'text/plain', body: { data: b64('hi') } }, src)).toEqual({ html: null, pictures: [] });

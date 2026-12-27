@@ -4,7 +4,7 @@ export interface MessagePart {
   filename?: string | null;
   mimeType?: string | null;
   partId?: string | null;
-  body?: { data?: string | null; attachmentId?: string | null } | null;
+  body?: { data?: string | null; attachmentId?: string | null; size?: number | null } | null;
   parts?: MessagePart[] | null;
   headers?: { name?: string | null; value?: string | null }[] | null;
 }
@@ -44,15 +44,16 @@ export function readableText(payload: MessagePart | undefined | null): string {
 
 const allParts = (p: MessagePart): MessagePart[] => [p, ...(p.parts ?? []).flatMap(allParts)];
 
+export const partsOf = (payload: MessagePart | undefined | null): MessagePart[] => (payload ? allParts(payload) : []);
+
 /** The picture formats every browser shows. SVG is left out because it can carry scripts. */
 export const isPicture = (p: MessagePart): boolean => /^image\/(png|jpe?g|gif|webp)$/i.test(p.mimeType ?? '') && !!p.partId;
 
 export const findPart = (payload: MessagePart | undefined | null, partId: string): MessagePart | undefined => (payload ? allParts(payload).find((p) => p.partId === partId) : undefined);
 
-/** Files to name under the email. Pictures are shown instead. */
-export function attachmentNames(payload: MessagePart | undefined | null): string[] {
-  return payload ? allParts(payload).filter((p) => p.filename && !isPicture(p)).map((p) => p.filename!) : [];
-}
+/** Files to offer under the email. Pictures are shown instead. */
+export const attachedFiles = (payload: MessagePart | undefined | null): { part: string; name: string; size: number }[] =>
+  partsOf(payload).filter((p) => p.filename && p.partId && !isPicture(p)).map((p) => ({ part: p.partId!, name: p.filename!, size: p.body?.size ?? 0 }));
 
 /** Bigger than this is a newsletter or worse, and the plain text reads better. */
 const MAX_HTML = 500_000;

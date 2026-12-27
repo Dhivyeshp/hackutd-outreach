@@ -114,7 +114,7 @@ export function saveDraft(id: string, text: string) {
   }
 }
 /** An email with everything on it: its text, copies, files, and who it's to. */
-export const dropDraft = (id: string) => ['', '.copies', '.files', '.head'].forEach((k) => saveDraft(id + k, ''));
+export const dropDraft = (id: string) => ['', '.copies', '.files', '.head', '.forward'].forEach((k) => saveDraft(id + k, ''));
 export function forgetDrafts() {
   try {
     Object.keys(sessionStorage).filter((k) => k.startsWith(KEY)).forEach((k) => sessionStorage.removeItem(k));

@@ -11,6 +11,7 @@ import { DevMode, stopViewing } from './DevMode';
 import { KindBoundary, KindProvider, useInboxCount, useKind, useWaiting } from './KindContext';
 import { Glyph, type Icon } from './Glyph';
 import { useKeys } from './Mailbox';
+import { SignatureBox } from './Signature';
 import { Dot, TagPicker } from './Tags';
 import { NoTeam } from './NoTeam';
 import { Toast } from './Toast';
@@ -19,7 +20,9 @@ import { TEAM, type Kind } from '@/lib/kind';
 import { badge, checkAlerts, forgetBrowser, onOpen } from '@/lib/device';
 import { loadTags, useTags } from '@/lib/tags';
 import { checkUnread, useUnread } from '@/lib/mailbox';
-import { COMPOSE_EVENT, loadLater, useLater } from '@/lib/later';
+import { COMPOSE_EVENT } from '@/lib/draft';
+import { loadLater, useLater } from '@/lib/later';
+import { editSignature } from '@/lib/sign';
 import { forgetDrafts, say } from '@/lib/outbox';
 import { poll } from '@/lib/poll';
 import type { ShellUser } from '@/lib/shell-user';
@@ -41,6 +44,11 @@ const MAIL: NavItem[] = [
   { href: '/?box=scheduled', label: 'Scheduled', k: 'L', icon: 'later' },
   { href: '/?box=drafts', label: 'Drafts', k: 'D', icon: 'draft' },
   { href: '/?box=all', label: 'All mail', k: 'M', icon: 'all' },
+];
+/** Behind More, like in Gmail. */
+const MORE: NavItem[] = [
+  { href: '/?box=spam', label: 'Spam', k: 'X', icon: 'spam' },
+  { href: '/?box=trash', label: 'Trash', k: 'Z', icon: 'trash' },
 ];
 const OUTREACH: NavItem[] = [
   { href: '/contacts', label: 'Contacts', k: 'P', icon: 'people' },
@@ -124,9 +132,15 @@ function Frame({ children }: { children: ReactNode }) {
   useEffect(() => badge(inbox), [inbox]);
   const router = useRouter();
   useEffect(() => onOpen((url) => router.push(url)), [router]);
+  const [more, setMore] = useState(false);
   const [composing, setComposing] = useState(false);
+  // A new one when another email takes over the window.
+  const [windowNo, setWindowNo] = useState(0);
   useEffect(() => {
-    const open = () => setComposing(true);
+    const open = () => {
+      setWindowNo((n) => n + 1);
+      setComposing(true);
+    };
     window.addEventListener(COMPOSE_EVENT, open);
     return () => window.removeEventListener(COMPOSE_EVENT, open);
   }, []);
@@ -164,7 +178,7 @@ function Frame({ children }: { children: ReactNode }) {
   useKeys({ c: composing ? undefined : compose, '/': () => (find.current?.offsetParent ? find.current.focus() : openSearch()) });
 
   // G then a letter goes to a page. Caught first, so the letter doesn't also do what it does on this screen.
-  const pages = [...MAIL, ...OUTREACH, ...leadPages];
+  const pages = [...MAIL, ...MORE, ...OUTREACH, ...leadPages];
   const goTo = useRef<(k: string) => boolean>(() => false);
   useEffect(() => {
     goTo.current = (k) => {
@@ -217,9 +231,12 @@ function Frame({ children }: { children: ReactNode }) {
       </Link>
     );
   };
+  const inMore = MORE.some((i) => i.href === current);
   const nav = (small: boolean) => (
     <nav aria-label="Main" className={small ? '' : 'px-2'}>
       {MAIL.map((i) => link(i, small))}
+      {!small && !inMore && <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="mb-0.5 flex h-9 w-full items-center gap-4 rounded-full px-4 hover:bg-black/[0.06]"><span className={more ? 'rotate-180' : ''}><Glyph name="more" /></span>{more ? 'Less' : 'More'}</button>}
+      {((more && !small) || inMore) && MORE.map((i) => link(i, small))}
       {small ? <hr className="mx-4 my-3 border-black/10" /> : <p className="pb-1.5 pl-4 pt-5 text-[13px] font-medium">Outreach</p>}
       {OUTREACH.map((i) => link(i, small))}
       {tags.length > 0 && !small && <p className="pb-1.5 pl-4 pt-5 text-[13px] font-medium">Tags</p>}
@@ -259,6 +276,7 @@ function Frame({ children }: { children: ReactNode }) {
   const settings = (
     <>
       <button type="button" className={item} onClick={showTour}>Show me around</button>
+      {!user.viewed && <button type="button" className={item} onClick={() => { drawer.current?.close(); editSignature(); }}>Signature</button>}
       {user.isAdmin && !user.viewed && <button type="button" className={item} onClick={() => { drawer.current?.close(); setDev(true); }}>Dev mode</button>}
       <InstallButton className="w-full rounded-full px-4 py-1.5 text-left hover:bg-black/[0.06]" />
       <AlertsButton className="w-full rounded-full px-4 py-1.5 text-left hover:bg-black/[0.06]" />
@@ -271,7 +289,7 @@ function Frame({ children }: { children: ReactNode }) {
       {user.viewed && <Viewing user={user} />}
       <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2 md:hidden">
         <button type="button" aria-label="Menu" className="p-1.5" onClick={() => drawer.current?.showModal()}><Glyph name="menu" /></button>
-        <span className="font-bold">{search ? 'Search' : ([...MAIL, ...OUTREACH, ...LEAD].find((i) => i.href === current)?.label ?? tags.find((t) => current === `/tags/${t.id}`)?.name ?? 'Email')}</span>
+        <span className="font-bold">{search ? 'Search' : ([...MAIL, ...MORE, ...OUTREACH, ...LEAD].find((i) => i.href === current)?.label ?? tags.find((t) => current === `/tags/${t.id}`)?.name ?? 'Email')}</span>
         <button type="button" className="ml-auto p-1.5" aria-label="Search" onClick={openSearch}><Glyph name="search" /></button>
         <button type="button" className="p-1.5" aria-label="New email" onClick={compose}><Glyph name="write" /></button>
       </header>
@@ -336,9 +354,10 @@ function Frame({ children }: { children: ReactNode }) {
         )}
       </div>
       <CommandMenu pages={pages} />
-      {composing && <Compose team={ownMail && teams} reopen={() => setComposing(true)} onClose={() => setComposing(false)} />}
+      {composing && <Compose key={windowNo} team={ownMail && teams} reopen={() => setComposing(true)} onClose={() => setComposing(false)} />}
       {dev && <DevMode onClose={() => setDev(false)} onTour={(t) => { setDev(false); setTour({ tour: t, preview: true }); }} />}
       {tour && <Tour key={`${tour.tour}-${tour.preview}`} user={user} {...tour} onClose={() => setTour(null)} />}
+      <SignatureBox />
       <TagPicker />
       <Toast />
     </div>

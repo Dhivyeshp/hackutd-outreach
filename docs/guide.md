@@ -393,11 +393,17 @@ The change counts from their next click. Moving someone off a team does not move
 |---|---|---|
 | J / K, Enter, left / right | lists | move, open, change tab |
 | G then I, S or P | anywhere | go to Inbox, Sent or Contacts (leads also have A, R, T; admins O) |
+| G then X or Z | anywhere | go to Spam or Trash |
 | C, / or Cmd/Ctrl+K | anywhere | new email, search |
 | R, Cmd/Ctrl+Enter, Z | conversation | reply, send, undo send |
+| F | conversation | forward the last email |
 | E, H, M, Esc | conversation | no reply needed, put off a follow-up, team chat, back |
 
 **New email:** add contacts by name, or type a number like 50 to add that many people nobody has emailed yet. You see the filled-in template before anything goes, and a POC's request still goes to their lead first.
+
+**Write your own email:** **Write my own** in the same window takes up to 25 people in To, plus Cc and Bcc. At most one of them can be a contact nobody has emailed yet, because it counts as that contact's first email. **Signature** in the account menu is kept in `Setting` (`signature:<user id>`) and goes under new emails and replies, unless **Leave out** is clicked; templates and follow-ups keep their own ending.
+
+**Files and forwarding:** a click on a file under an email downloads it, always as a download and never opened by the browser itself. The arrow on an email (or F) forwards it as a new email with its text, pictures and files, up to 15 MB together. Only emails in your own Gmail can be forwarded. A reply carries the email it answers under it, as in Gmail; SPARK hides that part when it shows the conversation.
 
 **Send later:** the arrow beside Send (new emails, replies and follow-ups) offers the next morning, afternoon and Monday, or a date and time in the next 60 days between 8am and 6:45pm. The email is saved in `ScheduledMail` and the send cron hands it to Gmail within 15 minutes of that time, with SPARK closed and with automatic emails off. Until then it is under **Scheduled** (G then L) and in its conversation, where it can be moved, sent now or taken back as a draft. If the other person writes again first, or Gmail refuses it, it isn't sent: the writer is notified and the text is kept. Each one is tried once by itself.
 

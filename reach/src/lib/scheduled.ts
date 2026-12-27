@@ -11,40 +11,40 @@ import { pushTo } from './push';
 import { badTime } from './ready';
 import { visibleTo } from './roles';
 import { threadId } from './thread-id';
-import { assertMayWrite, writeNew } from './write-mail';
+import { assertMayWriteTo, hasWords, newMailFields, writeNew } from './write-mail';
 
 /** How many one person can have waiting. */
 const MOST = 100;
 const STALE_MS = 10 * 60_000;
 const BATCH = 100;
 
-const common = { text: z.string().trim().min(1, 'Write something first').max(10_000), files: fileIds.default([]), ...copiesSchema };
+const written = z.string().trim().min(1, 'Write something first').max(10_000);
+const common = { text: written, files: fileIds.default([]), sign: z.boolean().default(false), ...copiesSchema };
 /** The three ways to write an email yourself, each just as its own Send button would post it. */
 export const mailSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('new'), id: z.uuid(), to: z.string().trim().toLowerCase().max(254).pipe(z.email()), subject: z.string().trim().max(200).default(''), ...common }),
+  z.object({ type: z.literal('new'), ...newMailFields, ...common, text: z.string().trim().max(10_000) }).refine(hasWords, 'Write something first'),
   z.object({ type: z.enum(['reply', 'followup']), contact: z.string().min(1).max(64), lastId: z.string().min(1).max(100), ...common }),
   z.object({ type: z.literal('mail'), thread: threadId, lastId: threadId, ...common }),
 ]);
 export type OwnMail = z.infer<typeof mailSchema>;
 
+const kept = (s: ScheduledMail): OwnMail => mailSchema.parse(s.mail);
+
 /** What its unfinished version is kept under in the browser. */
 export const draftOf = (m: OwnMail) => (m.type === 'new' ? `new.${m.id}` : m.type === 'mail' ? `mail.${m.thread}` : m.contact);
-
-const contactAt = (email: string) => prisma.contact.findFirst({ where: { email: { equals: email, mode: 'insensitive' } }, include: { assignedTo: { select: { name: true, email: true } } } });
 
 function send(user: User, m: OwnMail): Promise<{ to: string }> {
   const copies = { cc: m.cc, bcc: m.bcc };
   if (m.type === 'new') return writeNew(user, { ...m, copies });
-  if (m.type === 'mail') return answerMail(user, m.thread, m.text, m.lastId, copies, m.files);
-  return writeBack(user, m.contact, m.type, m.text, m.lastId, copies, m.files);
+  if (m.type === 'mail') return answerMail(user, m.thread, m.text, m.lastId, copies, m.files, m.sign);
+  return writeBack(user, m.contact, m.type, m.text, m.lastId, copies, m.files, m.sign);
 }
 
 /** Says no now to what could never go, instead of tomorrow morning. Everything is checked again when it goes. */
 async function check(user: User, m: OwnMail): Promise<void> {
   if (!user.gmailConnected || !user.encryptedRefreshToken) throw new HttpError(409, 'Connect Gmail first', 'E_GMAIL_NOT_CONNECTED');
   if (m.type === 'new') {
-    const contact = await contactAt(m.to);
-    if (contact) await assertMayWrite(user, contact);
+    await assertMayWriteTo(user, m.to);
   } else if (m.type !== 'mail' && !(await prisma.contact.count({ where: { AND: [{ id: m.contact, assignedToId: user.id }, visibleTo(user)] } }))) {
     throw new HttpError(403, "Only this contact's POC can write to them, because it goes out from their inbox");
   }
@@ -70,7 +70,7 @@ export async function schedule(user: User, o: { mail: OwnMail; at: Date; who: st
 export async function listScheduled(userId: string) {
   const all = await prisma.scheduledMail.findMany({ where: { userId }, orderBy: { at: 'asc' } });
   return all.map((s) => {
-    const m = s.mail as unknown as OwnMail;
+    const m = kept(s);
     return { id: s.id, draft: s.draft, who: s.who, subject: s.subject, text: m.text, files: s.files.length, at: s.at, sending: !!s.startedAt && !s.problem, problem: s.problem, outdated: !!s.problem?.startsWith('A new email came in'), page: m.type === 'new' ? null : m.type === 'mail' ? `/mail/${m.thread}` : `/c/${m.contact}` };
   });
 }
@@ -96,18 +96,18 @@ export async function moveTo(user: User, id: string, at: Date): Promise<void> {
 export async function takeBack(user: User, id: string) {
   const s = await prisma.scheduledMail.findFirst({ where: { id, userId: user.id } });
   if (!s || !(await prisma.scheduledMail.deleteMany({ where: still(user.id, id) })).count) throw gone();
-  const m = s.mail as unknown as OwnMail;
-  return { draft: s.draft, text: m.text, cc: m.cc, bcc: m.bcc, files: await prisma.chatFile.findMany({ where: { id: { in: s.files }, ownerId: user.id }, ...fileInfo }), ...(m.type === 'new' ? { to: m.to, subject: m.subject } : {}) };
+  const m = kept(s);
+  return { draft: s.draft, text: m.text, cc: m.cc, bcc: m.bcc, files: await prisma.chatFile.findMany({ where: { id: { in: s.files }, ownerId: user.id }, ...fileInfo }), ...(m.type === 'new' ? { to: m.to, subject: m.subject, forward: m.forward } : {}) };
 }
 
 /** Hands one to Gmail. Whoever sets `startedAt` sends it, so two runs can't both. By itself it is only ever tried once. */
 async function hand(user: User, s: ScheduledMail, again = false): Promise<{ problem: string | null } | null> {
   const mine = await prisma.scheduledMail.updateMany({ where: again ? still(user.id, s.id) : { id: s.id, startedAt: null, problem: null, at: { lte: new Date() } }, data: { startedAt: new Date(), problem: null } });
   if (!mine.count) return null;
-  const m = s.mail as unknown as OwnMail;
+  const m = kept(s);
   try {
-    const contact = m.type === 'new' ? await contactAt(m.to) : null;
-    if (contact?.sentAt && contact.sentAt > s.createdAt) throw new HttpError(409, 'They were emailed from SPARK after you wrote this');
+    const { contacts } = m.type === 'new' ? await assertMayWriteTo(user, m.to) : { contacts: [] };
+    if (contacts.some((c) => c.sentAt && c.sentAt > s.createdAt)) throw new HttpError(409, 'They were emailed from SPARK after you wrote this');
     await send(user, m);
   } catch (e) {
     const problem = e instanceof Error ? e.message : String(e);

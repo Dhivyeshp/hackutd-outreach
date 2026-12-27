@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { draftPrompt } from './draft-reply';
-import { attachmentNames, readableText } from './gmail-parse';
+import { attachedFiles, readableText } from './gmail-parse';
 import { buildMime } from './mime';
 import { pingBody } from './ping';
 import { stripQuoted } from './reply';
@@ -14,7 +14,7 @@ describe('reading an email', () => {
     expect(readableText({ mimeType: 'multipart/mixed', parts: [html] })).toContain('Hello there');
     expect(readableText(html)).not.toContain('<');
   });
-  it('lists attachments however deep', () => expect(attachmentNames({ parts: [{ parts: [{ filename: 'deck.pdf' }] }, { filename: '' }] })).toEqual(['deck.pdf']));
+  it('lists attachments however deep', () => expect(attachedFiles({ parts: [{ parts: [{ partId: '0.1', filename: 'deck.pdf', body: { size: 9 } }] }, { partId: '1', filename: '' }] })).toEqual([{ part: '0.1', name: 'deck.pdf', size: 9 }]));
   it('drops a quote whose "wrote:" wrapped onto its own line', () =>
     expect(stripQuoted('Sounds good\n\nOn Mon, Dec 22, 2026 at 3:04 PM Kim Tran <kim@acmutd.co>\nwrote:\n\n> hi').trim()).toBe('Sounds good'));
 });

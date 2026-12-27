@@ -10,13 +10,14 @@ import { openTags, useTags, type Tagging } from '@/lib/tags';
 import { andOthers } from '@/lib/copies';
 import { AttachButton, AttachedFiles, useDraftFiles } from './Attach';
 import { CopyLine, useCopies } from './CopyLine';
-import { EmailThread, type ThreadEmail } from './EmailThread';
+import { EmailThread, forward, type ThreadEmail } from './EmailThread';
 import { useKeys } from './Mailbox';
 import { TagBar } from './Tags';
 import { TeamChat } from './TeamChat';
 import { ThreadBar } from './ThreadBar';
 import { LaterCard } from './Scheduled';
 import { SendButton } from './SendButton';
+import { SignatureLine, useSigning } from './Signature';
 import { linkCls, Loading, Notice } from './ui';
 
 interface Data {
@@ -45,6 +46,7 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
   const copying = useCopies(key, data?.answer?.others ?? []);
   const { reload } = copying;
   const attaching = useDraftFiles(key);
+  const signing = useSigning();
   const { reload: reloadFiles } = attaching;
   const box = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -85,7 +87,7 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
   const later = useLater().list?.find((l) => l.draft === key);
   const send = (at?: string) => {
     if (!data || !answer || !canSend || later) return;
-    const mail = { own: { type: 'mail' as const, thread: id }, subject: data.subject, id: key, who: andOthers(answer.to, copying.copies), url: `/api/mail/${id}`, page: `/mail/${id}`, body: { text, lastId: data.lastId, files: attaching.files.map((f) => f.id), ...copying.copies }, text };
+    const mail = { own: { type: 'mail' as const, thread: id }, subject: data.subject, id: key, who: andOthers(answer.to, copying.copies), url: `/api/mail/${id}`, page: `/mail/${id}`, body: { text, sign: signing.on, lastId: data.lastId, files: attaching.files.map((f) => f.id), ...copying.copies }, text };
     if (at) void sendAt(mail, at);
     else sendSoon(mail);
   };
@@ -116,7 +118,7 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
     setTab('chat');
     requestAnimationFrame(() => document.getElementById('team-message')?.focus());
   }
-  useKeys({ l: tagging && canTag ? () => openTags(tagging) : undefined, escape: back, u: back, m: comment, j: () => open(1), k: () => open(-1), a: answer && !outgoing ? () => { copying.everyone(); box.current?.focus(); } : undefined, r: answer && !outgoing ? () => box.current?.focus() : undefined });
+  useKeys({ l: tagging && canTag ? () => openTags(tagging) : undefined, escape: back, u: back, m: comment, f: data && !data.owner && data.emails.length ? () => forward(data.emails.at(-1)!) : undefined, j: () => open(1), k: () => open(-1), a: answer && !outgoing ? () => { copying.everyone(); box.current?.focus(); } : undefined, r: answer && !outgoing ? () => box.current?.focus() : undefined });
 
   if (!data) return error ? <div><ThreadBar back={back} /><div className="p-6"><Notice tone="red">{error}</Notice></div></div> : <Loading what="email" />;
   return (
@@ -131,7 +133,7 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
           <div>
             <h1 className="break-words pb-3 pt-5 font-sans text-[22px] font-normal leading-tight tracking-normal">{data.subject}</h1>
             {tagging && <div className="pb-2"><TagBar what={tagging} onOpen={() => openTags(tagging)} /></div>}
-            <EmailThread emails={data.emails} mine={data.owner ?? 'You'} outgoing={outgoing?.text} />
+            <EmailThread emails={data.emails} mine={data.owner ?? 'You'} outgoing={outgoing?.text} canForward={!data.owner} />
             {data.owner ? (
               <p className="py-4 text-sm text-muted">This is in {data.owner}&apos;s inbox, so only they can reply. Tell them what you think in the team chat.</p>
             ) : later && !outgoing ? (
@@ -156,6 +158,7 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
                     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat) send();
                   }}
                 />
+                <SignatureLine state={signing} className="px-5 pb-3" />
                 <AttachedFiles state={attaching} className="px-5 pb-3" />
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm"><SendButton disabled={!canSend} onSend={() => send()} onLater={send}>Send</SendButton><button type="button" className="glow px-4 py-1.5 font-medium" aria-busy={writing} disabled={writing} onClick={draft}>{writing ? 'Writing…' : 'Draft with AI'}</button><AttachButton state={attaching} />{data.prompt && <button type="button" className={quiet} disabled={writing} onClick={copy}>Copy for ChatGPT</button>}</div>
               </div>

@@ -14,7 +14,7 @@ export const LOOSE = { commentId: null, mailCommentId: null, campaignId: null };
 const gone = () => new HttpError(409, 'One of the files is gone. Attach it again', 'E_FILE_GONE');
 const contents = { select: { name: true, type: true, data: true }, orderBy: { createdAt: 'asc' } } satisfies Prisma.ChatFileFindManyArgs;
 
-function assertFits(sizes: readonly { size: number }[]) {
+export function assertFits(sizes: readonly { size: number }[]) {
   if (sizes.reduce((n, f) => n + f.size, 0) > MAX_MAIL) throw new HttpError(413, `Files on one email can be up to ${sizeText(MAX_MAIL)} together. Put bigger ones in Google Drive and paste the link`);
 }
 

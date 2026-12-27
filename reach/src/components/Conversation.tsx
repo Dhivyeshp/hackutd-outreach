@@ -12,11 +12,12 @@ import { andOthers } from '@/lib/copies';
 import { sendAt, useLater } from '@/lib/later';
 import { AttachButton, AttachedFiles, useDraftFiles } from './Attach';
 import { CopyLine, useCopies } from './CopyLine';
-import { EmailThread, type ThreadEmail } from './EmailThread';
+import { EmailThread, forward, type ThreadEmail } from './EmailThread';
 import { KeyButton, useKeys } from './Mailbox';
 import { ContactCard } from './MailList';
 import { LaterCard } from './Scheduled';
 import { SendButton } from './SendButton';
+import { SignatureLine, useSigning } from './Signature';
 import { TeamChat } from './TeamChat';
 import { TagBar } from './Tags';
 import { ThreadBar } from './ThreadBar';
@@ -61,6 +62,7 @@ export function Conversation({ id }: { id: string }) {
   const { reload } = copying;
   const attaching = useDraftFiles(id);
   const { reload: reloadFiles } = attaching;
+  const signing = useSigning();
 
   const router = useRouter();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -119,6 +121,7 @@ export function Conversation({ id }: { id: string }) {
     r: (canAnswer || canFollowUp) && !outgoing ? () => box.current?.focus() : undefined,
     a: canAnswer && !outgoing ? () => { copying.everyone(); box.current?.focus(); } : undefined,
     m: comment,
+    f: data?.mine && data.emails.length ? () => forward(data.emails.at(-1)!) : undefined,
     e: canAnswer && !data?.contact.answered && !busy ? () => put('answered') : undefined,
     h: canFollowUp && !busy ? () => put('later') : undefined,
   });
@@ -145,7 +148,7 @@ export function Conversation({ id }: { id: string }) {
   const later = useLater().list?.find((l) => l.draft === id);
   const send = (at?: string) => {
     if (!data || !canSend || later) return;
-    const mail = { own: { type: canAnswer ? ('reply' as const) : ('followup' as const), contact: id }, subject: `${canAnswer ? 'Reply' : 'Follow-up'} to ${data.contact.org || whoTo}`, id, who: canAnswer ? andOthers(whoTo, copying.copies) : whoTo, text, url: `/api/contacts/${id}/send`, page: `/c/${id}`, body: { type: canAnswer ? 'reply' : 'followup', text, lastId: data.lastId, files: attaching.files.map((f) => f.id), ...(canAnswer ? copying.copies : {}) } };
+    const mail = { own: { type: canAnswer ? ('reply' as const) : ('followup' as const), contact: id }, subject: `${canAnswer ? 'Reply' : 'Follow-up'} to ${data.contact.org || whoTo}`, id, who: canAnswer ? andOthers(whoTo, copying.copies) : whoTo, text, url: `/api/contacts/${id}/send`, page: `/c/${id}`, body: { type: canAnswer ? 'reply' : 'followup', text, sign: canAnswer && signing.on, lastId: data.lastId, files: attaching.files.map((f) => f.id), ...(canAnswer ? copying.copies : {}) } };
     if (at) void sendAt(mail, at);
     else sendSoon(mail);
   };
@@ -211,7 +214,7 @@ export function Conversation({ id }: { id: string }) {
                 {tagging && <div className="mt-3"><TagBar what={tagging} onOpen={() => openTags(tagging)} /></div>}
               </header>
               {data.problem && <Notice tone="red">{data.problem}</Notice>}
-              <EmailThread emails={data.emails} mine={writer ?? 'the POC'} outgoing={outgoing?.text} />
+              <EmailThread emails={data.emails} mine={writer ?? 'the POC'} outgoing={outgoing?.text} canForward={data.mine} />
               {!data.emails.length && !data.problem && (
                 <p>{c.status === 'QUEUED' || c.status === 'SENDING' ? 'The first email is on its way out.' : c.status === 'IN_REVIEW' ? 'The first email is waiting for approval, or for its POC to pick a send time.' : 'SPARK has not emailed them yet.'} You can already talk about them in the team chat.</p>
               )}
@@ -248,6 +251,7 @@ export function Conversation({ id }: { id: string }) {
                       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat) send();
                     }}
                   />
+                  {answering && <SignatureLine state={signing} className="px-5 pb-3" />}
                   <AttachedFiles state={attaching} className="px-5 pb-3" />
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm">
                     <SendButton disabled={!canSend} onSend={() => send()} onLater={send}>{answering ? 'Send reply' : 'Send follow-up'}</SendButton>

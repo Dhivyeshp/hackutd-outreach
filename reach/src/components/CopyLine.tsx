@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode, type Ref } from 'react';
 import { NO_COPIES, readAddresses, type Copies } from '@/lib/copies';
 import { draftOf, saveDraft } from '@/lib/outbox';
+import type { Person } from '@/lib/suggest';
 import { AddressInput } from './AddressInput';
 import { plural } from './ui';
 
@@ -55,37 +56,71 @@ export function CopyLine({ to, state: s }: { to: string; state: CopyState }) {
         <CopyButtons state={s} />
       </div>
       <CopyRows state={s} />
+      {(s.copies.cc.length > 0 || s.copies.bcc.length > 0) && <p className="pt-2 text-xs text-muted">The email you&apos;re answering goes along under yours, so everyone here can read it.</p>}
     </div>
   );
 }
 
-function Row({ field, state: s, wide }: { field: 'cc' | 'bcc'; state: CopyState; wide?: boolean }) {
-  const name = field === 'cc' ? 'Cc' : 'Bcc';
-  const list = s.copies[field];
-  const [text, setText] = useState(s.bad[field]);
+const Row = ({ field, state: s, wide }: { field: 'cc' | 'bcc'; state: CopyState; wide?: boolean }) => (
+  <AddressRow
+    id={`copy-${field}`}
+    name={field === 'cc' ? 'Cc' : 'Bcc'}
+    wide={wide}
+    list={s.copies[field]}
+    left={s.bad[field]}
+    not={[...s.copies.cc, ...s.copies.bcc]}
+    autoFocus={s.shown[field] && !s.copies[field].length}
+    onList={(list) => s.set({ ...s.copies, [field]: list })}
+    onLeft={(left) => s.setBad({ ...s.bad, [field]: left })}
+    className="mt-2 border-t border-line pt-2"
+  />
+);
+
+interface AddressRowProps {
+  id: string;
+  name: string;
+  wide?: boolean;
+  list: readonly string[];
+  /** Something typed that isn't an address yet. */
+  left: string;
+  not?: readonly string[];
+  autoFocus?: boolean;
+  placeholder?: string;
+  onList: (list: string[]) => void;
+  onLeft: (left: string) => void;
+  onPick?: (p: Person) => void;
+  className?: string;
+  children?: ReactNode;
+  ref?: Ref<HTMLInputElement>;
+}
+/** One line of addresses: each a chip once it is whole, with a field to type the next. */
+export function AddressRow({ id, name, wide, list, left, not = list, autoFocus, placeholder = 'Email address', onList, onLeft, onPick, className = '', children, ref }: AddressRowProps) {
+  const [text, setText] = useState(left);
   function take(value: string) {
     const { found, left } = readAddresses(value);
-    if (found.length) s.set({ ...s.copies, [field]: [...new Set([...list, ...found])] });
+    if (found.length) onList([...new Set([...list, ...found])]);
     setText(left);
-    s.setBad({ ...s.bad, [field]: left });
+    onLeft(left);
   }
   return (
-    <div className="mt-2 border-t border-line pt-2">
+    <div className={className}>
       <div className="flex flex-wrap items-center gap-1.5">
-        <label htmlFor={`copy-${field}`} className={`${wide ? 'mr-0.5 w-14' : 'w-8'} text-muted`}>{name}</label>
+        <label htmlFor={id} className={`${wide ? 'mr-0.5 w-14' : 'w-8'} text-muted`}>{name}</label>
         {list.map((a) => (
           <span key={a} className="flex max-w-full items-center gap-1.5 rounded-full bg-wash py-0.5 pl-3 pr-2">
             <span className="truncate">{a}</span>
-            <button type="button" aria-label={`Remove ${a}`} className="text-muted hover:text-ink" onClick={() => s.set({ ...s.copies, [field]: list.filter((x) => x !== a) })}>×</button>
+            <button type="button" aria-label={`Remove ${a}`} className="text-muted hover:text-ink" onClick={() => onList(list.filter((x) => x !== a))}>×</button>
           </span>
         ))}
         <AddressInput
-          id={`copy-${field}`}
-          not={[...s.copies.cc, ...s.copies.bcc]}
-          onPick={(p) => take(p.email)}
-          autoFocus={s.shown[field] && !list.length}
-          aria-invalid={!!s.bad[field]}
-          placeholder={list.length ? '' : 'Email address'}
+          ref={ref}
+          id={id}
+          not={not}
+          // Moving on right away would leave the field with what was typed so far still in it.
+          onPick={(p) => { take(p.email); if (onPick) requestAnimationFrame(() => onPick(p)); }}
+          autoFocus={autoFocus}
+          aria-invalid={!!left}
+          placeholder={list.length ? '' : placeholder}
           value={text}
           onType={(v) => (/[,;\n]/.test(v) ? take(v) : setText(v))}
           onPaste={(e) => {
@@ -101,12 +136,13 @@ function Row({ field, state: s, wide }: { field: 'cc' | 'bcc'; state: CopyState;
               e.preventDefault();
               take(text);
             }
-            if (e.key === 'Backspace' && !text && list.length) s.set({ ...s.copies, [field]: list.slice(0, -1) });
+            if (e.key === 'Backspace' && !text && list.length) onList(list.slice(0, -1));
             if (e.key === 'Escape') e.currentTarget.blur();
           }}
         />
+        {children}
       </div>
-      {s.bad[field] && <p role="alert" className="pt-1 text-red-700">&quot;{s.bad[field]}&quot; isn&apos;t an email address. Fix or remove it to send.</p>}
+      {left && <p role="alert" className="pt-1 text-red-700">&quot;{left}&quot; isn&apos;t an email address. Fix or remove it to send.</p>}
     </div>
   );
 }

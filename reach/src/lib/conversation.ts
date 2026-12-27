@@ -1,19 +1,21 @@
 import type { Contact, User } from '@prisma/client';
 import { z } from 'zod';
-import { isPlainHtml, textToHtml, appendFooter, renderTemplate } from './template';
+import { isPlainHtml, appendFooter, renderTemplate } from './template';
 import { andOthers, NO_COPIES, tidyCopies, type Copies } from './copies';
 import { prisma } from './db';
 import { getCampaign, pauseEveryone, pauseUser } from './engine';
 import { followUpDue } from './follow-up';
 import { GmailClient, GmailError } from './gmail';
-import { addressOf, attachmentNames, findPart, headerValue, isPicture, people, readableText, richBody } from './gmail-parse';
+import { addressOf, attachedFiles, findPart, headerValue, isPicture, people, readableText, richBody } from './gmail-parse';
 import { HttpError } from './http';
 import { forgetFiles, pickedFiles } from './mail-files';
 import { buildMime, toBase64Url } from './mime';
+import { withQuote } from './quote';
 import { stripQuoted } from './reply';
 import { visibleTo } from './roles';
 import { senderOf } from './sender';
 import { addQuota } from './settings';
+import { signed } from './signature';
 import { isStaging } from './staging';
 import { isAutomatic, isFrom, isTeammate, openThread, receivedAt } from './tracker';
 
@@ -22,6 +24,7 @@ export interface Email {
   mine: boolean;
   /** From the POC or anyone else at HackUTD. */
   ours: boolean;
+  subject: string;
   from: string;
   to: string;
   cc: string;
@@ -31,7 +34,9 @@ export interface Email {
   html: string | null;
   forwarded: boolean;
   pictures: { src: string; name: string }[];
+  /** Only the names, for a window still open on the version before `files`. */
   attachments: string[];
+  files: { name: string; size: number; src: string }[];
   automatic: boolean;
 }
 export type Raw = Awaited<ReturnType<typeof openThread>>[number];
@@ -43,20 +48,25 @@ const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 export function toEmail(m: Raw, poc: Pick<User, 'email'>, contactEmail: string, pictureUrl: string): Email {
   const full = readableText(m.payload).trim();
   const mine = isFrom(m, poc);
+  const forwarded = /^\s*fwd?:/i.test(headerValue(m.payload, 'Subject'));
+  const files = attachedFiles(m.payload);
   const { html, pictures } = richBody(m.payload, (part) => `${pictureUrl}?m=${m.id}&p=${part}`);
   return {
     id: m.id ?? '',
     mine,
     ours: mine || isTeammate(m, contactEmail),
+    subject: headerValue(m.payload, 'Subject'),
     from: headerValue(m.payload, 'From'),
     to: headerValue(m.payload, 'To'),
     cc: headerValue(m.payload, 'Cc'),
     at: receivedAt(m.internalDate),
-    text: stripQuoted(full).replace(/\n{3,}/g, '\n\n').trim() || full,
-    html: html && !(mine && isPlainHtml(html)) ? html : null,
-    forwarded: /^\s*fwd?:/i.test(headerValue(m.payload, 'Subject')),
+    text: (!forwarded && stripQuoted(full).replace(/\n{3,}/g, '\n\n').trim()) || full,
+    // What SPARK wrote says the same as its text, once the quote under it is gone. A forward is all about what is under it.
+    html: html && !(mine && !forwarded && isPlainHtml(html)) ? html : null,
+    forwarded,
     pictures,
-    attachments: attachmentNames(m.payload),
+    attachments: files.map((f) => f.name),
+    files: files.map((f) => ({ name: f.name, size: f.size, src: `${pictureUrl}?m=${m.id}&p=${f.part}` })),
     automatic: isAutomatic(m),
   };
 }
@@ -98,16 +108,29 @@ const MAX_PICTURE = 4_000_000;
 
 export const pictureQuery = z.object({ m: z.string().regex(/^\w{1,64}$/), p: z.string().regex(/^[\d.]{1,32}$/) });
 
-/** One picture out of this conversation, and nothing else from the POC's inbox. */
+/** In pieces, because Vercel only limits answers that come in one. */
+function inPieces(data: Buffer): ReadableStream<Uint8Array> {
+  let at = 0;
+  return new ReadableStream({
+    pull(c) {
+      if (at >= data.length) return c.close();
+      c.enqueue(new Uint8Array(data.subarray(at, (at += 1_000_000))));
+    },
+  });
+}
+
+/** One picture or file out of this conversation, and nothing else from the POC's inbox. */
 export async function readPicture(poc: User | null, threadId: string | null, messageId: string, partId: string): Promise<Response> {
-  const missing = new HttpError(404, "This picture isn't here any more");
+  const missing = new HttpError(404, "This file isn't here any more");
   if (!threadId || !poc?.encryptedRefreshToken || !poc.gmailConnected) throw missing;
   return withGmail(poc, async (gmail) => {
     const m = await gmail.getMessage(messageId);
     const part = m.threadId === threadId ? findPart(m.payload, partId) : undefined;
-    if (!part || !isPicture(part)) throw missing;
+    if (!part || (!isPicture(part) && !part.filename)) throw missing;
     const data = Buffer.from(part.body?.data ?? (part.body?.attachmentId ? await gmail.getAttachment(messageId, part.body.attachmentId) : ''), 'base64url');
     if (!data.length) throw missing;
+    // Never shown by the browser itself: it comes from a stranger, whatever it says it is.
+    if (!isPicture(part)) return new Response(inPieces(data), { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'private, no-store' } });
     if (data.length > MAX_PICTURE) throw new HttpError(413, 'This picture is too big to show. Open it in Gmail');
     return new Response(data, { headers: { 'Content-Type': part.mimeType!.toLowerCase(), 'Content-Disposition': 'inline', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'private, max-age=86400' } });
   });
@@ -140,7 +163,7 @@ export async function gmailRefused(user: User, e: unknown, key: string): Promise
  * Answer someone, or follow up when they went quiet. Goes out right away, from the POC's own inbox, in the same
  * conversation, whether or not automatic sending is on: this is their own mail, like in Gmail. `lastId` is the newest email the POC was looking at: if another has come in since, nothing is sent.
  */
-export async function writeBack(user: User, contactId: string, type: 'reply' | 'followup', text: string, lastId: string, copies: Copies = NO_COPIES, fileIds: readonly string[] = []): Promise<{ to: string }> {
+export async function writeBack(user: User, contactId: string, type: 'reply' | 'followup', text: string, lastId: string, copies: Copies = NO_COPIES, fileIds: readonly string[] = [], sign = false): Promise<{ to: string }> {
   if (!user.gmailConnected || !user.encryptedRefreshToken) throw new HttpError(400, 'Connect Gmail first', 'E_GMAIL_NOT_CONNECTED');
   const before = await prisma.contact.findFirst({ where: { AND: [{ id: contactId, assignedToId: user.id }, visibleTo(user)] } });
   if (!before) throw new HttpError(403, "Only this contact's POC can write to them, because it goes out from their inbox");
@@ -170,7 +193,7 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
 
     const others = type === 'reply' ? tidyCopies(copies, [to, user.email]) : NO_COPIES;
     const campaign = await getCampaign(c.kind);
-    const body = type === 'followup' && campaign.footer ? appendFooter(text, campaign.mailingAddress) : text.trimEnd();
+    const body = type === 'followup' && campaign.footer ? appendFooter(text, campaign.mailingAddress) : await signed(user.id, text.trimEnd(), sign && type === 'reply');
     const first = oneLine(headerValue(messages[0].payload, 'Subject'));
     const messageId = oneLine(headerValue(last.payload, 'Message-ID'));
     const raw = toBase64Url(
@@ -181,8 +204,7 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
         ...others,
         files,
         subject: /^re:/i.test(first) ? first : `Re: ${first}`,
-        text: body,
-        html: textToHtml(body),
+        ...withQuote(body, last, user.timezone),
         ...(messageId ? { inReplyTo: messageId, references: oneLine(`${headerValue(last.payload, 'References')} ${messageId}`) } : {}),
       }),
     );
