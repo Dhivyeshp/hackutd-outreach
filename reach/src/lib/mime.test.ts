@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMime, toBase64Url } from './mime';
+import { buildMime, draftMime, toBase64Url } from './mime';
 
 const base = {
   fromName: 'Sam Organizer',
@@ -48,5 +48,19 @@ describe('buildMime', () => {
   });
   it('base64url has no padding or unsafe chars', () => {
     expect(toBase64Url(raw)).toMatch(/^[A-Za-z0-9_-]+$/);
+  });
+});
+
+describe('draftMime', () => {
+  const draft = { ...base, to: [], mark: 'x'.repeat(200) };
+  it('may be to nobody yet, and folds its mark', () => {
+    const raw = draftMime(draft);
+    expect(raw).not.toMatch(/^(To|List-Unsubscribe):/m);
+    expect(/^X-Spark-Draft: ([^\r]*(?:\r\n [^\r]*)*)/m.exec(raw)![1].replace(/\s/g, '')).toBe(draft.mark);
+  });
+  it('rejects header injection', () => {
+    expect(() => draftMime({ ...draft, to: ['a@b.com\r\nBcc: x@y.com'] })).toThrow();
+    expect(() => draftMime({ ...draft, subject: 'a\nBcc: x@y.com' })).toThrow();
+    expect(() => draftMime({ ...draft, mark: 'a\nBcc: x@y.com' })).toThrow();
   });
 });

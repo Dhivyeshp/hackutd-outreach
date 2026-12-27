@@ -109,6 +109,33 @@ export class GmailClient {
     await this.call(QUOTA_COST.threadsModify, () => this.api.users.threads[to]({ userId: 'me', id }));
   }
 
+  /** Which draft each unsent email is: Gmail knows a draft by an id of its own. */
+  async listDrafts(pageToken?: string, maxResults = 500) {
+    const res = await this.call(QUOTA_COST.draftsList, () => this.api.users.drafts.list({ userId: 'me', maxResults, pageToken }));
+    return { drafts: res.data.drafts ?? [], next: res.data.nextPageToken ?? undefined };
+  }
+
+  /** The email in a draft gets a new id each time anyone changes it. */
+  async getDraft(id: string) {
+    const res = await this.call(QUOTA_COST.draftsGet, () => this.api.users.drafts.get({ userId: 'me', id, format: 'full' }));
+    return res.data.message ?? {};
+  }
+
+  /** A new draft, or with an id that one written over. Both need gmail.modify. */
+  async putDraft(raw: string, { id, threadId }: { id?: string; threadId?: string }): Promise<{ id: string; version: string }> {
+    const requestBody = { message: { raw, ...(threadId ? { threadId } : {}) } };
+    const res = id
+      ? await this.call(QUOTA_COST.draftsUpdate, () => this.api.users.drafts.update({ userId: 'me', id, requestBody }))
+      : await this.call(QUOTA_COST.draftsCreate, () => this.api.users.drafts.create({ userId: 'me', requestBody }));
+    if (!res.data.id || !res.data.message?.id) throw new GmailError('other', 'Gmail returned no draft');
+    return { id: res.data.id, version: res.data.message.id };
+  }
+
+  /** For good: drafts don't go to Trash. */
+  async deleteDraft(id: string): Promise<void> {
+    await this.call(QUOTA_COST.draftsDelete, () => this.api.users.drafts.delete({ userId: 'me', id }));
+  }
+
   async inboxCounts(): Promise<{ total: number; unread: number }> {
     const res = await this.call(QUOTA_COST.labelsGet, () => this.api.users.labels.get({ userId: 'me', id: 'INBOX' }));
     return { total: res.data.threadsTotal ?? 0, unread: res.data.threadsUnread ?? 0 };
