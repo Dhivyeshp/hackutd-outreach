@@ -25,6 +25,7 @@ export interface Email {
   from: string;
   to: string;
   cc: string;
+  subject: string;
   at: Date;
   text: string;
   /** The sender's own formatting, unsafe until EmailBody has shown it. Null when the text says it all. */
@@ -51,6 +52,7 @@ export function toEmail(m: Raw, poc: Pick<User, 'email'>, contactEmail: string, 
     from: headerValue(m.payload, 'From'),
     to: headerValue(m.payload, 'To'),
     cc: headerValue(m.payload, 'Cc'),
+    subject: headerValue(m.payload, 'Subject'),
     at: receivedAt(m.internalDate),
     text: stripQuoted(full).replace(/\n{3,}/g, '\n\n').trim() || full,
     html: html && !(mine && isPlainHtml(html)) ? html : null,

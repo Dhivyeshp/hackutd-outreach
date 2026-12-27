@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-const BASE_CSS = `html,body{height:auto!important;min-height:0!important}html{overflow-y:hidden}
+export const EMAIL_CSS = `html,body{height:auto!important;min-height:0!important}html{overflow-y:hidden}
 body{margin:0;display:flow-root;font:15px/1.625 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#1a1a1a;overflow-wrap:break-word}
 img{max-width:100%}img[width]{height:auto}a{color:#b80045}`;
 
@@ -28,8 +28,12 @@ function dropQuoted(doc: Document) {
   doc.querySelectorAll('.gmail_attr').forEach((e) => e.remove());
 }
 
-/** The document for the frame, or null when there is nothing in it to show. */
-function prepare(html: string, forwarded: boolean): string | null {
+/** The start of any page a stranger's email goes in: nothing loads but pictures, and nobody learns where they were opened. */
+export const safeHead = () =>
+  `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: ${location.origin}; style-src 'unsafe-inline'"><meta name="referrer" content="no-referrer">`;
+
+/** The email without scripts or the older emails quoted under it, or null when there is nothing in it to show. */
+export function clean(html: string, forwarded: boolean): Document | null {
   // DOMParser never runs or loads anything.
   const parse = () => new DOMParser().parseFromString(html, 'text/html');
   let doc = parse();
@@ -46,8 +50,13 @@ function prepare(html: string, forwarded: boolean): string | null {
   });
   doc.querySelectorAll('img').forEach((i) => i.setAttribute('src', (i.getAttribute('src') ?? '').replace(/^http:/i, 'https:')));
   while (doc.body.lastChild && !hasText(doc.body.lastChild) && (doc.body.lastChild.nodeName === 'BR' || doc.body.lastChild.nodeType === Node.TEXT_NODE)) doc.body.lastChild.remove();
-  const csp = `default-src 'none'; img-src https: data: ${location.origin}; style-src 'unsafe-inline'`;
-  return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="referrer" content="no-referrer"><style>${BASE_CSS}</style>${doc.head.innerHTML}</head>${doc.body.outerHTML}</html>`;
+  return doc;
+}
+
+/** The document for the frame, or null when there is nothing in it to show. */
+function prepare(html: string, forwarded: boolean): string | null {
+  const doc = clean(html, forwarded);
+  return doc && `<!doctype html><html><head>${safeHead()}<style>${EMAIL_CSS}</style>${doc.head.innerHTML}</head>${doc.body.outerHTML}</html>`;
 }
 
 /**

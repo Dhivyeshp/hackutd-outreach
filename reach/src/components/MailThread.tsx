@@ -12,6 +12,7 @@ import { AttachButton, AttachedFiles, useDraftFiles } from './Attach';
 import { CopyLine, useCopies } from './CopyLine';
 import { EmailThread, type ThreadEmail } from './EmailThread';
 import { useKeys } from './Mailbox';
+import { PrintButton } from './PrintButton';
 import { TagBar } from './Tags';
 import { TeamChat } from './TeamChat';
 import { ThreadBar } from './ThreadBar';
@@ -124,6 +125,7 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
     <section aria-label="Emails" className={`min-h-0 min-w-0 flex-1 flex-col ${tab === 'emails' ? 'flex' : 'hidden'} md:flex`}>
       <ThreadBar back={back} prev={nextTo(id, -1) ? () => open(-1) : null} next={nextTo(id, 1) ? () => open(1) : null}>
         <button type="button" className={`${linkCls} md:hidden`} onClick={comment}>Team chat</button>
+        <PrintButton title={data.subject} emails={data.emails} />
         {!shared && <a className={linkCls} target="_blank" rel="noreferrer" href={`https://mail.google.com/mail/#all/${id}`}>Open in Gmail</a>}
       </ThreadBar>
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-8">

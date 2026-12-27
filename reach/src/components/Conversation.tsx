@@ -15,6 +15,7 @@ import { CopyLine, useCopies } from './CopyLine';
 import { EmailThread, type ThreadEmail } from './EmailThread';
 import { KeyButton, useKeys } from './Mailbox';
 import { ContactCard } from './MailList';
+import { PrintButton } from './PrintButton';
 import { LaterCard } from './Scheduled';
 import { SendButton } from './SendButton';
 import { TeamChat } from './TeamChat';
@@ -190,6 +191,7 @@ export function Conversation({ id }: { id: string }) {
     <div className="flex min-h-0 flex-1">
       <section aria-label="Emails" className={`min-h-0 min-w-0 flex-1 flex-col ${tab === 'emails' ? 'flex' : 'hidden'} md:flex`}>
         <ThreadBar back={back} prev={near.prev ? () => open(near.prev) : null} next={near.next ? () => open(near.next) : null}>
+          <PrintButton title={data.emails[0]?.subject || title} emails={data.emails} />
           {data.mine && c.threadId && <a className={linkCls} target="_blank" rel="noreferrer" href={`https://mail.google.com/mail/#all/${c.threadId}`}>Open in Gmail</a>}
         </ThreadBar>
         <div ref={thread} className="min-h-0 flex-1 overflow-y-auto px-4 md:px-8">
