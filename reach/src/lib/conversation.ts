@@ -8,7 +8,7 @@ import { followUpDue } from './follow-up';
 import { GmailClient, GmailError } from './gmail';
 import { addressOf, attachedFiles, findPart, headerValue, isPicture, people, readableText, richBody } from './gmail-parse';
 import { HttpError } from './http';
-import { stateOf, type MailState } from './mail-actions';
+import { labelsOf, stateOf, type MailState } from './mail-actions';
 import { forgetFiles, pickedFiles } from './mail-files';
 import { buildMime, toBase64Url } from './mime';
 import { beforeQuote, isPlainLetter } from './letter';
@@ -99,13 +99,13 @@ export async function withGmail<T>(poc: User, work: (gmail: GmailClient) => Prom
 }
 
 /** The whole conversation, read from the POC's Gmail, and where it is there. Only this one thread, never the rest of the inbox. */
-export async function readThread(c: Threaded): Promise<{ emails: Email[]; state: MailState | null }> {
+export async function readThread(c: Threaded): Promise<{ emails: Email[]; state: MailState | null; labels: string[] }> {
   const poc = c.assignedTo;
-  if (!c.gmailThreadId) return { emails: [], state: null };
+  if (!c.gmailThreadId) return { emails: [], state: null, labels: [] };
   if (!poc?.encryptedRefreshToken || !poc.gmailConnected) throw new HttpError(409, `${poc?.name || 'The POC'} has to connect Gmail before these emails can be shown`, 'E_GMAIL_NOT_CONNECTED');
   const thread = { id: c.id, email: c.email, gmailThreadId: c.gmailThreadId };
   const messages = await withGmail(poc, (gmail) => openThread(poc, thread, gmail));
-  return { emails: messages.map((m) => toEmail(m, poc, c.email, `/api/contacts/${c.id}/picture`)), state: messages.length ? stateOf(messages) : null };
+  return { emails: messages.map((m) => toEmail(m, poc, c.email, `/api/contacts/${c.id}/picture`)), state: messages.length ? stateOf(messages) : null, labels: labelsOf(messages) };
 }
 export const readConversation = async (c: Threaded): Promise<Email[]> => (await readThread(c)).emails;
 

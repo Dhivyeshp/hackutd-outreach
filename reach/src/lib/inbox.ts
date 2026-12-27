@@ -7,7 +7,7 @@ import { andOthers, NO_COPIES, tidyCopies, type Copies } from './copies';
 import { addressOf, headerValue, nameOf, people } from './gmail-parse';
 import { htmlToText } from './html';
 import { HttpError } from './http';
-import { stateOf, type MailState } from './mail-actions';
+import { labelsOf, stateOf, type MailState } from './mail-actions';
 import { ownChat } from './mail-chat';
 import { forgetFiles, pickedFiles } from './mail-files';
 import { buildMime, toBase64Url } from './mime';
@@ -36,6 +36,8 @@ export interface Row extends MailState {
   snippet: string;
   at: Date;
   draft: boolean;
+  /** Ids of the Gmail labels they put on it themselves. */
+  labels: string[];
   /** The SPARK contact this conversation is with, when there is one. */
   contact: string | null;
 }
@@ -56,6 +58,7 @@ export function rowOf(t: Thread, me: string, contact: string | null = null): Row
     snippet: htmlToText(last.snippet ?? '').replace(/\s+/g, ' ').trim(),
     at: receivedAt(last.internalDate),
     ...stateOf(messages),
+    labels: labelsOf(messages),
     draft: messages.some((m) => m.labelIds?.includes('DRAFT')),
     contact,
   };
@@ -77,16 +80,16 @@ export function byNewest(messages: readonly { id?: string | null; threadId?: str
  * Just the ids of a page of conversations, newest email first. Cheap, so it can be asked for often.
  * Goes by email, because Gmail's own list of conversations puts a new reply in an October conversation back in October.
  */
-export async function listBox(user: User, box: Box, search: string, page?: string) {
+export async function listBox(user: User, box: Box, search: string, page?: string, label?: string) {
   connected(user);
   return withGmail(user, async (gmail) => {
-    const q = search || BOXES[box];
-    const [first, known, mailbox, counts] = await Promise.all([gmail.listMessages(q, PAGE, page), gmail.listThreads(q, VERSIONS), gmail.historyId(), gmail.inboxCounts()]);
+    const q = label ? '' : search || BOXES[box];
+    const [first, known, mailbox, counts] = await Promise.all([gmail.listMessages(q, PAGE, page, false, label), gmail.listThreads(q, VERSIONS, undefined, label), gmail.historyId(), gmail.inboxCounts()]);
     const messages = [...first.messages];
     let next = first.nextPageToken;
     // One long conversation can fill a page of emails by itself.
     for (let more = 0; more < 3 && next && new Set(messages.map((m) => m.threadId)).size < PAGE / 2; more++) {
-      const page = await gmail.listMessages(q, PAGE, next);
+      const page = await gmail.listMessages(q, PAGE, next, false, label);
       messages.push(...page.messages);
       next = page.nextPageToken;
     }
@@ -140,6 +143,7 @@ interface Mail {
   answer: { to: string; others: string[] } | null;
   contact: string | null;
   state: MailState;
+  labels: string[];
   /** The same request the AI button makes, to paste into another AI. */
   prompt: string | null;
 }
@@ -164,6 +168,7 @@ export async function readMail(user: User, id: string, pictures = `/api/mail/${i
       answer: writable ? answerTo(messages, user.email) : null,
       contact,
       state: stateOf(messages),
+      labels: labelsOf(messages),
     };
     return { ...mail, prompt: mail.answer && draftPrompt(draftInput(user, mail)) };
   });

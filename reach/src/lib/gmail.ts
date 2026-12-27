@@ -75,9 +75,9 @@ export class GmailClient {
   }
 
   /** `everywhere` reads Spam and Trash too, whatever was searched for. */
-  async listMessages(q: string, maxResults: number, pageToken?: string, everywhere = false) {
+  async listMessages(q: string, maxResults: number, pageToken?: string, everywhere = false, label?: string) {
     const res = await this.call(QUOTA_COST.messagesList, () =>
-      this.api.users.messages.list({ userId: 'me', q, maxResults, pageToken, includeSpamTrash: everywhere || /\bin:(spam|trash)\b/.test(q) }),
+      this.api.users.messages.list({ userId: 'me', q, labelIds: label ? [label] : undefined, maxResults, pageToken, includeSpamTrash: everywhere || /\bin:(spam|trash)\b/.test(q) }),
     );
     return { messages: res.data.messages ?? [], nextPageToken: res.data.nextPageToken ?? undefined };
   }
@@ -88,8 +88,8 @@ export class GmailClient {
   }
 
   /** Conversations for one folder or search, by when they STARTED, not by their newest email. Order them with `listMessages`. */
-  async listThreads(q: string, maxResults: number, pageToken?: string) {
-    const res = await this.call(QUOTA_COST.threadsList, () => this.api.users.threads.list({ userId: 'me', q, maxResults, pageToken, includeSpamTrash: /\bin:(spam|trash)\b/.test(q) }));
+  async listThreads(q: string, maxResults: number, pageToken?: string, label?: string) {
+    const res = await this.call(QUOTA_COST.threadsList, () => this.api.users.threads.list({ userId: 'me', q, labelIds: label ? [label] : undefined, maxResults, pageToken, includeSpamTrash: /\bin:(spam|trash)\b/.test(q) }));
     return { threads: res.data.threads ?? [], next: res.data.nextPageToken ?? null };
   }
 
@@ -107,6 +107,18 @@ export class GmailClient {
   /** Into Trash, where Gmail keeps it for 30 days, or back out. */
   async binThread(id: string, to: 'trash' | 'untrash'): Promise<void> {
     await this.call(QUOTA_COST.threadsModify, () => this.api.users.threads[to]({ userId: 'me', id }));
+  }
+
+  /** Every label there is, Gmail's own like INBOX included. */
+  async listLabels(): Promise<gmail_v1.Schema$Label[]> {
+    const res = await this.call(QUOTA_COST.labelsList, () => this.api.users.labels.list({ userId: 'me' }));
+    return res.data.labels ?? [];
+  }
+
+  /** A "/" in the name puts it under another label. Needs gmail.modify. */
+  async createLabel(name: string): Promise<gmail_v1.Schema$Label> {
+    const res = await this.call(QUOTA_COST.labelsCreate, () => this.api.users.labels.create({ userId: 'me', requestBody: { name, labelListVisibility: 'labelShow', messageListVisibility: 'show' } }));
+    return res.data;
   }
 
   async inboxCounts(): Promise<{ total: number; unread: number }> {

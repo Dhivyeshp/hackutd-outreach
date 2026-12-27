@@ -60,12 +60,26 @@ export function wayBack(from: Place, to: Place): Action {
   return to;
 }
 
-/** Reads it off Gmail's labels. Emails deleted one by one don't count, unless the whole conversation was. */
-export function stateOf(messages: readonly { labelIds?: string[] | null }[]): MailState {
-  const kept = messages.filter((m) => !m.labelIds?.includes('TRASH'));
+type Labelled = readonly { labelIds?: string[] | null }[];
+/** Emails deleted one by one don't count, unless the whole conversation was. */
+const keptOf = (messages: Labelled) => messages.filter((m) => !m.labelIds?.includes('TRASH'));
+
+/** Reads it off Gmail's labels. */
+export function stateOf(messages: Labelled): MailState {
+  const kept = keptOf(messages);
   const has = (label: string) => (kept.length ? kept : messages).some((m) => m.labelIds?.includes(label));
   return { unread: has('UNREAD'), starred: has('STARRED'), place: !kept.length && messages.length ? 'trash' : has('SPAM') ? 'spam' : has('INBOX') ? 'inbox' : 'archive' };
 }
+
+/** A label someone made themselves. Gmail's own, like INBOX and CATEGORY_SOCIAL, are all capitals. */
+export const OWN_LABEL = /^(?![A-Z_]+$)\w{1,64}$/;
+export function labelsOf(messages: Labelled): string[] {
+  const kept = keptOf(messages);
+  return [...new Set((kept.length ? kept : messages).flatMap((m) => m.labelIds ?? []))].filter((l) => OWN_LABEL.test(l));
+}
+
+/** Whether a snoozed conversation stops being snoozed, because someone put it where they want it. */
+export const endsSnooze = (action: Action) => CHANGES[action].place === 'inbox' || action === 'archive';
 
 /** Whether a conversation that was just moved still shows in this folder or search. */
 export function showsIn(place: Place, box: string, q: string): boolean {

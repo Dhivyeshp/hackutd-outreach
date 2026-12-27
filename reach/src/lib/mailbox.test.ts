@@ -4,7 +4,7 @@ import type { MailRowData } from './mailbox';
 const api = vi.hoisted(() => vi.fn());
 vi.mock('./client-api', () => ({ api }));
 
-const row = (id: string, more: Partial<MailRowData> = {}): MailRowData => ({ id, version: '1', who: 'Dana', to: '', count: 1, subject: id, snippet: '', at: `2026-12-2${id.slice(1)}T12:00:00.000Z`, unread: false, starred: false, place: 'inbox', draft: false, contact: null, ...more });
+const row = (id: string, more: Partial<MailRowData> = {}): MailRowData => ({ id, version: '1', who: 'Dana', to: '', count: 1, subject: id, snippet: '', at: `2026-12-2${id.slice(1)}T12:00:00.000Z`, unread: false, starred: false, place: 'inbox', draft: false, labels: [], contact: null, ...more });
 const flush = () => new Promise((r) => setTimeout(r));
 
 /** Gmail as the server would answer: three emails, and changes that go through when `answer` is called. */
@@ -84,6 +84,35 @@ describe('tidy', () => {
   it('sends nothing for what is already so', async () => {
     await box.tidy('read', [gmail[1]]);
     expect(answers).toEqual([]);
+  });
+});
+
+describe('relabel', () => {
+  const on = (id: string) => box.rowFor(id)!.labels;
+  it('shows at once, and survives a refresh that was on its way', async () => {
+    const refresh = box.loadPage(KEY);
+    const done = box.relabel([gmail[0], gmail[1]], { add: ['Label_1'] });
+    expect([on('t3'), on('t2'), on('t1')]).toEqual([['Label_1'], ['Label_1'], []]);
+    await refresh;
+    expect(on('t3')).toEqual(['Label_1']);
+    await flush();
+    expect(answers[0].body).toEqual({ ids: ['t3', 't2'], add: ['Label_1'], remove: [] });
+    answers[0].ok();
+    await done;
+    expect(on('t2')).toEqual(['Label_1']);
+  });
+  it('gives back only what it changed when Gmail refuses', async () => {
+    const seen: Record<string, string[]> = { t3: ['Label_9'], t2: [] };
+    const show = (id: string, how: (l: string[]) => string[]) => void (seen[id] = how(seen[id]));
+    const first = box.relabel([{ id: 't3', labels: ['Label_9'] }, { id: 't2', labels: [] }], { add: ['Label_1'], remove: ['Label_9'] }, show);
+    const second = box.relabel([{ id: 't3', labels: ['Label_1'] }], { add: ['Label_2'] }, show);
+    await flush();
+    answers[0].ok(['t3']);
+    await expect(first).rejects.toThrow('1 of 2');
+    await flush();
+    answers[1].ok();
+    await second;
+    expect(seen).toEqual({ t3: ['Label_2', 'Label_9'], t2: ['Label_1'] });
   });
 });
 

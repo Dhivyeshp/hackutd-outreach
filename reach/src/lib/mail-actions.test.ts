@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applies, changeOf, showsIn, stateOf, stepOf, wayBack, type Place } from './mail-actions';
+import { applies, changeOf, endsSnooze, labelsOf, OWN_LABEL, showsIn, stateOf, stepOf, wayBack, type Place } from './mail-actions';
 
 const PLACES: Place[] = ['inbox', 'archive', 'spam', 'trash'];
 
@@ -13,6 +13,19 @@ describe('stateOf', () => {
     expect(stateOf([{ labelIds: ['TRASH', 'UNREAD'] }, { labelIds: ['INBOX'] }])).toEqual({ unread: false, starred: false, place: 'inbox' });
     expect(stateOf([{ labelIds: ['TRASH', 'UNREAD'] }, { labelIds: ['TRASH'] }])).toEqual({ unread: true, starred: false, place: 'trash' });
   });
+});
+
+describe('labelsOf', () => {
+  it('lists the labels someone made, not the ones of Gmail itself', () => {
+    expect(labelsOf([{ labelIds: ['INBOX', 'Label_2', 'CATEGORY_SOCIAL'] }, { labelIds: ['Label_2', 'Label_7'] }, { labelIds: ['TRASH', 'Label_9'] }, {}])).toEqual(['Label_2', 'Label_7']);
+  });
+  it('never takes a folder for a label', () => {
+    for (const id of ['INBOX', 'TRASH', 'SPAM', 'UNREAD', 'CATEGORY_PROMOTIONS', '', 'a b', '../x']) expect(OWN_LABEL.test(id), id).toBe(false);
+  });
+});
+
+it('ends a snooze only when it was put somewhere else on purpose', () => {
+  expect([endsSnooze('inbox'), endsSnooze('restore'), endsSnooze('archive'), endsSnooze('trash'), endsSnooze('star'), endsSnooze('read')]).toEqual([true, true, true, false, false, false]);
 });
 
 describe('wayBack', () => {

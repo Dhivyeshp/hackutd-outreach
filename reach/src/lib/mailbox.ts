@@ -96,7 +96,13 @@ export const useUnread = () =>
 /** Which conversations, and how they are before anything is done to them. */
 export type Held = MailState & { id: string };
 /** Sent to Gmail but not answered yet, so a refresh in the meantime doesn't undo it on screen. */
-const waiting: { action: Action; ids: ReadonlySet<string> }[] = [];
+interface Op {
+  ids: ReadonlySet<string>;
+  on: (r: MailRowData) => MailRowData;
+  /** Other lists may have it now. */
+  moves: boolean;
+}
+const waiting: Op[] = [];
 /** How many of those move something, and how many moves are over. */
 let moving = 0;
 let ended = 0;
@@ -111,10 +117,13 @@ export const useMoves = () => useSyncExternalStore(watch, () => settled, () => 0
 const change = (r: MailRowData, action: Action): MailRowData => ({ ...r, ...changeOf(action), ...(moves(action) ? { from: r.from ?? r.place } : {}) });
 function keep(r: MailRowData) {
   const mine = waiting.filter((w) => w.ids.has(r.id));
-  const from = mine.some((w) => moves(w.action)) ? rows.get(r.id)?.from : undefined;
-  rows.set(r.id, mine.reduce((row, w) => change(row, w.action), from ? { ...r, from } : r));
+  const from = mine.some((w) => w.moves) ? rows.get(r.id)?.from : undefined;
+  rows.set(r.id, mine.reduce((row, w) => w.on(row), from ? { ...r, from } : r));
 }
 export const stillIn = (r: MailRowData, box: string, q: string) => !r.from || r.from === r.place || showsIn(r.place, box, q);
+
+/** One conversation, if it was loaded before. */
+export const rowFor = (id: string) => rows.get(id);
 
 /** The lists each moved conversation was on, so Undo can put it back even after they were refreshed. */
 const left = new Map<string, string[]>();
@@ -135,15 +144,43 @@ function count(before: readonly MailState[], after: readonly MailState[]) {
 }
 /** Gmail gets one change at a time, so an Undo can't overtake what it undoes. */
 let queue: Promise<unknown> = Promise.resolve();
+export function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const done = queue.then(work);
+  queue = done.catch(() => {});
+  return done;
+}
 
-/** Changes conversations on screen at once and then in Gmail. Whatever Gmail refuses goes back to how it was, and is what this throws about. */
-export async function tidy(action: Action, held: readonly Held[]): Promise<void> {
+export type Send = (ids: string[]) => Promise<{ failed: string[]; why: string | null }>;
+/** Asks for a change that already shows on screen. Says which conversations Gmail wouldn't change, for the caller to put back. */
+async function ask<T extends { id: string }>(op: Op, items: readonly T[], send: Send): Promise<{ failed: readonly T[]; problem: Error | null }> {
+  waiting.push(op);
+  if (op.moves) moving++;
+  let failed = items;
+  let problem: Error | null = null;
+  try {
+    const res = await inTurn(() => send([...op.ids]));
+    failed = items.filter((i) => res.failed.includes(i.id));
+    if (failed.length) problem = new Error(`${failed.length} of ${items.length} stayed as they were. ${res.why ?? ''}`.trim());
+  } catch (e) {
+    problem = e as Error;
+  }
+  waiting.splice(waiting.indexOf(op), 1);
+  ended++;
+  if (op.moves) {
+    moving--;
+    settled++;
+  }
+  return { failed, problem };
+}
+
+/**
+ * Changes conversations on screen at once and then in Gmail. Whatever Gmail refuses goes back to how it was, and is what this
+ * throws about. `send` is for when more has to happen than the action itself.
+ */
+export async function tidy(action: Action, held: readonly Held[], send: Send = (ids) => api('/api/mail/tidy', { body: { action, ids } })): Promise<void> {
   const items = held.filter((h) => applies(action, h));
   if (!items.length) return;
   const move = moves(action);
-  const op = { action, ids: new Set(items.map((i) => i.id)) };
-  waiting.push(op);
-  if (move) moving++;
   for (const { id } of items) {
     const row = rows.get(id);
     if (!row) continue;
@@ -153,26 +190,9 @@ export async function tidy(action: Action, held: readonly Held[]): Promise<void>
     if (next.from === next.place) putBack(next);
   }
   count(items, items.map((i) => ({ ...i, ...changeOf(action) })));
+  const asked = ask({ ids: new Set(items.map((i) => i.id)), on: (r) => change(r, action), moves: move }, items, send);
   changed();
-
-  const send = () => api<{ failed: string[]; why: string | null }>('/api/mail/tidy', { body: { action, ids: [...op.ids] } });
-  const sent = queue.then(send);
-  queue = sent.catch(() => {});
-  let failed = items;
-  let problem: Error | null = null;
-  try {
-    const res = await sent;
-    failed = items.filter((i) => res.failed.includes(i.id));
-    if (failed.length) problem = new Error(`${failed.length} of ${items.length} stayed as they were. ${res.why ?? ''}`.trim());
-  } catch (e) {
-    problem = e as Error;
-  }
-  waiting.splice(waiting.indexOf(op), 1);
-  ended++;
-  if (move) {
-    moving--;
-    settled++;
-  }
+  const { failed, problem } = await asked;
   for (const was of failed) {
     const row = rows.get(was.id);
     // Only what this changed: something else may have been done to it since.
@@ -181,6 +201,30 @@ export async function tidy(action: Action, held: readonly Held[]): Promise<void>
   count(failed.map((i) => ({ ...i, ...changeOf(action) })), failed);
   changed();
   void checkUnread();
+  if (problem) throw problem;
+}
+
+export interface Labelled {
+  id: string;
+  labels: string[];
+}
+type Relabel = (labels: string[]) => string[];
+/** The same for labels. `show` is for whoever else shows them, such as an open conversation. */
+export async function relabel(items: readonly Labelled[], { add = [], remove = [] }: { add?: string[]; remove?: string[] }, show: (id: string, how: Relabel) => void = () => {}): Promise<void> {
+  const other = (l: string) => !add.includes(l) && !remove.includes(l);
+  const put = (id: string, how: Relabel) => {
+    const row = rows.get(id);
+    if (row) rows.set(id, { ...row, labels: how(row.labels) });
+    show(id, how);
+  };
+  const done: Relabel = (labels) => [...labels.filter(other), ...add];
+  items.forEach((i) => put(i.id, done));
+  // Taking a label off can take it off the list that is open.
+  const asked = ask({ ids: new Set(items.map((i) => i.id)), on: (r) => ({ ...r, labels: done(r.labels) }), moves: true }, items, (ids) => api('/api/mail/labels/on', { body: { ids, add, remove } }));
+  changed();
+  const { failed, problem } = await asked;
+  for (const was of failed) put(was.id, (labels) => [...labels.filter(other), ...was.labels.filter((l) => !other(l))]);
+  changed();
   if (problem) throw problem;
 }
 
