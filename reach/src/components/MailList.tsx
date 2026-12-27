@@ -45,6 +45,10 @@ export interface MailRow {
   href?: string;
   /** What a half-written reply is kept under, when it isn't the id. */
   draftKey?: string;
+  /** What a click does, when it isn't going to a page. */
+  open?: () => void;
+  /** Throws away the draft this row is about. */
+  discard?: () => void;
   starred?: boolean;
   /** What its tags are kept on. Any list whose rows have this gets the chips and the L key. */
   tagging?: Tagging;
@@ -106,7 +110,7 @@ export function MailRows({ rows, actionsFor }: { rows: MailRow[]; actionsFor?: (
     // Focus follows, so Enter opens this row even if a tab was clicked just before.
     requestAnimationFrame(() => row.current?.focus());
   };
-  const go = current && (() => router.push(hrefOf(current)));
+  const go = current && (current.open ?? (() => router.push(hrefOf(current))));
   useKeys({ j: () => move(1), arrowdown: () => move(1), k: () => move(-1), arrowup: () => move(-1), enter: go, o: go, l: canTag && current?.tagging ? (() => openTags(current.tagging!)) : undefined, ...gmail?.keys, ...Object.fromEntries(actions.map((a) => [a.k.toLowerCase(), a.run])) });
 
   return (
@@ -122,7 +126,7 @@ export function MailRows({ rows, actionsFor }: { rows: MailRow[]; actionsFor?: (
                   <StarButton on={!!r.starred} what={r.gmail.title} onClick={r.gmail.star} className="size-8" />
                 </span>
               )}
-              <Link ref={on ? row : undefined} href={hrefOf(r)} className={`grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-2.5 text-sm outline-none sm:grid-cols-[12rem_minmax(0,1fr)_auto] ${r.gmail ? 'pl-1.5 pr-4' : 'px-4 md:pl-5'}`}>
+              <Link ref={on ? row : undefined} href={hrefOf(r)} onClick={r.open && ((e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); r.open!(); })} className={`grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-2.5 text-sm outline-none sm:grid-cols-[12rem_minmax(0,1fr)_auto] ${r.gmail ? 'pl-1.5 pr-4' : 'px-4 md:pl-5'}`}>
                 <span className={`truncate ${r.unread ? 'font-bold' : ''}`}>{r.starred && !r.gmail && <span role="img" aria-label="Starred" className="mr-1.5 inline-block align-[-3px] text-[#f4b400] [&_svg]:size-4"><Glyph name="star" solid /></span>}{r.who}</span>
                 <span className={`truncate max-sm:order-last max-sm:col-span-2 ${r.unread ? '' : 'text-muted'}`}>
                   {draftOf(r.draftKey ?? r.id) && <span className="mr-2 text-[#b80045]">Draft</span>}
@@ -132,6 +136,7 @@ export function MailRows({ rows, actionsFor }: { rows: MailRow[]; actionsFor?: (
                 <span className={`text-xs tabular-nums ${r.unread ? 'font-bold text-ink' : 'text-muted'} md:pr-2 ${on && (actions.length || r.gmail?.tools.length) ? 'sm:hidden' : ''}`}>{r.when}</span>
               </Link>
               {on && r.gmail && r.gmail.tools.length > 0 && <span className={`flex shrink-0 max-sm:hidden ${canTag && r.tagging ? '' : 'mr-3'}`}>{r.gmail.tools.map((t) => <ToolButton key={t.label} tool={t} run={t.run} className="size-8" />)}</span>}
+              {r.discard && <button type="button" aria-label="Discard this draft" title="Discard draft (#)" onClick={r.discard} className={`mr-1 grid size-8 shrink-0 place-items-center rounded-full text-[#55555c] hover:bg-black/[0.07] hover:text-ink ${on ? '' : 'sm:hidden'}`}><Glyph name="trash" /></button>}
               {on && canTag && r.tagging && <button type="button" aria-label={`Tag ${r.tagging.title}`} title="Tag (L)" onClick={() => openTags(r.tagging!)} className={`mr-3 grid size-8 shrink-0 place-items-center rounded-full text-[#55555c] hover:bg-black/[0.07] hover:text-ink max-sm:hidden ${actions.length ? 'order-last -ml-4' : ''}`}><Glyph name="tag" /></button>}
               {on && actions.length > 0 && (
                 <span className="hidden shrink-0 gap-4 pr-6 text-xs sm:flex">

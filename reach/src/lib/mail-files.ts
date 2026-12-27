@@ -27,8 +27,24 @@ export async function assertPicked(userId: string, ids: readonly string[]): Prom
   assertFits(found);
 }
 
-/** Files on emails that are set for later, which the clean-up must leave alone. */
-export const waitingFiles = async (): Promise<string[]> => (await prisma.scheduledMail.findMany({ where: { files: { isEmpty: false } }, select: { files: true } })).flatMap((m) => m.files);
+/** Where it is noted which Gmail draft an unfinished email is in, and with which files. See draft-slot.ts. */
+export const DRAFT_PREFIX = 'draft:';
+export const draftSlot = (userId: string, key: string) => `${DRAFT_PREFIX}${userId}:${key}`;
+const DRAFT_DAYS = 30;
+
+/** Files on drafts someone worked on lately. What was deleted in Gmail itself is forgotten here after a month. */
+async function draftedFiles(): Promise<string[]> {
+  const notes = (await prisma.setting.findMany({ where: { key: { startsWith: DRAFT_PREFIX } } })).map((r) => ({ key: r.key, ...(JSON.parse(r.value) as { at: number; files: string[] }) }));
+  const old = notes.filter((n) => n.at < Date.now() - DRAFT_DAYS * 86_400_000);
+  if (old.length) await prisma.setting.deleteMany({ where: { key: { in: old.map((n) => n.key) } } });
+  return notes.filter((n) => !old.includes(n)).flatMap((n) => n.files);
+}
+
+/** Files on emails that are set for later and on drafts, which the clean-up must leave alone. */
+export const waitingFiles = async (): Promise<string[]> => [
+  ...(await prisma.scheduledMail.findMany({ where: { files: { isEmpty: false } }, select: { files: true } })).flatMap((m) => m.files),
+  ...(await draftedFiles()),
+];
 
 /** Files someone just picked for a reply. All or none, and only their own. */
 export async function pickedFiles(userId: string, ids: readonly string[]): Promise<MimeFile[]> {

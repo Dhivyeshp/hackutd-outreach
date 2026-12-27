@@ -1,9 +1,10 @@
 import type { Prisma, ScheduledMail, User } from '@prisma/client';
 import { z } from 'zod';
 import { fileInfo } from './chat-files';
-import { writeBack } from './conversation';
+import { withGmail, writeBack } from './conversation';
 import { copiesSchema } from './copies';
 import { prisma } from './db';
+import { assertSameDraft, dropDraft, leftOver, slotOf } from './draft-slot';
 import { HttpError } from './http';
 import { answerMail } from './inbox';
 import { assertPicked, fileIds } from './mail-files';
@@ -55,16 +56,19 @@ function assertTime(user: User, at: Date) {
   if (wrong) throw new HttpError(400, wrong, 'E_BAD_TIME');
 }
 
-export async function schedule(user: User, o: { mail: OwnMail; at: Date; who: string; subject: string }): Promise<void> {
+export async function schedule(user: User, o: { mail: OwnMail; at: Date; who: string; subject: string; draft?: string }): Promise<{ draftLeft?: boolean }> {
   assertTime(user, o.at);
   await check(user, o.mail);
   if ((await prisma.scheduledMail.count({ where: { userId: user.id } })) >= MOST) throw new HttpError(409, `You can have ${MOST} emails scheduled at once`);
   const draft = draftOf(o.mail);
+  if (o.draft) await withGmail(user, (gmail) => assertSameDraft(user.id, gmail, draft, o.draft));
   const { count } = await prisma.scheduledMail.createMany({
     data: { userId: user.id, draft, who: o.who, subject: o.mail.type === 'new' ? o.mail.subject : o.subject, mail: o.mail satisfies Prisma.InputJsonValue, files: o.mail.files, at: o.at },
     skipDuplicates: true,
   });
   if (!count) throw new HttpError(409, 'You already have one scheduled here. Find it under Scheduled', 'E_ALREADY_SCHEDULED');
+  // Otherwise it could be sent from Gmail as well.
+  return (await slotOf(user.id, draft)) ? leftOver(await withGmail(user, (gmail) => dropDraft(user.id, gmail, draft))) : {};
 }
 
 export async function listScheduled(userId: string) {

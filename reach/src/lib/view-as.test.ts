@@ -9,7 +9,7 @@ describe('looking as someone else', () => {
     expect(ask('/api/live', 'POST')).toThrow();
   });
   it('keeps their own Gmail shut, and anything not listed', () => {
-    for (const p of ['/api/mail', '/api/mail/x/chat', '/api/mail/people', '/api/shared/x', '/api/shared/x/chat', '/api/tags', '/api/me/picture', '/api/something-new', '/api/contactsx']) expect(ask(p)).toThrow('private');
+    for (const p of ['/api/mail', '/api/mail/x/chat', '/api/mail/people', '/api/mail/drafts', '/api/shared/x', '/api/shared/x/chat', '/api/tags', '/api/me/picture', '/api/something-new', '/api/contactsx']) expect(ask(p)).toThrow('private');
   });
   it('opens outreach, and can always be stopped', () => {
     for (const p of ['/api/contacts?kind=SPONSOR', '/api/contacts/x/thread', '/api/organizer/stats', '/api/admin/stats', '/api/notices', '/api/files/x']) expect(ask(p)).not.toThrow();

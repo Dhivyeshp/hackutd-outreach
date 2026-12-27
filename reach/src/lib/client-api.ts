@@ -17,11 +17,13 @@ export class ApiError extends Error {
 }
 
 /** Call a SPARK API route and unwrap the {success,data,error} envelope. Throws ApiError on failure. */
-export async function api<T>(url: string, init?: { method?: string; body?: unknown; file?: Blob }): Promise<T> {
+export async function api<T>(url: string, init?: { method?: string; body?: unknown; file?: Blob; keepalive?: boolean }): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {
       method: init?.method ?? (init?.body || init?.file ? 'POST' : 'GET'),
+      // Still arrives when the window is closing.
+      keepalive: init?.keepalive,
       headers: init?.file ? { 'content-type': 'application/octet-stream' } : init?.body ? { 'content-type': 'application/json' } : undefined,
       body: init?.file ?? (init?.body ? JSON.stringify(init.body) : undefined),
     });

@@ -4,6 +4,7 @@ import { needsApproval } from './approval';
 import { claim, gmailRefused, withGmail } from './conversation';
 import { andOthers, tidyCopies, type Copies } from './copies';
 import { prisma } from './db';
+import { assertSameDraft, dropDraft, leftOver } from './draft-slot';
 import { getCampaign, recordSent, UNCONFIRMED } from './engine';
 import { GmailError } from './gmail';
 import { HttpError } from './http';
@@ -26,7 +27,11 @@ export interface NewMail {
   sign?: boolean;
   /** An email in their own Gmail that goes along under the text. */
   forward?: { id: string };
+  /** The last save of its Gmail draft that window knows of. */
+  draft?: string;
 }
+/** What a sent email comes back with. `draftLeft` when its draft is still in Gmail. */
+export interface Sent { to: string; draftLeft?: boolean }
 const address = z.string().trim().toLowerCase().max(254).pipe(z.email());
 /** What a new email is made of, whether it goes now or later. One address used to come as plain text. */
 export const newMailFields = {
@@ -59,7 +64,7 @@ export async function assertMayWriteTo(user: User, to: readonly string[]) {
 }
 
 /** A new email in your own words, from your own Gmail. To a contact of yours it counts as their first email, so the template won't go out as well and their answer is tracked. */
-export async function writeNew(user: User, m: NewMail): Promise<{ to: string }> {
+export async function writeNew(user: User, m: NewMail): Promise<Sent> {
   if (!user.gmailConnected || !user.encryptedRefreshToken) throw new HttpError(409, 'Connect Gmail first', 'E_GMAIL_NOT_CONNECTED');
   const to = [...new Set(m.to)];
   const { first: contact } = await assertMayWriteTo(user, to);
@@ -70,6 +75,7 @@ export async function writeNew(user: User, m: NewMail): Promise<{ to: string }> 
   const text = campaign?.footer ? appendFooter(words, campaign.mailingAddress) : words;
 
   return withGmail(user, async (gmail) => {
+    await assertSameDraft(user.id, gmail, `new.${m.id}`, m.draft);
     const { files: along, ...letter } = m.forward ? await withForward(text, gmail, m.forward.id, user) : { text: letterText(text), html: letterHtml(text), files: [] };
     const files = [...picked, ...along];
     assertFits(files.map((f) => ({ size: f.data.length })));
@@ -93,8 +99,9 @@ export async function writeNew(user: User, m: NewMail): Promise<{ to: string }> 
       await gmailRefused(user, e, key);
       throw e;
     }
+    const dropping = dropDraft(user.id, gmail, `new.${m.id}`);
     if (contact) await recordSent(user, contact, sent);
     await forgetFiles(user.id, m.files);
-    return { to: andOthers(to[0], { cc: [...to.slice(1), ...others.cc], bcc: others.bcc }) };
+    return { to: andOthers(to[0], { cc: [...to.slice(1), ...others.cc], bcc: others.bcc }), ...leftOver(await dropping) };
   });
 }

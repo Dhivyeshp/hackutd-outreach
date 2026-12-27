@@ -1,5 +1,9 @@
 import { useSyncExternalStore } from 'react';
+import { finish, hold, release, settled } from './autosave';
 import { api } from './client-api';
+import { saveDraft } from './kept';
+
+export { draftOf, dropDraft, forgetDrafts, saveDraft } from './kept';
 
 /** Seconds you can still take an email back. Nothing has left the browser until then. */
 const UNDO_MS = 5_000;
@@ -58,6 +62,8 @@ export const hush = () => {
   set({ note: null });
 };
 
+/** Gmail wouldn't delete the draft of an email that is on its way. */
+export const LEFT = "Gmail still has its draft. Discard it there, so it isn't sent twice.";
 export const SENT_EVENT = 'spark:sent';
 const settle = (id: string) => {
   const sending = { ...state.sending };
@@ -71,16 +77,20 @@ const guard = () => (Object.keys(state.sending).length ? window.addEventListener
 export function sendSoon(mail: Outgoing) {
   if (state.sending[mail.id]) return;
   saveDraft(mail.id, mail.text);
+  hold(mail.id);
   set({ sending: { ...state.sending, [mail.id]: mail } });
   guard();
   const timer = setTimeout(async () => {
     // Past this point it can't be taken back, so the offer goes away.
     if (state.note?.undo === undo) say(`Sending to ${mail.who}…`);
     try {
-      const { to } = await api<{ to: string }>(mail.url, { body: mail.body });
-      dropDraft(mail.id);
-      say(`Sent to ${to}.`);
+      const draft = await settled(mail.id);
+      const { to, draftLeft } = await api<{ to: string; draftLeft?: boolean }>(mail.url, { body: { ...(mail.body as object), draft } });
+      finish(mail.id);
+      if (draftLeft) say(`Sent to ${to}. ${LEFT}`, { tone: 'red', href: '/?box=drafts' });
+      else say(`Sent to ${to}.`);
     } catch (e) {
+      release(mail.id, e);
       say(`Not sent to ${mail.who}. ${(e as Error).message}`, { tone: 'red', href: mail.page });
       mail.back?.();
     }
@@ -91,36 +101,10 @@ export function sendSoon(mail: Outgoing) {
   const undo = () => {
     clearTimeout(timer);
     settle(mail.id);
+    release(mail.id);
     guard();
     say('Not sent. Your draft is still there.');
     mail.back?.();
   };
   say(`Sending to ${mail.who}.`, { undo });
-}
-
-const KEY = 'spark.draft.';
-/** Half-written replies, kept in this tab until sent. */
-export const draftOf = (id: string): string => {
-  try {
-    return sessionStorage.getItem(KEY + id) ?? '';
-  } catch {
-    return '';
-  }
-};
-export function saveDraft(id: string, text: string) {
-  try {
-    if (text.trim()) sessionStorage.setItem(KEY + id, text);
-    else sessionStorage.removeItem(KEY + id);
-  } catch {
-    /* storage unavailable: drafts just aren't kept */
-  }
-}
-/** An email with everything on it: its text, copies, files, and who it's to. */
-export const dropDraft = (id: string) => ['', '.copies', '.files', '.head', '.forward'].forEach((k) => saveDraft(id + k, ''));
-export function forgetDrafts() {
-  try {
-    Object.keys(sessionStorage).filter((k) => k.startsWith(KEY)).forEach((k) => sessionStorage.removeItem(k));
-  } catch {
-    /* nothing was kept */
-  }
 }

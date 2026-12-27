@@ -1,11 +1,14 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DRAFTS_EVENT } from '@/lib/autosave';
 import { ApiError } from '@/lib/client-api';
 import { cachedPage, loadPage, mailTime, rowsOf, stillIn, useMailbox, useMoves, walk, type MailRowData } from '@/lib/mailbox';
 import { moves as isMove, type Action } from '@/lib/mail-actions';
+import { useKind } from './KindContext';
 import { openLabels, useMyLabels } from '@/lib/my-labels';
+import { discardNewest, openFromDrafts } from '@/lib/open-draft';
 import { poll } from '@/lib/poll';
 import { openSnooze } from '@/lib/snoozed';
 import { useKeys } from './Mailbox';
@@ -27,7 +30,8 @@ export const mailRow = (r: MailRowData, box: string, label?: string): MailRow =>
   id: r.id,
   href: r.contact ? `/c/${r.contact}` : `/mail/${r.id}`,
   tagging: { to: r.contact ? { contactId: r.contact } : { threadId: r.id }, title: r.subject },
-  draftKey: r.contact ?? `mail.${r.id}`,
+  // Gmail having it is already said beside the name.
+  draftKey: r.contact ?? (r.draft ? undefined : `mail.${r.id}`),
   unread: r.unread,
   starred: r.starred,
   who: (
@@ -93,6 +97,14 @@ function Folder({ box, q, label }: { box: string; q: string; label?: string }) {
     return poll(load, 45_000);
     // Once something has moved, the list has room for the next ones.
   }, [load, moves]);
+  const { canTidy } = useKind().user;
+  const router = useRouter();
+  useEffect(() => {
+    if (box !== 'drafts') return;
+    const look = () => void load();
+    window.addEventListener(DRAFTS_EVENT, look);
+    return () => window.removeEventListener(DRAFTS_EVENT, look);
+  }, [box, load]);
   const turnTo = (pages: string[]) => {
     setTrail(pages);
     setPicked(new Set());
@@ -137,8 +149,12 @@ function Folder({ box, q, label }: { box: string; q: string; label?: string }) {
   const off = error instanceof ApiError && (error.code === 'E_GMAIL_NOT_CONNECTED' || error.code === 'E_GMAIL_AUTH');
   const rows = list.map((r): MailRow => {
     const meant = chosen.length ? chosen : [r];
+    const discard = canTidy && box === 'drafts' ? () => void discardNewest(r.id) : undefined;
     return {
       ...mailRow(r, box, label),
+      // An email nobody has sent yet is something to write, not to read.
+      open: canTidy && r.draft && !r.count ? () => void openFromDrafts(r.id, () => router.push(`/mail/${r.id}`)) : undefined,
+      discard,
       gmail: {
         title: r.subject,
         picked: picked.has(r.id),
@@ -146,7 +162,7 @@ function Folder({ box, q, label }: { box: string; q: string; label?: string }) {
         star: () => act(star([r]), [r]),
         // Tick it, or open it, for labels. There is only so much room at the end of a row.
         tools: [...toolsFor([r], box).map((t) => ({ ...t, run: () => act(t.action, [r]) })), ...more([r]).filter((t) => t.label === SNOOZE.label)],
-        keys: { x: () => pick(r.id, false), s: () => act(star(meant), meant), ...Object.fromEntries(toolsFor(meant, box).flatMap((t) => (t.k ? [[t.k.toLowerCase(), () => act(t.action, meant)]] : []))), ...Object.fromEntries(more(meant).map((t) => [t.k!.toLowerCase(), t.run])) },
+        keys: { ...(discard && !chosen.length ? { '#': discard } : {}), x: () => pick(r.id, false), s: () => act(star(meant), meant), ...Object.fromEntries(toolsFor(meant, box).flatMap((t) => (t.k ? [[t.k.toLowerCase(), () => act(t.action, meant)]] : []))), ...Object.fromEntries(more(meant).map((t) => [t.k!.toLowerCase(), t.run])) },
       },
     };
   });

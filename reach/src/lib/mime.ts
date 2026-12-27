@@ -24,6 +24,9 @@ export interface MimeInput {
   files?: readonly MimeFile[];
 }
 
+/** The header on drafts that SPARK wrote. */
+export const DRAFT_MARK = 'X-Spark-Draft';
+
 const ADDRESS = /^[^,;\s<>@]+@[^,;\s<>@]+$/;
 const CRLF = '\r\n';
 const hasNewline = (s: string) => /[\r\n]/.test(s);
@@ -53,6 +56,29 @@ function multipart(kind: 'alternative' | 'related' | 'mixed', parts: readonly st
   return [`Content-Type: multipart/${kind}; boundary="${boundary}"`, '', ...parts.map((p) => `--${boundary}${CRLF}${p}`), `--${boundary}--`, ''].join(CRLF);
 }
 
+const copied = (name: string, all: readonly string[] = []) => (all.length ? [`${name}: ${all.join(`,${CRLF} `)}`] : []);
+const fromLine = (name: string, email: string) => `From: ${isAscii(name) ? `"${name.replace(/(["\\])/g, '\\$1')}"` : encodedWord(name)} <${email}>`;
+const subjectLine = (s: string) => `Subject: ${isAscii(s) ? s : encodedWord(s)}`;
+const part = (type: string, body: string) => [`Content-Type: ${type}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', wrap64(Buffer.from(body, 'utf8'))].join(CRLF);
+const words = (m: { text: string; html: string }) => multipart('alternative', [part('text/plain', m.text), part('text/html', m.html)]);
+
+/** What an unfinished email is kept in: as buildMime, but it may be to nobody yet. `mark` is SPARK's own note about it. */
+export function draftMime(m: Pick<MimeInput, 'fromName' | 'fromEmail' | 'cc' | 'bcc' | 'subject' | 'text' | 'html' | 'inReplyTo' | 'references'> & { to: readonly string[]; mark: string }): string {
+  if ([m.fromName, m.fromEmail, m.subject, m.inReplyTo ?? '', m.references ?? '', m.mark].some(hasNewline)) throw new Error('Header injection rejected');
+  if ([...m.to, ...(m.cc ?? []), ...(m.bcc ?? [])].some((a) => !ADDRESS.test(a))) throw new Error('Not an address to write to');
+  return [
+    fromLine(m.fromName, m.fromEmail),
+    ...copied('To', m.to),
+    ...copied('Cc', m.cc),
+    ...copied('Bcc', m.bcc),
+    subjectLine(m.subject),
+    ...(m.inReplyTo ? [`In-Reply-To: ${m.inReplyTo}`, `References: ${m.references || m.inReplyTo}`] : []),
+    `${DRAFT_MARK}: ${m.mark.replace(/(.{70})(?=.)/g, `$1${CRLF} `)}`,
+    'MIME-Version: 1.0',
+    words(m),
+  ].join(CRLF);
+}
+
 /** Build an RFC 2822 message to one person, as text and HTML, with any files after it. Only replies are copied to others. */
 export function buildMime(m: MimeInput): string {
   const copies = [...(m.cc ?? []), ...(m.bcc ?? [])];
@@ -63,21 +89,16 @@ export function buildMime(m: MimeInput): string {
   if (!to.length || (typeof m.to === 'string' && /[,;\s]/.test(m.to.trim()))) throw new Error('Exactly one recipient is allowed');
   if (typeof m.to !== 'string' && to.some((a) => !ADDRESS.test(a))) throw new Error('Not an address to write to');
   if (copies.some((a) => !ADDRESS.test(a))) throw new Error('Not an address to copy in');
-  const copied = (name: string, all: readonly string[] = []) => (all.length ? [`${name}: ${all.join(`,${CRLF} `)}`] : []);
-
-  const display = isAscii(m.fromName) ? `"${m.fromName.replace(/(["\\])/g, '\\$1')}"` : encodedWord(m.fromName);
-  const part = (type: string, body: string) => [`Content-Type: ${type}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', wrap64(Buffer.from(body, 'utf8'))].join(CRLF);
-  const words = multipart('alternative', [part('text/plain', m.text), part('text/html', m.html)]);
   const inside = (m.files ?? []).filter((f) => f.cid);
   const beside = (m.files ?? []).filter((f) => !f.cid);
-  const letter = inside.length ? multipart('related', [words, ...inside.map(filePart)]) : words;
+  const letter = inside.length ? multipart('related', [words(m), ...inside.map(filePart)]) : words(m);
 
   return [
-    `From: ${display} <${m.fromEmail}>`,
+    fromLine(m.fromName, m.fromEmail),
     ...copied('To', to),
     ...copied('Cc', m.cc),
     ...copied('Bcc', m.bcc),
-    `Subject: ${isAscii(m.subject) ? m.subject : encodedWord(m.subject)}`,
+    subjectLine(m.subject),
     m.inReplyTo ? `In-Reply-To: ${m.inReplyTo}${CRLF}References: ${m.references || m.inReplyTo}` : `List-Unsubscribe: <mailto:${m.fromEmail}?subject=unsubscribe>`,
     'MIME-Version: 1.0',
     beside.length ? multipart('mixed', [letter, ...beside.map(filePart)]) : letter,
