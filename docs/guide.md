@@ -179,7 +179,7 @@ erDiagram
     }
 ```
 
-Other tables: `Comment` (team chat), `Notice` (who was told about a message, and whether they were tagged), `QuotaUsage` (daily Gmail quota estimate), `ProcessedMessage` (replies already handled), `Setting` (global pause, leases, bounce baselines, what each person let SPARK do in their Gmail) and `Alert` (admin dashboard alerts).
+Other tables: `Comment` (team chat), `Notice` (who was told about a message, and whether they were tagged), `QuotaUsage` (daily Gmail quota estimate), `ProcessedMessage` (replies already handled), `Setting` (global pause, leases, bounce baselines, what each person let SPARK do in their Gmail, what they snoozed) and `Alert` (admin dashboard alerts).
 
 ## Screens
 
@@ -277,7 +277,7 @@ Local runs use the **same database** as production if `.env` points at it. Impor
 
 1. In the Google Cloud console, create a project under the **acmutd.co** organization.
 2. **APIs & Services > Library**: enable **Gmail API**.
-3. **OAuth consent screen**: user type **Internal** (no Google verification needed). Add scopes `.../auth/gmail.send`, `.../auth/gmail.readonly` and `.../auth/gmail.modify`. The last one is for archiving, deleting, starring and marking as read. SPARK works without it, so someone who leaves it unticked is still connected.
+3. **OAuth consent screen**: user type **Internal** (no Google verification needed). Add scopes `.../auth/gmail.send`, `.../auth/gmail.readonly` and `.../auth/gmail.modify`. The last one is for archiving, deleting, starring, labels, snoozing and marking as read. SPARK works without it, so someone who leaves it unticked is still connected.
 4. **Credentials > Create credentials > OAuth client ID > Web application**. Authorized redirect URIs:
    - `http://localhost:3000/api/auth/callback/google`
    - `http://localhost:3000/api/auth/callback/gmail`
@@ -398,13 +398,16 @@ The change counts from their next click. Moving someone off a team does not move
 |---|---|---|
 | J / K, Enter, left / right | lists | move, open, change tab |
 | G then I, S or P | anywhere | go to Inbox, Sent or Contacts (leads also have A, R, T; admins O) |
-| G then X or Z | anywhere | go to Spam or Trash |
+| G then H, X or Z | anywhere | go to Snoozed, Spam or Trash |
 | C, / or Cmd/Ctrl+K | anywhere | new email, search |
 | R, Cmd/Ctrl+Enter, Z | conversation | reply, send, undo send |
 | F | conversation | forward the last email |
 | Cmd/Ctrl+P | conversation | print it |
 | E, H, M, Esc | a contact's conversation | no reply needed, put off a follow-up, team chat, back |
 | E, #, !, S | your own mail, in a list or open | archive, delete, report spam, star (# and S also work on a contact's conversation) |
+| H, V | your own mail, in a list or open | snooze, Gmail labels (V also works on a contact's conversation, where H still puts off a follow-up) |
+| L | any list or conversation | SPARK's tags |
+| H, B | Snoozed | change the time, unsnooze |
 | X, U | your own mail, in a list | tick, mark as unread or read. With rows ticked, the keys above go to all of them |
 
 **Tidy your Gmail:** opening an email in SPARK marks it as read in Gmail. Archive, Delete, Report spam, Mark as unread and the star are on every row and along the top of an open email. Spam and Trash have Not spam and Move to inbox instead, and All mail has Move to inbox for what was archived. Tick rows (shift-click for a range, the box on top for the page) to do several at once, up to 100. The list changes right away and goes back if Gmail refuses. Archive, Delete and Report spam can be undone for 5 seconds (Z). Delete moves to Trash, where Gmail keeps it for 30 days; SPARK never deletes anything for good. In Drafts there is no Delete, because it would take the whole conversation with it.
@@ -412,6 +415,14 @@ The change counts from their next click. Moving someone off a team does not move
 Everyone who connected Gmail before this has to connect it once more. Until then nothing changes for them: emails stay unread, and the buttons say so with a link to connect. What Google says they allowed is kept in `Setting` as `gmailScope:<user id>`.
 
 A contact's conversation can be archived or deleted without losing track of them. The inbox check also reads Spam and Trash, so a reply or bounce still counts if it was deleted before SPARK saw it. A deleted conversation stays readable on the contact's page, but has to be moved back to the inbox before anyone can write in it. A new reply lands in the inbox as usual.
+
+**Gmail labels:** the labels someone made in their own Gmail are in the menu under **Gmail labels** (the first five, the rest behind **more labels**; "School/Exams" sits under "School"), on rows as outlined chips, and at the top of an open conversation. V or the label button opens the list to search, tick or make a new one, for one conversation or all the ticked ones. They are not SPARK's **Tags** (L, filled-in chips), which the team shares. Labels are read from Gmail each time and nothing about them is saved. Looking at them works for everyone who connected Gmail; changing them needs the same permission as archiving.
+
+**Snooze:** H or the clock takes a conversation out of the inbox until later today, tomorrow, Monday or a time in the next 60 days between 8am and 6:45pm Central, when the send cron runs. Gmail doesn't let other apps use its own snooze, so SPARK archives it, keeps the time in `Setting` (`snoozed:<user id>`, up to 100 a person, no row for anyone without one) and puts it back, unread, within 15 minutes of that time (`src/lib/snooze.ts`). Gmail's own Snoozed folder doesn't show these, and SPARK doesn't show the ones snoozed in Gmail. **Snoozed** behind More lists when each comes back.
+
+- It comes back at its old place in the list, which goes by the date of the email, so SPARK also sends a notification.
+- If they write back first, Gmail returns it to the inbox and SPARK leaves it alone. Moving it to the inbox, archiving or deleting it ends the snooze too.
+- If someone's Gmail has to be connected again, they are told once and SPARK keeps trying for a week. After that the email stays in All mail. Nobody else's are held up.
 
 **New email:** add contacts by name, or type a number like 50 to add that many people nobody has emailed yet. You see the filled-in template before anything goes, and a POC's request still goes to their lead first.
 
@@ -546,6 +557,8 @@ reach/
     conversation.ts, follow-up.ts, draft-reply.ts   threads, replies, follow-ups, AI drafts
     chat.ts, ping.ts   team chat tags and the Slack or Discord ping
     tidy.ts, mail-actions.ts, gmail-scope.ts   archive, delete, star and the like, and who allowed it
+    gmail-labels.ts, my-labels.ts   a person's own Gmail labels, on the server and in the browser (labels.ts and tags.ts are SPARK's tags)
+    snooze.ts, snoozed.ts   putting mail away and bringing it back, on the server and in the browser
     mailbox.ts         the inbox as the browser remembers it (browser only)
     outbox.ts          undo send, drafts and the message in the corner (browser only)
     roles.ts, access.ts  who sees which team, and the choices on the Team page
