@@ -24,6 +24,12 @@ export function Compose({ team, reopen, onClose: gone }: { team?: ReactNode; reo
   const [how, setHow] = useState<'own' | 'template'>('own');
   const [ids, setIds] = useState<string[] | null>(null);
   const [leaving, setLeaving] = useState(false);
+  /** Looking at the template for a moment isn't closing it. */
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => void (closed.current = true);
+  }, []);
   // Slides away first, then really closes.
   const onClose = () => {
     if (leaving) return;
@@ -46,7 +52,7 @@ export function Compose({ team, reopen, onClose: gone }: { team?: ReactNode; reo
       <div className="px-5">
         <Tabs label="What to send" value={how} onChange={setHow} items={[{ value: 'own', label: 'Write my own' }, { value: 'template', label: 'Use the template' }]} />
       </div>
-      {how === 'own' ? <Write reopen={reopen} onClose={onClose} /> : <FromTemplate key={kind} preview={setIds} />}
+      {how === 'own' ? <Write reopen={reopen} onClose={onClose} closed={closed} /> : <FromTemplate key={kind} preview={setIds} />}
     </section>
   );
 }

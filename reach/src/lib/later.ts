@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { api } from './client-api';
 import type { ChatFileInfo } from './file-types';
 import { assertFree, openDraft, restore, type Along } from './draft';
-import { dropDraft, saveDraft, say, SENT_EVENT, type Outgoing } from './outbox';
+import { finish, hold, release, settled } from './autosave';
+import { LEFT, saveDraft, say, SENT_EVENT, type Outgoing } from './outbox';
 import { sayWhen } from './when';
 
 /** One of your own emails that is set for later. */
@@ -56,14 +57,18 @@ export async function sendAt(mail: Outgoing, at: string): Promise<boolean> {
   if (busy.has(mail.id)) return false;
   busy.add(mail.id);
   saveDraft(mail.id, mail.text);
+  hold(mail.id);
   try {
-    await post({ action: 'schedule', at, who: mail.who, subject: mail.subject, mail: { ...(mail.body as object), ...mail.own } });
-    dropDraft(mail.id);
+    const draft = await settled(mail.id);
+    const { draftLeft } = await post<{ draftLeft?: boolean }>({ action: 'schedule', at, who: mail.who, subject: mail.subject, mail: { ...(mail.body as object), ...mail.own }, draft });
+    finish(mail.id);
     await changed(mail.id);
     const mine = state.list?.find((l) => l.draft === mail.id);
-    say(`Set to go to ${mail.who} ${sayWhen(at)}.`, mine ? { undo: () => void takeBack(mine) } : {});
+    if (draftLeft) say(`Set to go to ${mail.who} ${sayWhen(at)}. ${LEFT}`, { tone: 'red', href: '/?box=drafts' });
+    else say(`Set to go to ${mail.who} ${sayWhen(at)}.`, mine ? { undo: () => void takeBack(mine) } : {});
     return true;
   } catch (e) {
+    release(mail.id, e);
     say(`Not scheduled. ${(e as Error).message}`, { tone: 'red' });
     return false;
   } finally {

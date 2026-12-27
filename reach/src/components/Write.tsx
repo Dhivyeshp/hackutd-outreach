@@ -1,15 +1,18 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { andOthers, readAddresses } from '@/lib/copies';
 import { sendAt } from '@/lib/later';
-import { currentDraft, json, setCurrent, type Along } from '@/lib/draft';
-import { draftOf, dropDraft, saveDraft, sendSoon } from '@/lib/outbox';
+import { COMPOSE_EVENT, currentDraft, json, setCurrent, type Along } from '@/lib/draft';
+import { draftOf, saveDraft, say, sendSoon } from '@/lib/outbox';
 import type { Person } from '@/lib/suggest';
+import { putAway, throwAway, useAutosave } from '@/lib/autosave';
 import { AttachButton, AttachedFiles, useDraftFiles } from './Attach';
 import { AddressRow, CopyButtons, CopyRows, useCopies } from './CopyLine';
+import { DraftChoice, DraftNote } from './DraftNote';
 import { Format, formatKey } from './Format';
 import { Glyph } from './Glyph';
+import { useKind } from './KindContext';
 import { SendButton } from './SendButton';
 import { SignatureLine, useSigning } from './Signature';
 import { plural } from './ui';
@@ -25,7 +28,7 @@ const headOf = (key: string): Head => {
 };
 
 /** An email in your own words, to anyone, from your own Gmail. */
-export function Write({ reopen, onClose }: { reopen: () => void; onClose: () => void }) {
+export function Write({ reopen, onClose, closed }: { reopen: () => void; onClose: () => void; closed: RefObject<boolean> }) {
   const [id] = useState(currentDraft);
   const key = `new.${id}`;
   const [head, setHead] = useState(() => headOf(key));
@@ -33,6 +36,12 @@ export function Write({ reopen, onClose }: { reopen: () => void; onClose: () => 
   const copying = useCopies(key, []);
   const attaching = useDraftFiles(key);
   const signing = useSigning();
+  // Once it is closed and all of it is in Gmail, it waits in Drafts and the next new email starts empty.
+  const saving = useAutosave(key, useKind().user.canTidy, () => {
+    if (!closed.current) return;
+    if (putAway(key)) say('Saved in Drafts.');
+    if (draftOf('new.id') === id) setCurrent('');
+  });
   const [forward, setForward] = useState(() => json<Along | null>(`${key}.forward`, null));
   /** What is in the To field and isn't an address. */
   const [left, setLeft] = useState('');
@@ -67,7 +76,7 @@ export function Write({ reopen, onClose }: { reopen: () => void; onClose: () => 
   }
   function discard() {
     if ((text.trim() || attaching.files.length || forward) && !window.confirm('Throw this email away?')) return;
-    dropDraft(key);
+    throwAway(key).catch((e: Error) => say(`The draft is still in your Gmail. ${e.message}`, { tone: 'red', href: '/?box=drafts' }));
     setCurrent('');
     onClose();
   }
@@ -116,10 +125,14 @@ export function Write({ reopen, onClose }: { reopen: () => void; onClose: () => 
         </div>
       )}
       <AttachedFiles state={attaching} className="px-5 pb-3" />
-      <div className="flex items-center gap-3 px-5 pb-4">
+      <DraftChoice id={key} state={saving} onTheirs={() => window.dispatchEvent(new Event(COMPOSE_EVENT))} className="px-5 pb-3" />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 pb-4">
         <SendButton disabled={!canSend} onSend={() => send()} onLater={send}>Send</SendButton>
         <Format box={body} /><AttachButton state={attaching} />
-        <button type="button" className="ml-auto text-muted hover:text-ink hover:underline" onClick={discard}>Discard</button>
+        <span className="ml-auto flex items-baseline gap-4">
+          <DraftNote state={saving} />
+          <button type="button" className="text-muted hover:text-ink hover:underline" onClick={discard}>Discard</button>
+        </span>
       </div>
     </div>
   );

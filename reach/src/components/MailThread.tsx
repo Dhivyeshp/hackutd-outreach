@@ -8,10 +8,14 @@ import { changeOf, moves, type Action, type MailState } from '@/lib/mail-actions
 import { nextTo } from '@/lib/mailbox';
 import { draftOf, say, saveDraft, SENT_EVENT, sendSoon, useOutbox } from '@/lib/outbox';
 import { openTags, useTags, type Tagging } from '@/lib/tags';
+import { adopt, throwAway, useAutosave } from '@/lib/autosave';
 import { andOthers } from '@/lib/copies';
+import type { Opened } from '@/lib/gmail-drafts';
+import { continueDraft, discardFrom, draftsIn, sayLost } from '@/lib/open-draft';
 import { AttachButton, AttachedFiles, useDraftFiles } from './Attach';
 import { CopyLine, useCopies } from './CopyLine';
 import { Format, formatKey } from './Format';
+import { DraftCard, DraftChoice, DraftNote } from './DraftNote';
 import { EmailThread, forward, type ThreadEmail } from './EmailThread';
 import { useKeys } from './Mailbox';
 import { PrintButton } from './PrintButton';
@@ -34,6 +38,8 @@ interface Data {
   prompt: string | null;
   /** Where it is in your Gmail. Not there for a teammate's. */
   state: MailState | null;
+  /** There is an unsent draft in it. */
+  drafted: boolean;
   /** Whose inbox it is in, when it isn't yours. */
   owner?: string;
 }
@@ -60,6 +66,9 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
   /** The newest email when this was last marked as read. */
   const seen = useRef<string | null>(undefined);
   const { canTidy } = useKind().user;
+  const saving = useAutosave(key, canTidy && !shared && !!data?.answer);
+  /** Drafts in this conversation that the reply box can't take. */
+  const [others, setOthers] = useState<Opened[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -67,24 +76,32 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
       const d = await api<Data>(base);
       // A contact's page has more: their status, notes and the chat about them.
       if (d.contact) return router.replace(`/c/${d.contact}`);
+      // Without them the conversation still opens, and an unfinished reply in this tab is still there.
+      const drafts = canTidy && !shared && d.drafted ? await draftsIn(id).catch(() => []) : [];
+      const mine = drafts.find((x) => x.key === key);
+      if (mine) {
+        if (!draftOf(key)) sayLost(mine);
+        adopt(key, mine);
+      }
+      setOthers(drafts.filter((x) => x !== mine));
       setData(d);
       setText(draftOf(key));
+      reload();
+      reloadFiles();
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [base, key, router]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only reads this key's draft
+  }, [base, key, router, canTidy, shared, id]);
   useEffect(() => {
     void load();
     const sent = (e: Event) => {
       if ((e as CustomEvent<string>).detail !== key) return;
       if (draftOf(key)) setText(draftOf(key));
-      reload();
-      reloadFiles();
       void load();
     };
     window.addEventListener(SENT_EVENT, sent);
     return () => window.removeEventListener(SENT_EVENT, sent);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only reads this key's draft
   }, [load, key]);
 
   const open = (by: number) => {
@@ -130,6 +147,11 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
     } finally {
       setWriting(false);
     }
+  }
+  function discard() {
+    if (!window.confirm('Throw this reply away?')) return;
+    throwAway(key).catch((e: Error) => say(`The draft is still in your Gmail. ${e.message}`, { tone: 'red', href: '/?box=drafts' }));
+    setText('');
   }
   const copy = () =>
     navigator.clipboard.writeText(data?.prompt ?? '').then(
@@ -189,9 +211,11 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
                 />
                 <SignatureLine state={signing} className="px-5 pb-3" />
                 <AttachedFiles state={attaching} className="px-5 pb-3" />
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm"><SendButton disabled={!canSend} onSend={() => send()} onLater={send}>Send</SendButton><button type="button" className="glow px-4 py-1.5 font-medium" aria-busy={writing} disabled={writing} onClick={draft}>{writing ? 'Writing…' : 'Draft with AI'}</button><Format box={box} /><AttachButton state={attaching} />{data.prompt && <button type="button" className={quiet} disabled={writing} onClick={copy}>Copy for ChatGPT</button>}</div>
+                <DraftChoice id={key} state={saving} onTheirs={() => window.dispatchEvent(new CustomEvent(SENT_EVENT, { detail: key }))} className="px-5 pb-3" />
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm"><SendButton disabled={!canSend} onSend={() => send()} onLater={send}>Send</SendButton><button type="button" className="glow px-4 py-1.5 font-medium" aria-busy={writing} disabled={writing} onClick={draft}>{writing ? 'Writing…' : 'Draft with AI'}</button><Format box={box} /><AttachButton state={attaching} />{data.prompt && <button type="button" className={quiet} disabled={writing} onClick={copy}>Copy for ChatGPT</button>}{canTidy && (saving || text.trim() || attaching.files.length > 0) && <span className="ml-auto flex items-baseline gap-4"><DraftNote state={saving} /><button type="button" className={quiet} onClick={discard}>Discard</button></span>}</div>
               </div>
             ) : null}
+            {others.map((d) => <DraftCard key={d.id} draft={d} alone={!data.answer} onContinue={d.key ? () => void continueDraft(d).catch((e: Error) => say(e.message, { tone: 'red' })) : undefined} onDiscard={() => void discardFrom(d).then((done) => done && (data.answer ? load() : back()))} />)}
           </div>
         </div>
       </div>
