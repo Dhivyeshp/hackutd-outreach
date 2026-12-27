@@ -79,10 +79,12 @@ export const authOptions: NextAuthOptions = {
 
 export type SessionUser = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
 
+/** Whose sign-in this is, read from the cookie alone. Says nothing about whether they were removed since. */
+export const signedInEmail = async () => (await getServerSession(authOptions))?.user?.email?.toLowerCase() ?? null;
+
 /** Who is really signed in, from the DB: roles and pauses are always read fresh, never trusted from the token. */
 async function signedIn() {
-  const session = await getServerSession(authOptions);
-  const email = session?.user?.email?.toLowerCase();
+  const email = await signedInEmail();
   if (!email) return null;
   const user = await prisma.user.findUnique({ where: { email } });
   return user && !user.disabled ? user : null;

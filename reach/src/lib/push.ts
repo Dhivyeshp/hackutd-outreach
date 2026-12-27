@@ -2,6 +2,7 @@ import { createECDH, hkdfSync } from 'node:crypto';
 import { sendNotification } from 'web-push';
 import { prisma } from './db';
 import { TEAM, type Kind } from './kind';
+import { tellNews } from './live';
 
 export interface Push {
   title: string;
@@ -49,6 +50,8 @@ export async function pushTo(userIds: readonly string[], push: Push): Promise<vo
     const note = { ...push, title: clip(push.title, 80), body: clip(push.body, 180) };
     await prisma.pushNote.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - KEEP_MS) } } });
     await prisma.pushNote.createMany({ data: userIds.map((userId) => ({ userId, ...note })) });
+    // Their app picks it up right away. Without Pusher it finds it at its next look.
+    await tellNews(userIds);
     const devices = await prisma.pushDevice.findMany({ where: { userId: { in: [...userIds] }, user: { disabled: false } } });
     if (!devices.length) return;
     const site = process.env.NEXTAUTH_URL ?? '';

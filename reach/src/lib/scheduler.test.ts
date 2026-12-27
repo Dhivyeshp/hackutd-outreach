@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { batchSize, gapMs, inSendWindow, planGaps } from './scheduler';
+import { batchSize, gapMs, inSendWindow, planGaps, jobDue } from './scheduler';
 
 describe('inSendWindow', () => {
   it('is 8am-7pm in the organizer timezone', () => {
@@ -54,5 +54,23 @@ describe('planGaps', () => {
     const gaps = planGaps(20, 100_000, () => 0);
     expect(gaps.length).toBeLessThan(20);
     expect(gaps.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(100_000);
+  });
+});
+
+describe('jobDue', () => {
+  const calls = (job: 'send' | 'track', every: number) => {
+    const from = new Date('2026-12-28T06:00:00Z').getTime();
+    return Array.from({ length: (24 * 60) / every }, (_, i) => new Date(from + i * every * 60_000 + 2_000)).filter((t) => jobDue(job, t));
+  };
+  it('takes every call of a scheduler that is set up right', () => {
+    expect(calls('send', 15)).toHaveLength(44);
+    expect(calls('track', 30)).toHaveLength(22);
+  });
+  it('leaves the database asleep between quarters and at night when it calls every 2 minutes', () => {
+    const minutes = new Set(calls('send', 2).map((t) => t.getUTCMinutes() % 15));
+    expect(Math.max(...minutes)).toBeLessThan(3);
+    expect(jobDue('send', new Date('2026-12-28T09:00:00Z'))).toBe(false); // 3am
+    expect(jobDue('send', new Date('2026-12-29T00:45:00Z'))).toBe(true); // 6:45pm
+    expect(jobDue('send', new Date('2026-12-29T01:00:00Z'))).toBe(false); // 7pm
   });
 });
