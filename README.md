@@ -10,7 +10,9 @@ SPARK is how HackUTD writes to sponsors and professors:<br>from each organizer's
 
 [**Website**](https://reach-wheat.vercel.app) · [**Download for Mac or Windows**](https://reach-wheat.vercel.app/download) · [**Guide**](docs/guide.md)
 
-<img src="docs/images/landing.webp" alt="The SPARK landing page: Outreach that sounds like you.">
+<a href="docs/demo.mp4"><img src="docs/demo.webp" alt="SPARK demo: the inbox, team chat, contact sheet, and reply rates" width="100%"></a>
+
+<sub><a href="docs/demo.mp4">Watch with sound</a></sub>
 
 </div>
 
