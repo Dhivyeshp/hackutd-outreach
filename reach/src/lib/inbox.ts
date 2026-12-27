@@ -1,6 +1,7 @@
 import type { User } from '@prisma/client';
 import { claim, toEmail, withGmail, type Email } from './conversation';
 import { prisma } from './db';
+import { assertSameDraft, dropDraft, leftOver } from './draft-slot';
 import { draftPrompt, type DraftInput } from './draft-reply';
 import { GmailError, type GmailClient } from './gmail';
 import { andOthers, NO_COPIES, tidyCopies, type Copies } from './copies';
@@ -130,7 +131,7 @@ const openMail = async (gmail: GmailClient, id: string) => {
   const all = await gmail.getThread(id);
   const kept = all.filter((m) => !m.labelIds?.includes('DRAFT') && !m.labelIds?.includes('TRASH'));
   // A draft nobody has sent yet, or a deleted conversation, is still worth reading.
-  return { messages: kept.length ? kept : all, writable: kept.length > 0 };
+  return { messages: kept.length ? kept : all, writable: kept.length > 0, drafted: all.some((m) => m.labelIds?.includes('DRAFT') && !m.labelIds.includes('TRASH')) };
 };
 
 interface Mail {
@@ -140,6 +141,8 @@ interface Mail {
   answer: { to: string; others: string[] } | null;
   contact: string | null;
   state: MailState;
+  /** There is an unsent draft in it, to ask gmail-drafts.ts about. */
+  drafted: boolean;
   /** The same request the AI button makes, to paste into another AI. */
   prompt: string | null;
 }
@@ -155,7 +158,7 @@ export async function readMail(user: User, id: string, pictures = `/api/mail/${i
   connected(user);
   const contact = await contactFor(user, id);
   return withGmail(user, async (gmail) => {
-    const { messages, writable } = await openMail(gmail, id);
+    const { messages, writable, drafted } = await openMail(gmail, id);
     if (!messages.length) throw new HttpError(404, "This email isn't in your Gmail any more");
     const mail = {
       subject: headerValue(messages[0].payload, 'Subject') || '(no subject)',
@@ -164,6 +167,7 @@ export async function readMail(user: User, id: string, pictures = `/api/mail/${i
       answer: writable ? answerTo(messages, user.email) : null,
       contact,
       state: stateOf(messages),
+      drafted,
     };
     return { ...mail, prompt: mail.answer && draftPrompt(draftInput(user, mail)) };
   });
@@ -184,7 +188,7 @@ export async function startChat(user: User, id: string) {
 }
 
 /** Answer an ordinary email from your own inbox. Conversations with SPARK contacts are answered on the contact's page, where they are tracked. */
-export async function answerMail(user: User, id: string, text: string, lastId: string, copies: Copies = NO_COPIES, fileIds: readonly string[] = [], sign = false): Promise<{ to: string }> {
+export async function answerMail(user: User, id: string, text: string, lastId: string, copies: Copies = NO_COPIES, fileIds: readonly string[] = [], sign = false, draft?: string): Promise<{ to: string; draftLeft?: boolean }> {
   connected(user);
   if (await prisma.contact.findFirst({ where: { gmailThreadId: id, assignedToId: user.id }, select: { id: true } })) throw new HttpError(409, 'This is one of your SPARK contacts. Open them to reply');
   const files = await pickedFiles(user.id, fileIds);
@@ -193,6 +197,7 @@ export async function answerMail(user: User, id: string, text: string, lastId: s
     const { messages, writable } = await openMail(gmail, id);
     const last = messages.at(-1);
     if (!writable || !last?.id || last.id !== lastId) throw new HttpError(409, 'A new email came in since you opened this. Have a look before you send', 'E_CHANGED');
+    await assertSameDraft(user.id, gmail, `mail.${id}`, draft);
     const answer = answerTo(messages, user.email);
     if (!answer) throw new HttpError(409, "There's nobody to reply to here");
     const others = tidyCopies(copies, [answer.to, user.email]);
@@ -221,7 +226,8 @@ export async function answerMail(user: User, id: string, text: string, lastId: s
       await prisma.processedMessage.deleteMany({ where: { id: key } });
       throw e;
     }
+    const dropped = await dropDraft(user.id, gmail, `mail.${id}`);
     await forgetFiles(user.id, fileIds);
-    return { to: andOthers(answer.to, others) };
+    return { to: andOthers(answer.to, others), ...leftOver(dropped) };
   });
 }

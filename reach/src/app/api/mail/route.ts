@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth';
 import { copiesSchema } from '@/lib/copies';
+import { saveId } from '@/lib/draft-slot';
 import { handle, ok, parseBody, parseWith } from '@/lib/http';
 import { listBox } from '@/lib/inbox';
 import { fileIds } from '@/lib/mail-files';
@@ -22,7 +23,7 @@ export const GET = handle(async (req: Request) => {
   return ok(await listBox(user, box, q, page));
 });
 
-const mail = z.object({ ...newMailFields, text: z.string().trim().max(10_000), files: fileIds.default([]), sign: z.boolean().default(false), ...copiesSchema }).refine(hasWords, 'Write something first');
+const mail = z.object({ ...newMailFields, text: z.string().trim().max(10_000), files: fileIds.default([]), sign: z.boolean().default(false), draft: saveId.optional(), ...copiesSchema }).refine(hasWords, 'Write something first');
 
 /** Send a new email in your own words, from your own Gmail. */
 export const POST = handle(async (req: Request) => {
