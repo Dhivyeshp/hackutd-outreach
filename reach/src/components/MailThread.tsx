@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/client-api';
 import { sendAt, useLater } from '@/lib/later';
+import { changeOf, moves, type Action, type MailState } from '@/lib/mail-actions';
 import { nextTo } from '@/lib/mailbox';
 import { draftOf, say, saveDraft, SENT_EVENT, sendSoon, useOutbox } from '@/lib/outbox';
 import { openTags, useTags, type Tagging } from '@/lib/tags';
@@ -12,6 +13,8 @@ import { AttachButton, AttachedFiles, useDraftFiles } from './Attach';
 import { CopyLine, useCopies } from './CopyLine';
 import { EmailThread, type ThreadEmail } from './EmailThread';
 import { useKeys } from './Mailbox';
+import { MailTools, toolsFor, useTidy } from './MailTools';
+import { useKind } from './KindContext';
 import { TagBar } from './Tags';
 import { TeamChat } from './TeamChat';
 import { ThreadBar } from './ThreadBar';
@@ -26,6 +29,8 @@ interface Data {
   answer: { to: string; others: string[] } | null;
   contact: string | null;
   prompt: string | null;
+  /** Where it is in your Gmail. Not there for a teammate's. */
+  state: MailState | null;
   /** Whose inbox it is in, when it isn't yours. */
   owner?: string;
 }
@@ -44,9 +49,13 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
   const outgoing = useOutbox().sending[key];
   const copying = useCopies(key, data?.answer?.others ?? []);
   const { reload } = copying;
+  const tidy = useTidy();
   const attaching = useDraftFiles(key);
   const { reload: reloadFiles } = attaching;
   const box = useRef<HTMLTextAreaElement>(null);
+  /** The newest email when this was last marked as read. */
+  const seen = useRef<string | null>(undefined);
+  const { canTidy } = useKind().user;
   const scroller = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -80,6 +89,21 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
   };
   // Back to the same folder, search or tag, not always the inbox.
   const back = () => (window.history.length > 1 ? router.back() : router.push('/'));
+  const state = data?.state ?? null;
+  const show = (to: MailState) => setData((d) => d && { ...d, state: to });
+  const act = (action: Action) => {
+    if (!state) return;
+    void tidy(action, [{ id, ...state }]).then((done) => done || show(state));
+    show({ ...state, ...changeOf(action) });
+    // Like Gmail: once it is dealt with you are back at the list. Staying would mark it read again.
+    if (canTidy && (moves(action) || action === 'unread')) back();
+  };
+  const unread = !!state?.unread;
+  useEffect(() => {
+    if (unread && seen.current !== data?.lastId) void tidy('read', [{ id, ...data!.state! }], true).then((done) => done && show({ ...data!.state!, unread: false }));
+    seen.current = data?.lastId;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each email that comes in
+  }, [data?.lastId, unread]);
   const answer = data?.answer;
   const canSend = !writing && !!text.trim() && !copying.unfinished && !attaching.uploading;
   const later = useLater().list?.find((l) => l.draft === key);
@@ -116,13 +140,14 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
     setTab('chat');
     requestAnimationFrame(() => document.getElementById('team-message')?.focus());
   }
-  useKeys({ l: tagging && canTag ? () => openTags(tagging) : undefined, escape: back, u: back, m: comment, j: () => open(1), k: () => open(-1), a: answer && !outgoing ? () => { copying.everyone(); box.current?.focus(); } : undefined, r: answer && !outgoing ? () => box.current?.focus() : undefined });
+  const keys = state ? Object.fromEntries(toolsFor([{ id, ...state }]).flatMap((t) => (t.k && t.k !== 'U' ? [[t.k.toLowerCase(), () => act(t.action)]] : []))) : {};
+  useKeys({ ...keys, s: state ? () => act(state.starred ? 'unstar' : 'star') : undefined, l: tagging && canTag ? () => openTags(tagging) : undefined, escape: back, u: back, m: comment, j: () => open(1), k: () => open(-1), a: answer && !outgoing ? () => { copying.everyone(); box.current?.focus(); } : undefined, r: answer && !outgoing ? () => box.current?.focus() : undefined });
 
   if (!data) return error ? <div><ThreadBar back={back} /><div className="p-6"><Notice tone="red">{error}</Notice></div></div> : <Loading what="email" />;
   return (
     <div className="flex min-h-0 flex-1">
     <section aria-label="Emails" className={`min-h-0 min-w-0 flex-1 flex-col ${tab === 'emails' ? 'flex' : 'hidden'} md:flex`}>
-      <ThreadBar back={back} prev={nextTo(id, -1) ? () => open(-1) : null} next={nextTo(id, 1) ? () => open(1) : null}>
+      <ThreadBar back={back} prev={nextTo(id, -1) ? () => open(-1) : null} next={nextTo(id, 1) ? () => open(1) : null} tools={state && <MailTools state={{ id, ...state }} except={['read']} run={act} />}>
         <button type="button" className={`${linkCls} md:hidden`} onClick={comment}>Team chat</button>
         {!shared && <a className={linkCls} target="_blank" rel="noreferrer" href={`https://mail.google.com/mail/#all/${id}`}>Open in Gmail</a>}
       </ThreadBar>

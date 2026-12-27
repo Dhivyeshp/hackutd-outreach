@@ -24,6 +24,8 @@ export interface Note {
   tone: 'plain' | 'red';
   undo?: () => void;
   href?: string;
+  /** Something to do about it. Stays until closed, so there is time to read it. */
+  offer?: { label: string; run: () => void };
 }
 interface State {
   sending: Record<string, Outgoing>;
@@ -49,7 +51,7 @@ export const useOutbox = () => useSyncExternalStore(subscribe, () => state, () =
 export function say(text: string, more: Partial<Note> = {}) {
   clearTimeout(hide);
   set({ note: { text, tone: 'plain', ...more } });
-  if (more.tone !== 'red') hide = setTimeout(() => set({ note: null }), UNDO_MS);
+  if (more.tone !== 'red' && !more.offer) hide = setTimeout(() => set({ note: null }), UNDO_MS);
 }
 export const hush = () => {
   clearTimeout(hide);

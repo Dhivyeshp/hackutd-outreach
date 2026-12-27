@@ -4,9 +4,10 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/client-api';
 import { draftOf, saveDraft, say, SENT_EVENT, sendSoon, useOutbox } from '@/lib/outbox';
+import { changeOf, moves, type Action, type MailState } from '@/lib/mail-actions';
 import type { Kind } from '@/lib/kind';
 import { STAGE_LABEL, STAGES, type Stage } from '@/lib/stage';
-import { announceInbox } from './KindContext';
+import { announceInbox, useKind } from './KindContext';
 import { openTags, useTags, type Tagging } from '@/lib/tags';
 import { andOthers } from '@/lib/copies';
 import { sendAt, useLater } from '@/lib/later';
@@ -15,6 +16,7 @@ import { CopyLine, useCopies } from './CopyLine';
 import { EmailThread, type ThreadEmail } from './EmailThread';
 import { KeyButton, useKeys } from './Mailbox';
 import { ContactCard } from './MailList';
+import { MailTools, useTidy } from './MailTools';
 import { LaterCard } from './Scheduled';
 import { SendButton } from './SendButton';
 import { TeamChat } from './TeamChat';
@@ -30,6 +32,8 @@ interface Data {
   emails: ThreadEmail[];
   problem: string | null;
   lastId: string | null;
+  /** Where it is in your Gmail, when you are the POC. */
+  mail: MailState | null;
   /** Everyone else on the email a reply would answer. */
   others: string[];
   followUp: { due: string; texts: string[] } | null;
@@ -63,6 +67,10 @@ export function Conversation({ id }: { id: string }) {
   const { reload: reloadFiles } = attaching;
 
   const router = useRouter();
+  const tidy = useTidy();
+  const { canTidy } = useKind().user;
+  /** The newest email when this was last marked as read. */
+  const seen = useRef<string | null>(undefined);
   const box = useRef<HTMLTextAreaElement>(null);
   const thread = useRef<HTMLDivElement>(null);
 
@@ -107,11 +115,28 @@ export function Conversation({ id }: { id: string }) {
   const back = () => (window.history.length > 1 ? router.back() : router.push('/todo'));
   // Replace, so Back still leads to the list and not through everyone in between.
   const open = (to?: string) => to && router.replace(`/c/${to}`);
+  const mail = data?.mail && data.contact.threadId ? { id: data.contact.threadId, ...data.mail } : null;
+  const show = (to: MailState) => setData((d) => d && { ...d, mail: to });
+  const act = (action: Action) => {
+    if (!mail) return;
+    void tidy(action, [mail]).then((done) => done || show(mail));
+    show({ ...mail, ...changeOf(action) });
+    if (canTidy && (moves(action) || action === 'unread')) back();
+  };
+  const newest = data?.emails.at(-1)?.id;
+  const unread = !!mail?.unread;
+  useEffect(() => {
+    if (mail && unread && seen.current !== newest) void tidy('read', [mail], true).then((done) => done && show({ ...mail, unread: false }));
+    seen.current = newest;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each email that comes in
+  }, [newest, unread]);
   const canAnswer = !!data?.mine && data.contact.status === 'REPLIED';
   const canFollowUp = !!data?.mine && !!data.followUp && new Date(data.followUp.due) <= new Date();
   const canTag = !!useTags();
   const tagging: Tagging | null = data && { to: { contactId: id }, title: data.contact.org || data.contact.name || data.contact.email };
   useKeys({
+    s: mail ? () => act(mail.starred ? 'unstar' : 'star') : undefined,
+    '#': mail && mail.place !== 'trash' ? () => act('trash') : undefined,
     l: tagging && canTag ? () => openTags(tagging) : undefined,
     escape: back,
     j: near.next ? () => open(near.next) : undefined,
@@ -189,7 +214,7 @@ export function Conversation({ id }: { id: string }) {
   return (
     <div className="flex min-h-0 flex-1">
       <section aria-label="Emails" className={`min-h-0 min-w-0 flex-1 flex-col ${tab === 'emails' ? 'flex' : 'hidden'} md:flex`}>
-        <ThreadBar back={back} prev={near.prev ? () => open(near.prev) : null} next={near.next ? () => open(near.next) : null}>
+        <ThreadBar back={back} prev={near.prev ? () => open(near.prev) : null} next={near.next ? () => open(near.next) : null} tools={mail && <MailTools state={mail} except={['read', 'spam']} noKeys={['archive']} run={act} />}>
           {data.mine && c.threadId && <a className={linkCls} target="_blank" rel="noreferrer" href={`https://mail.google.com/mail/#all/${c.threadId}`}>Open in Gmail</a>}
         </ThreadBar>
         <div ref={thread} className="min-h-0 flex-1 overflow-y-auto px-4 md:px-8">
@@ -258,7 +283,9 @@ export function Conversation({ id }: { id: string }) {
                   </div>
                 </div>
               ) : (
-                <p className="px-1 pt-2 text-sm text-muted">                {c.status === 'OPTED_OUT'
+                <p className="px-1 pt-2 text-sm text-muted">                {mail?.place === 'trash'
+                  ? 'This conversation is in your Trash. Move it to your inbox to write to them.'
+                  : c.status === 'OPTED_OUT'
                   ? 'They asked not to be emailed again.'
                   : c.status === 'BOUNCED'
                     ? 'The email bounced, so it never arrived.'

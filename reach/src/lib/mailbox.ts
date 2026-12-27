@@ -1,9 +1,14 @@
 import { useSyncExternalStore } from 'react';
 import { api } from './client-api';
 import type { Row } from './inbox';
+import { applies, changeOf, moves, showsIn, wayBack, type Action, type MailState } from './mail-actions';
 
 /** What the browser remembers of the inbox, so going back to it is instant and only changed conversations are fetched. Gone on reload. */
-export type MailRowData = Omit<Row, 'at'> & { at: string };
+export type MailRowData = Omit<Row, 'at'> & {
+  at: string;
+  /** Where Gmail last said it was, once it has been moved from here. The list still has it, but may not show it. */
+  from?: MailState['place'];
+};
 export interface Page {
   threads: { id: string; version: string }[];
   next: string | null;
@@ -11,6 +16,18 @@ export interface Page {
 }
 const rows = new Map<string, MailRowData>();
 const pages = new Map<string, Page>();
+/** Counts up on every change, so a list knows to draw itself again. */
+let version = 0;
+const watchers = new Set<() => void>();
+const changed = () => {
+  version++;
+  watchers.forEach((w) => w());
+};
+const watch = (w: () => void) => {
+  watchers.add(w);
+  return () => void watchers.delete(w);
+};
+export const useMailbox = () => useSyncExternalStore(watch, () => version, () => 0);
 
 export const cachedPage = (key: string) => pages.get(key);
 /** `earlier` are the pages before this one: a conversation shows once, at its newest email. */
@@ -20,7 +37,7 @@ export const rowsOf = (page: Page, earlier: readonly (Page | undefined)[] = []) 
 };
 /** These conversations, whichever folder they are in. Ones no longer in Gmail are left out. */
 export async function loadRows(ids: string[]): Promise<MailRowData[]> {
-  for (let i = 0; i < ids.length; i += 30) (await api<{ rows: MailRowData[] }>('/api/mail/rows', { body: { ids: ids.slice(i, i + 30) } })).rows.forEach((r) => rows.set(r.id, r));
+  for (let i = 0; i < ids.length; i += 30) (await api<{ rows: MailRowData[] }>('/api/mail/rows', { body: { ids: ids.slice(i, i + 30) } })).rows.forEach(keep);
   return ids.flatMap((id) => rows.get(id) ?? []);
 }
 export const nextTo = (id: string, by: number): MailRowData | undefined => {
@@ -29,18 +46,28 @@ export const nextTo = (id: string, by: number): MailRowData | undefined => {
 };
 /** The list last looked at, which is what Next and Previous walk through. */
 let order: string[] = [];
-export const walk = (page: Page) => {
-  order = page.threads.map((t) => t.id);
+export const walk = (list: readonly { id: string }[]) => {
+  order = list.map((t) => t.id);
 };
 
 export async function loadPage(key: string): Promise<Page> {
+  const began = settled;
+  const counting = sureCount();
+  // Asked before Gmail had taken the last move, so it would bring back what just left. It is asked again after.
+  const late = () => (moving || began !== settled ? pages.get(key) : undefined);
   const page = await api<Page>(`/api/mail?${key}`);
   const stale = page.threads.filter((t) => rows.get(t.id)?.version !== t.version).map((t) => t.id);
-  const version = new Map(page.threads.map((t) => [t.id, t.version]));
+  const versions = new Map(page.threads.map((t) => [t.id, t.version]));
+  const fresh: MailRowData[] = [];
+  for (let i = 0; i < stale.length && !late(); i += 30) fresh.push(...(await api<{ rows: MailRowData[] }>('/api/mail/rows', { body: { ids: stale.slice(i, i + 30) } })).rows);
+  const had = late();
+  if (had) return had;
   // Kept under the version the list gave, so it is only fetched again when that changes.
-  for (let i = 0; i < stale.length; i += 30) (await api<{ rows: MailRowData[] }>('/api/mail/rows', { body: { ids: stale.slice(i, i + 30) } })).rows.forEach((r) => rows.set(r.id, { ...r, version: version.get(r.id)! }));
+  fresh.forEach((r) => keep({ ...r, version: versions.get(r.id)! }));
+  if (!counting()) page.counts = { ...page.counts, unread };
   pages.set(key, page);
   setUnread(page.counts.unread);
+  changed();
   return page;
 }
 
@@ -52,7 +79,10 @@ const setUnread = (n: number) => {
   listeners.forEach((l) => l());
 };
 /** The hint in the menu. A failed check leaves the last number up. */
-export const checkUnread = () => api<Page['counts']>('/api/mail/counts').then((c) => setUnread(c.unread), () => {});
+export const checkUnread = () => {
+  const counting = sureCount();
+  return api<Page['counts']>('/api/mail/counts').then((c) => void (counting() && setUnread(c.unread)), () => {});
+};
 export const useUnread = () =>
   useSyncExternalStore(
     (l) => {
@@ -62,6 +92,105 @@ export const useUnread = () =>
     () => unread,
     () => 0,
   );
+
+/** Which conversations, and how they are before anything is done to them. */
+export type Held = MailState & { id: string };
+/** Sent to Gmail but not answered yet, so a refresh in the meantime doesn't undo it on screen. */
+const waiting: { action: Action; ids: ReadonlySet<string> }[] = [];
+/** How many of those move something, and how many moves are over. */
+let moving = 0;
+let ended = 0;
+/** Ask before counting, then after: false when something changed in between, so the count may be the old one. */
+const sureCount = () => {
+  const began = ended;
+  return () => !waiting.length && began === ended;
+};
+let settled = 0;
+export const useMoves = () => useSyncExternalStore(watch, () => settled, () => 0);
+
+const change = (r: MailRowData, action: Action): MailRowData => ({ ...r, ...changeOf(action), ...(moves(action) ? { from: r.from ?? r.place } : {}) });
+function keep(r: MailRowData) {
+  const mine = waiting.filter((w) => w.ids.has(r.id));
+  const from = mine.some((w) => moves(w.action)) ? rows.get(r.id)?.from : undefined;
+  rows.set(r.id, mine.reduce((row, w) => change(row, w.action), from ? { ...r, from } : r));
+}
+export const stillIn = (r: MailRowData, box: string, q: string) => !r.from || r.from === r.place || showsIn(r.place, box, q);
+
+/** The lists each moved conversation was on, so Undo can put it back even after they were refreshed. */
+const left = new Map<string, string[]>();
+function putBack(r: MailRowData) {
+  for (const key of left.get(r.id) ?? []) {
+    const page = pages.get(key);
+    if (!page || page.threads.some((t) => t.id === r.id)) continue;
+    const at = page.threads.findIndex((t) => (rows.get(t.id)?.at ?? '') < r.at);
+    pages.set(key, { ...page, threads: page.threads.toSpliced(at < 0 ? page.threads.length : at, 0, { id: r.id, version: r.version }) });
+  }
+}
+function count(before: readonly MailState[], after: readonly MailState[]) {
+  const inbox = (list: readonly MailState[]) => list.filter((s) => s.place === 'inbox');
+  const total = inbox(after).length - inbox(before).length;
+  const more = inbox(after).filter((s) => s.unread).length - inbox(before).filter((s) => s.unread).length;
+  for (const [key, p] of pages) pages.set(key, { ...p, counts: { total: Math.max(0, p.counts.total + total), unread: Math.max(0, p.counts.unread + more) } });
+  setUnread(Math.max(0, unread + more));
+}
+/** Gmail gets one change at a time, so an Undo can't overtake what it undoes. */
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Changes conversations on screen at once and then in Gmail. Whatever Gmail refuses goes back to how it was, and is what this throws about. */
+export async function tidy(action: Action, held: readonly Held[]): Promise<void> {
+  const items = held.filter((h) => applies(action, h));
+  if (!items.length) return;
+  const move = moves(action);
+  const op = { action, ids: new Set(items.map((i) => i.id)) };
+  waiting.push(op);
+  if (move) moving++;
+  for (const { id } of items) {
+    const row = rows.get(id);
+    if (!row) continue;
+    if (move && !row.from) left.set(id, [...pages].filter(([, p]) => p.threads.some((t) => t.id === id)).map(([key]) => key));
+    const next = change(row, action);
+    rows.set(id, next);
+    if (next.from === next.place) putBack(next);
+  }
+  count(items, items.map((i) => ({ ...i, ...changeOf(action) })));
+  changed();
+
+  const send = () => api<{ failed: string[]; why: string | null }>('/api/mail/tidy', { body: { action, ids: [...op.ids] } });
+  const sent = queue.then(send);
+  queue = sent.catch(() => {});
+  let failed = items;
+  let problem: Error | null = null;
+  try {
+    const res = await sent;
+    failed = items.filter((i) => res.failed.includes(i.id));
+    if (failed.length) problem = new Error(`${failed.length} of ${items.length} stayed as they were. ${res.why ?? ''}`.trim());
+  } catch (e) {
+    problem = e as Error;
+  }
+  waiting.splice(waiting.indexOf(op), 1);
+  ended++;
+  if (move) {
+    moving--;
+    settled++;
+  }
+  for (const was of failed) {
+    const row = rows.get(was.id);
+    // Only what this changed: something else may have been done to it since.
+    if (row) rows.set(was.id, { ...row, ...Object.fromEntries(Object.keys(changeOf(action)).map((k) => [k, was[k as keyof MailState]])) });
+  }
+  count(failed.map((i) => ({ ...i, ...changeOf(action) })), failed);
+  changed();
+  void checkUnread();
+  if (problem) throw problem;
+}
+
+/** Puts conversations that were just moved back where each one was. */
+export async function untidy(action: Action, held: readonly Held[]): Promise<void> {
+  const now = changeOf(action).place;
+  if (!now) return;
+  const places = [...new Set(held.map((h) => h.place))].filter((p) => p !== now);
+  await Promise.all(places.map((p) => tidy(wayBack(now, p), held.filter((h) => h.place === p).map((h) => ({ ...h, place: now })))));
+}
 
 /** 8:17 PM today, Dec 24 this year, 12/24/25 before that. */
 export function mailTime(at: string | Date, now = new Date()): string {
