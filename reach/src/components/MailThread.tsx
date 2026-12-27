@@ -10,6 +10,7 @@ import { openTags, useTags, type Tagging } from '@/lib/tags';
 import { andOthers } from '@/lib/copies';
 import { AttachButton, AttachedFiles, useDraftFiles } from './Attach';
 import { CopyLine, useCopies } from './CopyLine';
+import { Format, formatKey } from './Format';
 import { EmailThread, forward, type ThreadEmail } from './EmailThread';
 import { useKeys } from './Mailbox';
 import { PrintButton } from './PrintButton';
@@ -156,13 +157,14 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
                   }}
                   onPaste={attaching.paste}
                   onKeyDown={(e) => {
+                    if (formatKey(e)) return;
                     if (e.key === 'Escape') e.currentTarget.blur();
                     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat) send();
                   }}
                 />
                 <SignatureLine state={signing} className="px-5 pb-3" />
                 <AttachedFiles state={attaching} className="px-5 pb-3" />
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm"><SendButton disabled={!canSend} onSend={() => send()} onLater={send}>Send</SendButton><button type="button" className="glow px-4 py-1.5 font-medium" aria-busy={writing} disabled={writing} onClick={draft}>{writing ? 'Writing…' : 'Draft with AI'}</button><AttachButton state={attaching} />{data.prompt && <button type="button" className={quiet} disabled={writing} onClick={copy}>Copy for ChatGPT</button>}</div>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm"><SendButton disabled={!canSend} onSend={() => send()} onLater={send}>Send</SendButton><button type="button" className="glow px-4 py-1.5 font-medium" aria-busy={writing} disabled={writing} onClick={draft}>{writing ? 'Writing…' : 'Draft with AI'}</button><Format box={box} /><AttachButton state={attaching} />{data.prompt && <button type="button" className={quiet} disabled={writing} onClick={copy}>Copy for ChatGPT</button>}</div>
               </div>
             ) : null}
           </div>

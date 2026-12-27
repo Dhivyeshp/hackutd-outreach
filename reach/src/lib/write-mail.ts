@@ -11,7 +11,8 @@ import { assertFits, forgetFiles, pickedFiles } from './mail-files';
 import { buildMime, toBase64Url } from './mime';
 import { withForward } from './quote';
 import { signed } from './signature';
-import { appendFooter, textToHtml } from './template';
+import { letterHtml, letterText } from './letter';
+import { appendFooter } from './template';
 
 export interface NewMail {
   /** Made up once per draft, so the same one can't go out twice. */
@@ -69,7 +70,7 @@ export async function writeNew(user: User, m: NewMail): Promise<{ to: string }> 
   const text = campaign?.footer ? appendFooter(words, campaign.mailingAddress) : words;
 
   return withGmail(user, async (gmail) => {
-    const { files: along, ...letter } = m.forward ? await withForward(text, gmail, m.forward.id, user) : { text, html: textToHtml(text), files: [] };
+    const { files: along, ...letter } = m.forward ? await withForward(text, gmail, m.forward.id, user) : { text: letterText(text), html: letterHtml(text), files: [] };
     const files = [...picked, ...along];
     assertFits(files.map((f) => ({ size: f.data.length })));
     const raw = toBase64Url(buildMime({ fromName: user.name || user.email, fromEmail: user.email, to, ...others, files, subject: m.subject.replace(/\s+/g, ' ').trim(), ...letter }));

@@ -68,9 +68,6 @@ export function renderHtmlTemplate(html: string, contact: TemplateContact, sende
 }
 
 const PARAGRAPH = '<p style="margin:0 0 1em">';
-/** True for HTML that textToHtml made, so its plain text says exactly the same. */
-export const isPlainHtml = (html: string): boolean => html.trimStart().startsWith(PARAGRAPH);
-
 export function textToHtml(text: string): string {
   return text
     .replace(/\r\n/g, '\n')

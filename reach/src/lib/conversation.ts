@@ -1,6 +1,6 @@
 import type { Contact, User } from '@prisma/client';
 import { z } from 'zod';
-import { isPlainHtml, appendFooter, renderTemplate } from './template';
+import { appendFooter, renderTemplate } from './template';
 import { andOthers, NO_COPIES, tidyCopies, type Copies } from './copies';
 import { prisma } from './db';
 import { getCampaign, pauseEveryone, pauseUser } from './engine';
@@ -10,6 +10,7 @@ import { addressOf, attachedFiles, findPart, headerValue, isPicture, people, rea
 import { HttpError } from './http';
 import { forgetFiles, pickedFiles } from './mail-files';
 import { buildMime, toBase64Url } from './mime';
+import { beforeQuote, isPlainLetter } from './letter';
 import { withQuote } from './quote';
 import { stripQuoted } from './reply';
 import { visibleTo } from './roles';
@@ -50,7 +51,9 @@ export function toEmail(m: Raw, poc: Pick<User, 'email'>, contactEmail: string, 
   const mine = isFrom(m, poc);
   const forwarded = /^\s*fwd?:/i.test(headerValue(m.payload, 'Subject'));
   const files = attachedFiles(m.payload);
-  const { html, pictures } = richBody(m.payload, (part) => `${pictureUrl}?m=${m.id}&p=${part}`);
+  const { html: whole, pictures } = richBody(m.payload, (part) => `${pictureUrl}?m=${m.id}&p=${part}`);
+  // What they answered is on the page already.
+  const html = whole && mine && !forwarded ? beforeQuote(whole) : whole;
   return {
     id: m.id ?? '',
     mine,
@@ -62,7 +65,7 @@ export function toEmail(m: Raw, poc: Pick<User, 'email'>, contactEmail: string, 
     at: receivedAt(m.internalDate),
     text: (!forwarded && stripQuoted(full).replace(/\n{3,}/g, '\n\n').trim()) || full,
     // What SPARK wrote says the same as its text, once the quote under it is gone. A forward is all about what is under it.
-    html: html && !(mine && !forwarded && isPlainHtml(html)) ? html : null,
+    html: html && !(mine && !forwarded && isPlainLetter(html)) ? html : null,
     forwarded,
     pictures,
     attachments: files.map((f) => f.name),

@@ -4,7 +4,8 @@ import type { GmailClient } from './gmail';
 import { headerValue, isPicture, partsOf, readableText, type MessagePart } from './gmail-parse';
 import { HttpError } from './http-error';
 import type { MimeFile } from './mime';
-import { escapeHtml, textToHtml } from './template';
+import { letterHtml, letterText, quoteUnder } from './letter';
+import { escapeHtml } from './template';
 
 interface Message { id?: string | null; internalDate?: string | null; payload?: MessagePart | null }
 export interface Letter { text: string; html: string }
@@ -36,8 +37,8 @@ export function withQuote(text: string, m: Message, timeZone: string): Letter {
   // Pictures inside the text aren't sent along, so they'd only show as broken.
   const html = inner && inner.length <= MAX_QUOTE ? inner.replace(/<img\b[^>]*\bcid:[^>]*>/gi, '') : plainHtml(said.slice(0, MAX_QUOTE));
   return {
-    text: `${text}\n\n${line}\n\n${said.slice(0, MAX_QUOTE).split('\n').map((l) => (l.startsWith('>') ? `>${l}` : `> ${l}`)).join('\n')}`,
-    html: `${textToHtml(text)}<br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">${escapeHtml(line)}<br></div><blockquote class="gmail_quote" style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex">${html}</blockquote></div>`,
+    text: `${letterText(text)}\n\n${line}\n\n${said.slice(0, MAX_QUOTE).split('\n').map((l) => (l.startsWith('>') ? `>${l}` : `> ${l}`)).join('\n')}`,
+    html: quoteUnder(letterHtml(text), `<div dir="ltr" class="gmail_attr">${escapeHtml(line)}<br></div><blockquote class="gmail_quote" style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex">${html}</blockquote>`),
   };
 }
 
@@ -62,8 +63,8 @@ export async function withForward(text: string, gmail: Pick<GmailClient, 'getMes
   }
   const mark = '---------- Forwarded message ---------';
   return {
-    text: [text, `${mark}\n${head.map(([k, v]) => `${k}: ${v}`).join('\n')}\n\n${said}`].filter(Boolean).join('\n\n'),
-    html: `${textToHtml(text)}<div class="gmail_quote"><div dir="ltr" class="gmail_attr">${mark}<br>${head.map(([k, v]) => `${k}: ${escapeHtml(v)}`).join('<br>')}<br></div><br>${inner || plainHtml(said)}</div>`,
+    text: [letterText(text), `${mark}\n${head.map(([k, v]) => `${k}: ${v}`).join('\n')}\n\n${said}`].filter(Boolean).join('\n\n'),
+    html: `${letterHtml(text)}<div class="gmail_quote"><div dir="ltr" class="gmail_attr">${mark}<br>${head.map(([k, v]) => `${k}: ${escapeHtml(v)}`).join('<br>')}<br></div><br>${inner || plainHtml(said)}</div>`,
     files,
   };
 }

@@ -8,6 +8,7 @@ import { draftOf, dropDraft, saveDraft, sendSoon } from '@/lib/outbox';
 import type { Person } from '@/lib/suggest';
 import { AttachButton, AttachedFiles, useDraftFiles } from './Attach';
 import { AddressRow, CopyButtons, CopyRows, useCopies } from './CopyLine';
+import { Format, formatKey } from './Format';
 import { Glyph } from './Glyph';
 import { SendButton } from './SendButton';
 import { SignatureLine, useSigning } from './Signature';
@@ -103,6 +104,7 @@ export function Write({ reopen, onClose }: { reopen: () => void; onClose: () => 
         value={text}
         onChange={(e) => { setText(e.target.value); saveDraft(key, e.target.value); }}
         onPaste={attaching.paste}
+        onKeyDown={formatKey}
       />
       {picked.some((p) => p.first && head.to.includes(p.email.toLowerCase())) && <p className="px-5 pb-3 text-muted">They&apos;re on your contact list, so this counts as their first email. The template won&apos;t go to them as well.</p>}
       <SignatureLine state={signing} className="px-5 pb-3" />
@@ -116,7 +118,7 @@ export function Write({ reopen, onClose }: { reopen: () => void; onClose: () => 
       <AttachedFiles state={attaching} className="px-5 pb-3" />
       <div className="flex items-center gap-3 px-5 pb-4">
         <SendButton disabled={!canSend} onSend={() => send()} onLater={send}>Send</SendButton>
-        <AttachButton state={attaching} />
+        <Format box={body} /><AttachButton state={attaching} />
         <button type="button" className="ml-auto text-muted hover:text-ink hover:underline" onClick={discard}>Discard</button>
       </div>
     </div>
