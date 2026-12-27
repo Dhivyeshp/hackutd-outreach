@@ -13,7 +13,11 @@ const rows = new Map<string, MailRowData>();
 const pages = new Map<string, Page>();
 
 export const cachedPage = (key: string) => pages.get(key);
-export const rowsOf = (page: Page) => page.threads.flatMap((t) => rows.get(t.id) ?? []);
+/** `earlier` are the pages before this one: a conversation shows once, at its newest email. */
+export const rowsOf = (page: Page, earlier: readonly (Page | undefined)[] = []) => {
+  const shown = new Set(earlier.flatMap((p) => p?.threads.map((t) => t.id) ?? []));
+  return page.threads.flatMap((t) => (shown.has(t.id) ? [] : (rows.get(t.id) ?? [])));
+};
 /** These conversations, whichever folder they are in. Ones no longer in Gmail are left out. */
 export async function loadRows(ids: string[]): Promise<MailRowData[]> {
   for (let i = 0; i < ids.length; i += 30) (await api<{ rows: MailRowData[] }>('/api/mail/rows', { body: { ids: ids.slice(i, i + 30) } })).rows.forEach((r) => rows.set(r.id, r));
@@ -32,7 +36,9 @@ export const walk = (page: Page) => {
 export async function loadPage(key: string): Promise<Page> {
   const page = await api<Page>(`/api/mail?${key}`);
   const stale = page.threads.filter((t) => rows.get(t.id)?.version !== t.version).map((t) => t.id);
-  if (stale.length) (await api<{ rows: MailRowData[] }>('/api/mail/rows', { body: { ids: stale } })).rows.forEach((r) => rows.set(r.id, r));
+  const version = new Map(page.threads.map((t) => [t.id, t.version]));
+  // Kept under the version the list gave, so it is only fetched again when that changes.
+  for (let i = 0; i < stale.length; i += 30) (await api<{ rows: MailRowData[] }>('/api/mail/rows', { body: { ids: stale.slice(i, i + 30) } })).rows.forEach((r) => rows.set(r.id, { ...r, version: version.get(r.id)! }));
   pages.set(key, page);
   setUnread(page.counts.unread);
   return page;

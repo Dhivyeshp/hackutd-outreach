@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerTo, rowOf } from './inbox';
+import { byNewest, answerTo, rowOf } from './inbox';
 
 const msg = (h: Record<string, string>, labelIds: string[] = [], snippet = '') => ({ labelIds, snippet, internalDate: '1700000000000', payload: { headers: Object.entries(h).map(([name, value]) => ({ name, value })) } });
 const ME = 'kim@acmutd.co';
@@ -22,5 +22,12 @@ describe('answerTo', () => {
   it('writes to the same person again when nobody has answered', () => {
     expect(answerTo([msg({ From: ME, To: 'dana@b.example' })], ME)).toEqual({ to: 'dana@b.example', others: [] });
     expect(answerTo([msg({ From: ME, To: ME })], ME)).toBeNull();
+  });
+});
+
+describe('byNewest', () => {
+  it('puts an old conversation where its newest email is, once', () => {
+    const emails = [{ id: 'followup', threadId: 'october' }, { id: 'b', threadId: 'today' }, { id: 'first', threadId: 'october' }];
+    expect(byNewest(emails, new Map([['today', '7']]), '99')).toEqual([{ id: 'october', version: 'followup.99' }, { id: 'today', version: '7' }]);
   });
 });

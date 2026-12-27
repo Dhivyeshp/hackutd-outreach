@@ -14,7 +14,6 @@ import { Loading, Notice } from './ui';
 
 const TITLE: Record<string, string> = { inbox: 'Inbox', starred: 'Starred', sent: 'Sent', drafts: 'Drafts', all: 'All mail', spam: 'Spam', trash: 'Trash' };
 const EMPTY: Record<string, string> = { inbox: 'Your inbox is empty.', starred: 'Nothing starred. Star an email in Gmail and it shows up here.', drafts: 'No drafts.' };
-const SIZE = 30;
 
 /** One Gmail conversation as a line in a list. */
 export const mailRow = (r: MailRowData, box: string): MailRow => ({
@@ -53,7 +52,8 @@ export function Inbox() {
 function Folder({ box, q }: { box: string; q: string }) {
   const [trail, setTrail] = useState<string[]>([]);
   const token = trail.at(-1);
-  const key = new URLSearchParams({ box, ...(q ? { q } : {}), ...(token ? { page: token } : {}) }).toString();
+  const keyOf = (page?: string) => new URLSearchParams({ box, ...(q ? { q } : {}), ...(page ? { page } : {}) }).toString();
+  const key = keyOf(token);
   const [loaded, setLoaded] = useState<{ key: string; page: Page } | null>(null);
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [busy, setBusy] = useState(false);
@@ -82,8 +82,9 @@ function Folder({ box, q }: { box: string; q: string }) {
   const newer = trail.length ? () => setTrail(trail.slice(0, -1)) : undefined;
   useKeys({ arrowright: older, arrowleft: newer });
 
-  const list = page ? rowsOf(page) : [];
-  const from = trail.length * SIZE + 1;
+  const earlier = trail.map((_, i) => cachedPage(keyOf(trail[i - 1])));
+  const list = page ? rowsOf(page, earlier) : [];
+  const from = earlier.reduce((n, p, i) => n + (p ? rowsOf(p, earlier.slice(0, i)).length : 0), 0) + 1;
   const rows = list.map((r) => mailRow(r, box));
   const off = error instanceof ApiError && (error.code === 'E_GMAIL_NOT_CONNECTED' || error.code === 'E_GMAIL_AUTH');
 
@@ -93,9 +94,9 @@ function Folder({ box, q }: { box: string; q: string }) {
         {q && <BackButton home="/" className="-ml-2" />}
         <h1 className="font-sans text-[15px] font-bold tracking-normal">{q ? `Results for "${q}"` : TITLE[box]}</h1>
         <button type="button" aria-label="Refresh" title="Refresh" disabled={busy} onClick={() => void load()} className="ml-1 grid size-8 place-items-center rounded-full text-[#55555c] hover:bg-black/[0.06]"><span className={busy ? 'animate-spin' : ''}><Glyph name="refresh" /></span></button>
-        {list.length > 0 && (
+        {(list.length > 0 || trail.length > 0) && (
           <span className="ml-auto flex items-center gap-1 text-xs tabular-nums text-muted">
-            <span className="mr-2">{from.toLocaleString()}–{(from + list.length - 1).toLocaleString()}{box === 'inbox' && !q && page && ` of ${page.counts.total.toLocaleString()}`}</span>
+            {list.length > 0 && <span className="mr-2">{from.toLocaleString()}–{(from + list.length - 1).toLocaleString()}{box === 'inbox' && !q && page && ` of ${page.counts.total.toLocaleString()}`}</span>}
             <button type="button" aria-label="Newer" title="Newer (←)" disabled={!newer} onClick={newer} className="grid size-8 place-items-center rounded-full hover:bg-black/[0.06] disabled:opacity-30 disabled:hover:bg-transparent"><Glyph name="left" /></button>
             <button type="button" aria-label="Older" title="Older (→)" disabled={!older} onClick={older} className="grid size-8 place-items-center rounded-full hover:bg-black/[0.06] disabled:opacity-30 disabled:hover:bg-transparent"><Glyph name="right" /></button>
           </span>

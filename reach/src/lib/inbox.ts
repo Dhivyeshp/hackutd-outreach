@@ -19,6 +19,8 @@ import { isFrom, receivedAt } from './tracker';
 export const BOXES = { inbox: 'in:inbox', starred: 'is:starred', sent: 'in:sent', drafts: 'in:drafts', all: '', spam: 'in:spam', trash: 'in:trash' } as const;
 export type Box = keyof typeof BOXES;
 export const PAGE = 30;
+/** How many conversations to ask Gmail the version of, in one call. */
+const VERSIONS = 100;
 
 type Thread = Awaited<ReturnType<GmailClient['getThreadHeaders']>>;
 export interface Row {
@@ -66,12 +68,32 @@ const connected = (user: User) => {
   if (!user.gmailConnected || !user.encryptedRefreshToken) throw new HttpError(409, 'Connect Gmail to see your inbox here', 'E_GMAIL_NOT_CONNECTED');
 };
 
-/** Just the ids of a page of conversations. Cheap, so it can be asked for often. */
+/** The conversations these emails (newest first) belong to, each once, at its newest email. */
+export function byNewest(messages: readonly { id?: string | null; threadId?: string | null }[], versions: ReadonlyMap<string, string>, mailbox: string): { id: string; version: string }[] {
+  const threads = new Map<string, string>();
+  // A conversation Gmail gave no version for counts as changed whenever anything in the mailbox does.
+  for (const m of messages) if (m.id && m.threadId && !threads.has(m.threadId)) threads.set(m.threadId, versions.get(m.threadId) ?? `${m.id}.${mailbox}`);
+  return [...threads].map(([id, version]) => ({ id, version }));
+}
+
+/**
+ * Just the ids of a page of conversations, newest email first. Cheap, so it can be asked for often.
+ * Goes by email, because Gmail's own list of conversations puts a new reply in an October conversation back in October.
+ */
 export async function listBox(user: User, box: Box, search: string, page?: string) {
   connected(user);
   return withGmail(user, async (gmail) => {
-    const [list, counts] = await Promise.all([gmail.listThreads([search ? '' : BOXES[box], search].join(' ').trim(), PAGE, page), gmail.inboxCounts()]);
-    return { threads: list.threads.flatMap((t) => (t.id ? [{ id: t.id, version: t.historyId ?? '' }] : [])), next: list.next, counts };
+    const q = search || BOXES[box];
+    const [first, known, mailbox, counts] = await Promise.all([gmail.listMessages(q, PAGE, page), gmail.listThreads(q, VERSIONS), gmail.historyId(), gmail.inboxCounts()]);
+    const messages = [...first.messages];
+    let next = first.nextPageToken;
+    // One long conversation can fill a page of emails by itself.
+    for (let more = 0; more < 3 && next && new Set(messages.map((m) => m.threadId)).size < PAGE / 2; more++) {
+      const page = await gmail.listMessages(q, PAGE, next);
+      messages.push(...page.messages);
+      next = page.nextPageToken;
+    }
+    return { threads: byNewest(messages, new Map(known.threads.flatMap((t) => (t.id && t.historyId ? [[t.id, t.historyId]] : []))), mailbox), next: next ?? null, counts };
   });
 }
 

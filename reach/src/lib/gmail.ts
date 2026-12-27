@@ -76,7 +76,7 @@ export class GmailClient {
 
   async listMessages(q: string, maxResults: number, pageToken?: string) {
     const res = await this.call(QUOTA_COST.messagesList, () =>
-      this.api.users.messages.list({ userId: 'me', q, maxResults, pageToken }),
+      this.api.users.messages.list({ userId: 'me', q, maxResults, pageToken, includeSpamTrash: /\bin:(spam|trash)\b/.test(q) }),
     );
     return { messages: res.data.messages ?? [], nextPageToken: res.data.nextPageToken ?? undefined };
   }
@@ -86,7 +86,7 @@ export class GmailClient {
     return res.data.messages ?? [];
   }
 
-  /** Newest conversations first, for one folder or search. */
+  /** Conversations for one folder or search, by when they STARTED, not by their newest email. Order them with `listMessages`. */
   async listThreads(q: string, maxResults: number, pageToken?: string) {
     const res = await this.call(QUOTA_COST.threadsList, () => this.api.users.threads.list({ userId: 'me', q, maxResults, pageToken, includeSpamTrash: /\bin:(spam|trash)\b/.test(q) }));
     return { threads: res.data.threads ?? [], next: res.data.nextPageToken ?? null };
