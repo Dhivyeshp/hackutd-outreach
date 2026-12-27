@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Notification, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, session, shell } = require('electron');
 const { createHash, randomBytes } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -39,7 +39,11 @@ const parse = (url) => {
     return null;
   }
 };
-const ours = (url) => parse(url)?.origin === SITE;
+// A blob: address carries SPARK's origin too, but it is a file and not a page.
+const isBlob = (url) => /^blob:/i.test(url);
+const ours = (url) => !isBlob(url) && parse(url)?.origin === SITE;
+/** A picture attached to an email. Only the app is let in to see it, so it can't open in the browser. */
+const isPicture = (url) => ours(url) && /^\/api\/(mail|shared|contacts)\/[\w-]+\/picture$/.test(parse(url).pathname);
 
 function show() {
   if (!win) return createWindow();
@@ -121,6 +125,75 @@ const offline = () =>
     `data:text/html;charset=utf-8,${encodeURIComponent(`<title>SPARK</title><body style="font:16px system-ui;display:grid;place-items:center;height:90vh;text-align:center"><div><p>Can't reach SPARK. Check your internet.</p><p><a href="${SITE}">Try again</a></p></div>`)}`,
   );
 
+/** What a right-click offers. Also inside the frame an email is shown in, which can't run a menu of its own. */
+function rightClick(contents, p) {
+  const { canCut, canCopy, canPaste, canSelectAll } = p.editFlags;
+  const link = parse(p.linkURL);
+  const picture = p.mediaType === 'image' && p.srcURL;
+  const groups = [
+    p.misspelledWord && [
+      ...p.dictionarySuggestions.map((word) => ({ label: word.replace(/&/g, '&&'), click: () => contents.replaceMisspelling(word) })),
+      ...(p.dictionarySuggestions.length ? [] : [{ label: 'No suggestions', enabled: false }]),
+      { label: 'Add to dictionary', click: () => contents.session.addWordToSpellCheckerDictionary(p.misspelledWord) },
+    ],
+    link && ['https:', 'http:'].includes(link.protocol) && [{ label: 'Copy link address', click: () => void clipboard.writeText(p.linkURL) }],
+    link?.protocol === 'mailto:' && [{ label: 'Copy email address', click: () => void clipboard.writeText(decodeURIComponent(link.pathname)) }],
+    picture && [
+      { label: 'Copy picture', enabled: p.hasImageContents, click: () => contents.copyImageAt(p.x, p.y) },
+      { label: 'Save picture…', click: () => contents.downloadURL(p.srcURL) },
+    ],
+    p.isEditable
+      ? [
+          { label: 'Cut', role: 'cut', enabled: canCut },
+          { label: 'Copy', role: 'copy', enabled: canCopy },
+          { label: 'Paste', role: 'paste', enabled: canPaste },
+          { label: 'Select all', role: 'selectAll', enabled: canSelectAll },
+        ]
+      : [
+          ...(p.selectionText.trim() ? [{ label: 'Copy', role: 'copy' }] : []),
+          // In an email this picks that email. Anywhere else it would pick every button and menu too.
+          ...(p.frame?.parent ? [{ label: 'Select all', role: 'selectAll' }] : []),
+        ],
+  ].filter((g) => g && g.length);
+  if (!groups.length) return;
+  Menu.buildFromTemplate(groups.flatMap((g, i) => (i ? [{ type: 'separator' }, ...g] : g))).popup({ window: BrowserWindow.fromWebContents(contents) ?? undefined, frame: p.frame ?? undefined });
+}
+
+/** An open conversation prints itself, without the menus around it. Anything else prints as it looks. */
+async function print() {
+  const from = BrowserWindow.getFocusedWindow() ?? win;
+  if (!from) return;
+  const ask = "!window.dispatchEvent(new Event('spark:print', { cancelable: true }))"; // PrintButton.tsx in reach/
+  const taken = from === win && ours(from.webContents.getURL()) && (await from.webContents.executeJavaScript(ask).catch(() => false));
+  if (!taken && !from.isDestroyed()) from.webContents.print({}, () => {});
+}
+
+/** Files ask where to save, which Electron does by itself. All that's left is to say so when one doesn't arrive. */
+function onDownload(_e, item) {
+  item.once('done', (_done, state) => {
+    if (state === 'interrupted') void dialog.showMessageBox({ type: 'error', message: `Couldn't download ${item.getFilename()}`, detail: 'Check your internet and try again.' });
+  });
+}
+
+/** Rules for every window: only SPARK's own pages open inside it, files get saved, the rest goes to the browser. */
+function guard(contents) {
+  const elsewhere = (url) => (isBlob(url) ? contents.downloadURL(url) : toBrowser(url));
+  const stay = (e) => {
+    if (ours(e.url)) return;
+    e.preventDefault();
+    elsewhere(e.url);
+  };
+  contents.on('will-navigate', stay);
+  contents.on('will-redirect', stay);
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isPicture(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 900, height: 700, title: 'Picture', autoHideMenuBar: true, webPreferences: { preload: undefined } } };
+    elsewhere(url);
+    return { action: 'deny' };
+  });
+  contents.on('did-create-window', (child) => guard(child.webContents));
+  contents.on('context-menu', (_e, params) => rightClick(contents, params));
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1280,
@@ -129,19 +202,9 @@ function createWindow() {
     minHeight: 500,
     title: 'SPARK',
     backgroundColor: '#ffffff',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
   });
-  const stay = (e) => {
-    if (ours(e.url)) return;
-    e.preventDefault();
-    toBrowser(e.url);
-  };
-  win.webContents.on('will-navigate', stay);
-  win.webContents.on('will-redirect', stay);
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    toBrowser(url);
-    return { action: 'deny' };
-  });
+  guard(win.webContents);
   win.webContents.on('did-fail-load', (_e, code, _d, url, main) => {
     if (main && code !== -3 && ours(url)) offline(); // -3: stopped on purpose
   });
@@ -193,9 +256,14 @@ else {
     load();
     // SPARK asks for nothing like the camera or location, so nothing is granted.
     session.defaultSession.setPermissionRequestHandler((_w, permission, done) => done(permission === 'clipboard-sanitized-write'));
+    session.defaultSession.on('will-download', onDownload);
+    // Emails here are in English, whatever language the computer is in. A Mac works the language out by itself.
+    const languages = session.defaultSession.getSpellCheckerLanguages();
+    if (process.platform !== 'darwin' && !languages.some((l) => l.startsWith('en'))) session.defaultSession.setSpellCheckerLanguages([...languages, 'en-US']);
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([
         ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+        { label: 'File', submenu: [{ label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => void print() }, { type: 'separator' }, { role: process.platform === 'darwin' ? 'close' : 'quit' }] },
         { role: 'editMenu' },
         { label: 'View', submenu: [{ role: 'reload' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
         { role: 'windowMenu' },
