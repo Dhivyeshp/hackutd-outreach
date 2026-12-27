@@ -16,11 +16,30 @@ export function nextMorning(now: Date, timeZone: string): Date {
   return new Date(t);
 }
 
+/** What the arrow beside Send offers, like Gmail's: the next morning, the next afternoon and Monday. */
+export function quickTimes(now: Date, timeZone: string): { label: string; at: Date }[] {
+  const day = (d: Date) => new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'long' }).format(d);
+  const morning = nextMorning(now, timeZone);
+  const afternoonOf = (d: Date) => new Date(d.getTime() + 5 * 3_600_000);
+  // At 9am the next morning is tomorrow, but this afternoon is still ahead.
+  const today = afternoonOf(new Date(morning.getTime() - 86_400_000));
+  const afternoon = today > now ? today : afternoonOf(morning);
+  const name = (d: Date, part: string) => (day(d) === day(now) ? `This ${part}` : `Tomorrow ${part}`);
+  let monday = morning;
+  while (day(monday) !== 'Monday') monday = nextMorning(monday, timeZone);
+  return [
+    { label: name(morning, 'morning'), at: morning },
+    { label: name(afternoon, 'afternoon'), at: afternoon },
+    ...(monday > morning ? [{ label: 'Monday morning', at: monday }] : []),
+  ].sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
 /** Why a chosen time can't be used, or null. */
 export function badTime(at: Date, now: Date, timeZone: string): string | null {
   if (at.getTime() <= now.getTime()) return 'That time has already passed';
   if (at.getTime() - now.getTime() > FURTHEST_MS) return 'Pick a time in the next 60 days';
-  return inSendWindow(at, timeZone) ? null : 'Emails go out between 8am and 7pm. Pick a time in between';
+  // The last run of the day is at 6:45.
+  return inSendWindow(at, timeZone) && inSendWindow(new Date(at.getTime() + STEP_MS - 1), timeZone) ? null : 'Pick a time between 8am and 6:45pm';
 }
 
 /** What a lead approved for this person that they haven't sent yet, or that is set for later. A lead's yes leaves the emails IN_REVIEW, so nothing can go before its POC says when. */

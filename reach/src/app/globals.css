@@ -207,6 +207,7 @@ input[type='checkbox'] {
 /* Motion. Short, plays once, and is off for anyone who asks their device for less movement. */
 @media (prefers-reduced-motion: no-preference) {
   .compose { animation: compose 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .send-later { animation: send-later 0.14s cubic-bezier(0.2, 0.8, 0.2, 1); transform-origin: bottom left; }
   .compose.leaving { animation: compose-away 0.2s cubic-bezier(0.4, 0, 1, 1) forwards; }
   .tour[open] { animation: pop 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
   .tour[open]::backdrop { animation: fade 0.25s ease-out backwards; }
@@ -323,6 +324,9 @@ input[type='checkbox'] {
   .dot-in {
     animation: fade 0.3s ease-out 0.7s backwards;
   }
+}
+@keyframes send-later {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
 }
 @keyframes compose {
   from { opacity: 0; transform: translateY(48px) scale(0.97); }

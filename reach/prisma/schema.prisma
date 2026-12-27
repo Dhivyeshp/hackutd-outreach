@@ -91,6 +91,7 @@ model User {
   mailComments MailComment[]
   mailNotices  MailNotice[]
   chatFiles    ChatFile[]
+  scheduled    ScheduledMail[]
 }
 
 /// One "send to these N people" action. Its emails go out from each contact's own POC.
@@ -400,6 +401,28 @@ model MailNotice {
 }
 
 /// A picture or document in a team chat. On no message yet while it is being written.
+/// An email someone wrote themselves and set for later. Deleted once it is out.
+model ScheduledMail {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Where its draft lived in the browser, so taking it back puts it there again.
+  draft     String
+  who       String
+  subject   String
+  mail      Json
+  files     String[]
+  at        DateTime
+  /// Being handed to Gmail.
+  startedAt DateTime?
+  /// Why it didn't go. It stays until its writer sends it, moves it or takes it back.
+  problem   String?
+  createdAt DateTime  @default(now())
+
+  @@unique([userId, draft])
+  @@index([at])
+}
+
 model ChatFile {
   id            String       @id @default(cuid())
   ownerId       String?

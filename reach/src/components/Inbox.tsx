@@ -8,6 +8,7 @@ import { poll } from '@/lib/poll';
 import { useKeys } from './Mailbox';
 import { MailRows, type MailRow } from './MailList';
 import { Glyph } from './Glyph';
+import { Scheduled } from './Scheduled';
 import { ConnectGmailButton } from './SignInButton';
 import { BackButton } from './ThreadBar';
 import { Loading, Notice } from './ui';
@@ -44,6 +45,7 @@ export const mailRow = (r: MailRowData, box: string): MailRow => ({
 export function Inbox() {
   const params = useSearchParams();
   const q = params.get('q')?.trim() ?? '';
+  if (!q && params.get('box') === 'scheduled') return <Scheduled />;
   const box = TITLE[params.get('box') ?? ''] ? params.get('box')! : 'inbox';
   // A new folder or search starts on its first page.
   return <Folder key={`${box} ${q}`} box={box} q={q} />;

@@ -9,6 +9,7 @@ import { handle, ok } from '@/lib/http';
 import { unreadMailChats } from '@/lib/mail-chat';
 import { nextMorning, readyFor } from '@/lib/ready';
 import { inSendWindow } from '@/lib/scheduler';
+import { failedCount, settledContacts } from '@/lib/scheduled';
 import { senderState } from '@/lib/senders';
 import { assertTeam, teamsOf } from '@/lib/roles';
 import { getGlobalPause } from '@/lib/settings';
@@ -24,21 +25,22 @@ export const GET = handle(async (req: Request) => {
   assertTeam(user, kind);
   const now = new Date();
   const isFresh = { assignedToId: user.id, kind, status: 'PENDING', stage: 'NEW' } as const;
-  const [stats, limits, global, freshCount, fresh, replies, replyCount, due, dueCount, unread, lastAsk, mailChats, approved, campaign] = await Promise.all([
+  const settled = await settledContacts(user.id);
+  const [stats, limits, global, freshCount, fresh, replies, replyCount, due, dueCount, unread, lastAsk, mailChats, approved, campaign, failed] = await Promise.all([
     allOrganizerStats([user.id], now, kind),
     remainingForUser(user),
     getGlobalPause(),
     prisma.contact.count({ where: isFresh }),
     prisma.contact.findMany({ where: isFresh, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: SHOW, select: WHO }),
     prisma.contact.findMany({
-      where: { AND: [{ assignedToId: user.id, kind }, REPLIES_WAITING] },
+      where: { AND: [{ assignedToId: user.id, kind }, REPLIES_WAITING, { NOT: settled }] },
       orderBy: { lastReplyAt: { sort: 'asc', nulls: 'last' } },
       take: SHOW,
       select: { ...WHO, lastReplyAt: true, lastReply: true, answeredAt: true },
     }),
-    prisma.contact.count({ where: { AND: [{ assignedToId: user.id, kind }, REPLIES_WAITING] } }),
-    prisma.contact.findMany({ where: { AND: [{ assignedToId: user.id, kind }, dueNow(now)] }, orderBy: { sentAt: 'asc' }, take: SHOW, select: { ...WHO, sentAt: true, followedUpAt: true, followUps: true } }),
-    prisma.contact.count({ where: { AND: [{ assignedToId: user.id, kind }, dueNow(now)] } }),
+    prisma.contact.count({ where: { AND: [{ assignedToId: user.id, kind }, REPLIES_WAITING, { NOT: settled }] } }),
+    prisma.contact.findMany({ where: { AND: [{ assignedToId: user.id, kind }, dueNow(now), { NOT: settled }] }, orderBy: { sentAt: 'asc' }, take: SHOW, select: { ...WHO, sentAt: true, followedUpAt: true, followUps: true } }),
+    prisma.contact.count({ where: { AND: [{ assignedToId: user.id, kind }, dueNow(now), { NOT: settled }] } }),
     // Across all their teams, not just the one on screen: a tag can be about anyone there.
     prisma.notice.findMany({
       where: { userId: user.id, readAt: null, contact: { kind: { in: teamsOf(user) } } },
@@ -60,12 +62,14 @@ export const GET = handle(async (req: Request) => {
       select: { id: true, name: true, note: true, asked: true, sendAt: true, decidedBy: { select: { name: true, email: true } }, _count: { select: { contacts: { where: { assignedToId: user.id, status: { in: ['IN_REVIEW', 'QUEUED'] } } } } } },
     }),
     getCampaign(kind),
+    failedCount(user.id),
   ]);
   // One line per contact, with its newest message.
   const chats = unread.filter((n, i) => unread.findIndex((x) => x.contact.id === n.contact.id) === i);
   // What the lead said about the latest request, until the next request or two weeks pass. A plain yes needs no notice.
   const answered = lastAsk?.decidedAt && Date.now() - lastAsk.decidedAt.getTime() < 14 * 86_400_000 && (lastAsk.approved < lastAsk.asked || lastAsk.note) && !approved.some((b) => b.id === lastAsk.id) ? lastAsk : null;
   return ok({
+    failed,
     answer: answered && { name: answered.name, asked: answered.asked, approved: answered.approved, note: answered.note, by: answered.decidedBy?.name || answered.decidedBy?.email || 'A lead' },
     user: { name: user.name, email: user.email, role: user.role, gmailConnected: user.gmailConnected, paused: user.paused, pausedReason: user.pausedReason, pausedKinds: user.pausedKinds },
     ready: approved.map((b) => ({ id: b.id, name: b.name, note: b.note, asked: b.asked, count: b._count.contacts, sendAt: b.sendAt && b.sendAt > now ? b.sendAt : null, by: b.decidedBy?.name || b.decidedBy?.email || 'A lead' })),

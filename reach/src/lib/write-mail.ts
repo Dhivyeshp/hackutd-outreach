@@ -22,7 +22,7 @@ export interface NewMail {
 const UNSENT: Contact['status'][] = ['PENDING', 'SKIPPED', 'INVALID', 'ERROR'];
 
 /** Whether this person may write to a contact in their own words. Pauses and the daily limit are for automatic emails, so they don't count here. */
-async function assertMayWrite(user: User, c: Contact & { assignedTo: { name: string; email: string } | null }): Promise<void> {
+export async function assertMayWrite(user: User, c: Contact & { assignedTo: { name: string; email: string } | null }): Promise<void> {
   if (c.status === 'OPTED_OUT') throw new HttpError(409, 'They asked not to be emailed again');
   if (c.status === 'BOUNCED') throw new HttpError(409, 'This address bounced, so nothing would arrive');
   if (c.assignedToId !== user.id) throw new HttpError(409, c.assignedTo ? `${c.assignedTo.name || c.assignedTo.email} is POC for them. Tag them in the team chat instead` : 'They are on the contact list without a POC. Give them one on the Contacts page first');

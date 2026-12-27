@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { andOthers, readAddresses } from '@/lib/copies';
-import { draftOf, saveDraft, sendSoon } from '@/lib/outbox';
+import { sendAt } from '@/lib/later';
+import { draftOf, dropDraft, saveDraft, sendSoon } from '@/lib/outbox';
 import type { Person } from '@/lib/suggest';
 import { AddressInput } from './AddressInput';
 import { AttachButton, AttachedFiles, useDraftFiles } from './Attach';
 import { CopyButtons, CopyRows, useCopies } from './CopyLine';
-import { Button } from './ui';
+import { SendButton } from './SendButton';
 
 interface Head {
   to: string;
@@ -53,20 +54,26 @@ export function Write({ reopen, onClose }: { reopen: () => void; onClose: () => 
   const { found: people, left } = readAddresses(head.to);
   const problem = left && !typing ? `"${left}" isn't an email address.` : people.length > 1 ? 'One person goes here. Put the others in Cc or Bcc.' : '';
   const canSend = people.length === 1 && !left && !!text.trim() && !copying.unfinished && !attaching.uploading;
-  function send() {
+  function send(at?: string) {
     if (!canSend || (!head.subject.trim() && !window.confirm('Send this without a subject?'))) return;
     const back = () => {
       saveDraft(CURRENT, id);
       reopen();
     };
-    sendSoon({ id: key, who: andOthers(people[0], copying.copies), text, url: '/api/mail', body: { id, to: people[0], subject: head.subject, text, files: attaching.files.map((f) => f.id), ...copying.copies }, back });
+    const mail = { own: { type: 'new' as const }, subject: head.subject, id: key, who: andOthers(people[0], copying.copies), text, url: '/api/mail', body: { id, to: people[0], subject: head.subject, text, files: attaching.files.map((f) => f.id), ...copying.copies }, back };
     // The next new email starts empty.
-    saveDraft(CURRENT, '');
-    onClose();
+    const away = () => {
+      saveDraft(CURRENT, '');
+      onClose();
+    };
+    // Stays open until the time is saved, so nothing is lost if it can't be.
+    if (at) return void sendAt(mail, at).then((done) => done && away());
+    sendSoon(mail);
+    away();
   }
   function discard() {
     if ((text.trim() || attaching.files.length) && !window.confirm('Throw this email away?')) return;
-    for (const k of ['', '.head', '.copies', '.files']) saveDraft(key + k, '');
+    dropDraft(key);
     saveDraft(CURRENT, '');
     onClose();
   }
@@ -108,7 +115,7 @@ export function Write({ reopen, onClose }: { reopen: () => void; onClose: () => 
       {picked?.first && picked.email === people[0] && <p className="px-5 pb-3 text-muted">They&apos;re on your contact list, so this counts as their first email. The template won&apos;t go to them as well.</p>}
       <AttachedFiles state={attaching} className="px-5 pb-3" />
       <div className="flex items-center gap-3 px-5 pb-4">
-        <Button className="!rounded-full !px-6" disabled={!canSend} onClick={send} title="⌘ or Ctrl + Enter">Send</Button>
+        <SendButton disabled={!canSend} onSend={() => send()} onLater={send}>Send</SendButton>
         <AttachButton state={attaching} />
         <button type="button" className="ml-auto text-muted hover:text-ink hover:underline" onClick={discard}>Discard</button>
       </div>

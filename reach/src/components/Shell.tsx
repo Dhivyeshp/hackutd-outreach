@@ -19,6 +19,7 @@ import { TEAM, type Kind } from '@/lib/kind';
 import { badge, checkAlerts, forgetBrowser, onOpen } from '@/lib/device';
 import { loadTags, useTags } from '@/lib/tags';
 import { checkUnread, useUnread } from '@/lib/mailbox';
+import { COMPOSE_EVENT, loadLater, useLater } from '@/lib/later';
 import { forgetDrafts, say } from '@/lib/outbox';
 import { poll } from '@/lib/poll';
 import type { ShellUser } from '@/lib/shell-user';
@@ -37,6 +38,7 @@ const MAIL: NavItem[] = [
   { href: '/todo', label: 'Needs you', k: 'N', icon: 'todo' },
   { href: '/?box=starred', label: 'Starred', k: 'W', icon: 'star' },
   { href: '/?box=sent', label: 'Sent', k: 'S', icon: 'sent' },
+  { href: '/?box=scheduled', label: 'Scheduled', k: 'L', icon: 'later' },
   { href: '/?box=drafts', label: 'Drafts', k: 'D', icon: 'draft' },
   { href: '/?box=all', label: 'All mail', k: 'M', icon: 'all' },
 ];
@@ -111,16 +113,23 @@ function Frame({ children }: { children: ReactNode }) {
     void checkUnread();
     const tags = () => loadTags().catch(() => {});
     void tags();
+    void loadLater();
     const stops = [poll(checkUnread, 120_000), poll(tags, 60_000)];
     return () => stops.forEach((stop) => stop());
   }, [hasTeam, user.viewed]);
   const tags = useTags()?.labels ?? [];
+  const later = useLater().list?.length ?? 0;
   const inbox = useInboxCount();
   useEffect(() => void checkAlerts(), []);
   useEffect(() => badge(inbox), [inbox]);
   const router = useRouter();
   useEffect(() => onOpen((url) => router.push(url)), [router]);
   const [composing, setComposing] = useState(false);
+  useEffect(() => {
+    const open = () => setComposing(true);
+    window.addEventListener(COMPOSE_EVENT, open);
+    return () => window.removeEventListener(COMPOSE_EVENT, open);
+  }, []);
   const [dev, setDev] = useState(false);
   const [tour, setTour] = useState<{ tour: TourKind; seen?: TourKind | null; preview?: boolean } | null>(() => (wasClosed() ? null : user.welcome));
   const showTour = () => {
@@ -196,7 +205,7 @@ function Frame({ children }: { children: ReactNode }) {
   const otherTeam: Kind = panelKind === 'FACULTY' ? 'SPONSOR' : 'FACULTY';
   const link = (item: NavItem, small: boolean, first?: () => void) => {
     const on = current === item.href;
-    const n = item.href === '/' ? unread : item.href === '/todo' ? inbox : item.href === '/admin/approvals' ? waiting[panelKind] : 0;
+    const n = item.href === '/' ? unread : item.href === '/todo' ? inbox : item.href === '/?box=scheduled' ? later : item.href === '/admin/approvals' ? waiting[panelKind] : 0;
     return (
       <Link key={item.href} href={item.href} onClick={() => { first?.(); drawer.current?.close(); }} aria-current={on ? 'page' : undefined} aria-label={small ? item.label : undefined} title={`${item.label} (G then ${item.k})`} className={`flex items-center rounded-full text-ink ${small ? 'mx-auto mb-1 h-9 w-12 justify-center' : 'mb-0.5 h-9 gap-4 px-4'} ${on ? 'bg-[#ffd9e6] font-bold' : 'hover:bg-black/[0.06]'}`}>
         <span className="relative grid">

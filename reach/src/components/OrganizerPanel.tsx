@@ -30,6 +30,8 @@ interface Data {
   stats: { assigned: number; pending: number; review: number; queued: number; sent: number; replied: number; bounced: number; optedOut: number; errors: number; sentLast24h: number };
   limits: { cap: number; remaining: number };
   globalPaused: string | null;
+  /** Scheduled emails that didn't go. */
+  failed: number;
   ready: Ready[];
   times: Times;
   answer: { name: string; asked: number; approved: number; note: string; by: string } | null;
@@ -128,6 +130,7 @@ export function OrganizerPanel() {
   const delivered = stats.sent - stats.bounced;
   const clear = splits.every((s) => !s.total);
   const notices: ReactNode[] = [
+    data.failed > 0 && <Notice key="failed" tone="red">{plural(data.failed, 'scheduled email')} didn&apos;t go out. <Link className={linkCls} href="/?box=scheduled">See why</Link></Notice>,
     ...data.ready.map((r) => (
       <ReadyNotice
         key={r.id}

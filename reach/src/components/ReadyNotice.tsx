@@ -2,24 +2,11 @@
 
 import { useState } from 'react';
 import { api } from '@/lib/client-api';
+import { forInput, sayWhen } from '@/lib/when';
 import { Button, Notice, inputCls, plural } from './ui';
 
 export interface Ready { id: string; name: string; by: string; note: string; count: number; asked: number; sendAt: string | null }
 export interface Times { morning: string; nowOk: boolean; hold: string | null }
-
-const DAY_MS = 86_400_000;
-/** "tomorrow at 8:00 AM", in this person's own time. */
-export function sayWhen(iso: string, now = new Date()): string {
-  const d = new Date(iso);
-  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const away = Math.round((day(d) - day(now)) / DAY_MS);
-  return `${away === 0 ? 'today' : away === 1 ? 'tomorrow' : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} at ${time}`;
-}
-const forInput = (iso: string) => {
-  const d = new Date(iso);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-};
 
 /** Emails a lead approved. The POC decides when they go out, and can change their mind until then. */
 export function ReadyNotice({ r, times, onDone, onError }: { r: Ready; times: Times; onDone: (said: string) => Promise<void>; onError: (said: string) => void }) {

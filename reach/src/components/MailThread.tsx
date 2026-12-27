@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/client-api';
+import { sendAt, useLater } from '@/lib/later';
 import { nextTo } from '@/lib/mailbox';
 import { draftOf, say, saveDraft, SENT_EVENT, sendSoon, useOutbox } from '@/lib/outbox';
 import { openTags, useTags, type Tagging } from '@/lib/tags';
@@ -14,7 +15,9 @@ import { useKeys } from './Mailbox';
 import { TagBar } from './Tags';
 import { TeamChat } from './TeamChat';
 import { ThreadBar } from './ThreadBar';
-import { Button, linkCls, Loading, Notice } from './ui';
+import { LaterCard } from './Scheduled';
+import { SendButton } from './SendButton';
+import { linkCls, Loading, Notice } from './ui';
 
 interface Data {
   subject: string;
@@ -61,6 +64,7 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
     void load();
     const sent = (e: Event) => {
       if ((e as CustomEvent<string>).detail !== key) return;
+      if (draftOf(key)) setText(draftOf(key));
       reload();
       reloadFiles();
       void load();
@@ -78,7 +82,13 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
   const back = () => (window.history.length > 1 ? router.back() : router.push('/'));
   const answer = data?.answer;
   const canSend = !writing && !!text.trim() && !copying.unfinished && !attaching.uploading;
-  const send = () => data && answer && canSend && sendSoon({ id: key, who: andOthers(answer.to, copying.copies), url: `/api/mail/${id}`, page: `/mail/${id}`, body: { text, lastId: data.lastId, files: attaching.files.map((f) => f.id), ...copying.copies }, text });
+  const later = useLater().list?.find((l) => l.draft === key);
+  const send = (at?: string) => {
+    if (!data || !answer || !canSend || later) return;
+    const mail = { own: { type: 'mail' as const, thread: id }, subject: data.subject, id: key, who: andOthers(answer.to, copying.copies), url: `/api/mail/${id}`, page: `/mail/${id}`, body: { text, lastId: data.lastId, files: attaching.files.map((f) => f.id), ...copying.copies }, text };
+    if (at) void sendAt(mail, at);
+    else sendSoon(mail);
+  };
   async function draft() {
     if (text.trim() && !window.confirm('Replace what you have written with an AI draft?')) return;
     setWriting(true);
@@ -124,6 +134,8 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
             <EmailThread emails={data.emails} mine={data.owner ?? 'You'} outgoing={outgoing?.text} />
             {data.owner ? (
               <p className="py-4 text-sm text-muted">This is in {data.owner}&apos;s inbox, so only they can reply. Tell them what you think in the team chat.</p>
+            ) : later && !outgoing ? (
+              <LaterCard l={later} inThread />
             ) : answer && !outgoing ? (
               <div {...attaching.drop} className={`mt-3 rounded-xl shadow-[0_1px_3px_rgb(0_0_0/0.14),0_4px_12px_-4px_rgb(0_0_0/0.12)] ring-1 ring-black/5 focus-within:ring-black/25 ${attaching.over ? 'bg-blush' : 'bg-white'}`}>
                 <CopyLine to={answer.to} state={copying} />
@@ -145,7 +157,7 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
                   }}
                 />
                 <AttachedFiles state={attaching} className="px-5 pb-3" />
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm"><Button className="!rounded-full !px-6" disabled={!canSend} onClick={send} title="⌘ or Ctrl + Enter">Send</Button><button type="button" className="glow px-4 py-1.5 font-medium" aria-busy={writing} disabled={writing} onClick={draft}>{writing ? 'Writing…' : 'Draft with AI'}</button><AttachButton state={attaching} />{data.prompt && <button type="button" className={quiet} disabled={writing} onClick={copy}>Copy for ChatGPT</button>}</div>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm"><SendButton disabled={!canSend} onSend={() => send()} onLater={send}>Send</SendButton><button type="button" className="glow px-4 py-1.5 font-medium" aria-busy={writing} disabled={writing} onClick={draft}>{writing ? 'Writing…' : 'Draft with AI'}</button><AttachButton state={attaching} />{data.prompt && <button type="button" className={quiet} disabled={writing} onClick={copy}>Copy for ChatGPT</button>}</div>
               </div>
             ) : null}
           </div>

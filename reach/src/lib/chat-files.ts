@@ -4,7 +4,7 @@ import type { SessionUser } from './auth';
 import { prisma } from './db';
 import { MAX_FILE, MAX_FILES, MAX_MAIL, cleanName, showable, typeOf, type ChatFileInfo } from './file-types';
 import { HttpError } from './http';
-import { LOOSE } from './mail-files';
+import { LOOSE, waitingFiles } from './mail-files';
 import { sharedChat } from './mail-chat';
 import { openTo } from './roles';
 
@@ -52,7 +52,7 @@ export async function saveFile(user: SessionUser, given: string, req: Request): 
   if (!type) throw new HttpError(415, "SPARK can't take this kind of file. Try a PDF, an Office document or a picture");
   const data = await contentsOf(req);
   // Picked but never posted or sent.
-  await prisma.chatFile.deleteMany({ where: { ...LOOSE, createdAt: { lt: new Date(Date.now() - DAY_MS) } } });
+  await prisma.chatFile.deleteMany({ where: { ...LOOSE, id: { notIn: await waitingFiles() }, createdAt: { lt: new Date(Date.now() - DAY_MS) } } });
   await assertRoom(data.length);
   return prisma.chatFile.create({ data: { ownerId: user.id, name, type, size: data.length, data }, select: fileInfo.select });
 }

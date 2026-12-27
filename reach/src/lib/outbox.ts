@@ -4,13 +4,16 @@ import { api } from './client-api';
 /** Seconds you can still take an email back. Nothing has left the browser until then. */
 const UNDO_MS = 5_000;
 
-interface Outgoing {
+export interface Outgoing {
   id: string;
   who: string;
   text: string;
   /** Where it is posted, and with what. */
   url: string;
   body: unknown;
+  /** What else the server needs to send it later by itself. */
+  own: { type: 'new' } | { type: 'reply' | 'followup'; contact: string } | { type: 'mail'; thread: string };
+  subject: string;
   /** The page to go back to if it fails. */
   page?: string;
   /** Brings the draft back when it is taken back or fails, for an email that has no page. */
@@ -73,10 +76,7 @@ export function sendSoon(mail: Outgoing) {
     if (state.note?.undo === undo) say(`Sending to ${mail.who}…`);
     try {
       const { to } = await api<{ to: string }>(mail.url, { body: mail.body });
-      saveDraft(mail.id, '');
-      saveDraft(`${mail.id}.copies`, '');
-      saveDraft(`${mail.id}.files`, '');
-      saveDraft(`${mail.id}.head`, '');
+      dropDraft(mail.id);
       say(`Sent to ${to}.`);
     } catch (e) {
       say(`Not sent to ${mail.who}. ${(e as Error).message}`, { tone: 'red', href: mail.page });
@@ -113,6 +113,8 @@ export function saveDraft(id: string, text: string) {
     /* storage unavailable: drafts just aren't kept */
   }
 }
+/** An email with everything on it: its text, copies, files, and who it's to. */
+export const dropDraft = (id: string) => ['', '.copies', '.files', '.head'].forEach((k) => saveDraft(id + k, ''));
 export function forgetDrafts() {
   try {
     Object.keys(sessionStorage).filter((k) => k.startsWith(KEY)).forEach((k) => sessionStorage.removeItem(k));

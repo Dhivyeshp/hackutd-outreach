@@ -9,11 +9,14 @@ import { STAGE_LABEL, STAGES, type Stage } from '@/lib/stage';
 import { announceInbox } from './KindContext';
 import { openTags, useTags, type Tagging } from '@/lib/tags';
 import { andOthers } from '@/lib/copies';
+import { sendAt, useLater } from '@/lib/later';
 import { AttachButton, AttachedFiles, useDraftFiles } from './Attach';
 import { CopyLine, useCopies } from './CopyLine';
 import { EmailThread, type ThreadEmail } from './EmailThread';
 import { KeyButton, useKeys } from './Mailbox';
 import { ContactCard } from './MailList';
+import { LaterCard } from './Scheduled';
+import { SendButton } from './SendButton';
 import { TeamChat } from './TeamChat';
 import { TagBar } from './Tags';
 import { ThreadBar } from './ThreadBar';
@@ -84,6 +87,8 @@ export function Conversation({ id }: { id: string }) {
     void load();
     const sent = (e: Event) => {
       if ((e as CustomEvent<string>).detail !== id) return;
+      // One that was taken back is a draft again.
+      if (draftOf(id)) setText(draftOf(id));
       reload();
       reloadFiles();
       void load();
@@ -137,7 +142,13 @@ export function Conversation({ id }: { id: string }) {
   }
   const canSend = !busy && !!text.trim() && !(canAnswer && copying.unfinished) && !attaching.uploading;
   const whoTo = data ? data.contact.name || data.contact.org || data.contact.email : '';
-  const send = () => data && canSend && sendSoon({ id, who: canAnswer ? andOthers(whoTo, copying.copies) : whoTo, text, url: `/api/contacts/${id}/send`, page: `/c/${id}`, body: { type: canAnswer ? 'reply' : 'followup', text, lastId: data.lastId, files: attaching.files.map((f) => f.id), ...(canAnswer ? copying.copies : {}) } });
+  const later = useLater().list?.find((l) => l.draft === id);
+  const send = (at?: string) => {
+    if (!data || !canSend || later) return;
+    const mail = { own: { type: canAnswer ? ('reply' as const) : ('followup' as const), contact: id }, subject: `${canAnswer ? 'Reply' : 'Follow-up'} to ${data.contact.org || whoTo}`, id, who: canAnswer ? andOthers(whoTo, copying.copies) : whoTo, text, url: `/api/contacts/${id}/send`, page: `/c/${id}`, body: { type: canAnswer ? 'reply' : 'followup', text, lastId: data.lastId, files: attaching.files.map((f) => f.id), ...(canAnswer ? copying.copies : {}) } };
+    if (at) void sendAt(mail, at);
+    else sendSoon(mail);
+  };
   const draft = () =>
     run('draft', async () => {
       if (text.trim() && !window.confirm('Replace what you have written with an AI draft?')) return '';
@@ -205,7 +216,7 @@ export function Conversation({ id }: { id: string }) {
                 <p>{c.status === 'QUEUED' || c.status === 'SENDING' ? 'The first email is on its way out.' : c.status === 'IN_REVIEW' ? 'The first email is waiting for approval, or for its POC to pick a send time.' : 'SPARK has not emailed them yet.'} You can already talk about them in the team chat.</p>
               )}
 
-              {outgoing ? null : (answering || followingUp) && data.lastId ? (
+              {outgoing ? null : later ? <LaterCard l={later} inThread /> : (answering || followingUp) && data.lastId ? (
                 <div {...attaching.drop} className={`mt-3 rounded-xl shadow-[0_1px_3px_rgb(0_0_0/0.14),0_4px_12px_-4px_rgb(0_0_0/0.12)] ring-1 ring-black/5 focus-within:ring-black/25 ${attaching.over ? 'bg-blush' : 'bg-white'}`}>
                   {answering ? <CopyLine to={c.name || c.email} state={copying} /> : (
                     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 pt-4 text-sm">
@@ -239,7 +250,7 @@ export function Conversation({ id }: { id: string }) {
                   />
                   <AttachedFiles state={attaching} className="px-5 pb-3" />
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 pb-4 text-sm">
-                    <Button disabled={!canSend} onClick={send} title="⌘ or Ctrl + Enter">{answering ? 'Send reply' : 'Send follow-up'}</Button>
+                    <SendButton disabled={!canSend} onSend={() => send()} onLater={send}>{answering ? 'Send reply' : 'Send follow-up'}</SendButton>
                     {answering && <button type="button" className="glow px-4 py-1.5 font-medium" aria-busy={busy === 'draft'} disabled={!!busy} onClick={draft}>{busy === 'draft' ? 'Writing…' : 'Draft with AI'}</button>}
                     <AttachButton state={attaching} />
                     {answering && data.prompt && <button type="button" className={quiet} disabled={!!busy} onClick={copy}>Copy for ChatGPT</button>}
@@ -272,7 +283,7 @@ export function Conversation({ id }: { id: string }) {
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 bg-[#f7f7f8] px-4 py-2.5 text-xs text-muted md:px-8">
-          {(answering || followingUp) && data.lastId && <span className="hidden md:block"><KeyButton k="R" onClick={() => box.current?.focus()}>{answering ? 'Reply' : 'Edit'}</KeyButton></span>}
+          {(answering || followingUp) && data.lastId && !later && <span className="hidden md:block"><KeyButton k="R" onClick={() => box.current?.focus()}>{answering ? 'Reply' : 'Edit'}</KeyButton></span>}
           {answering && !c.answered && <KeyButton k="E" disabled={!!busy} onClick={() => put('answered')}>No reply needed</KeyButton>}
           {followingUp && <KeyButton k="H" disabled={!!busy} onClick={() => put('later')}>Not now</KeyButton>}
           <KeyButton k="M" onClick={comment}>Team chat</KeyButton>

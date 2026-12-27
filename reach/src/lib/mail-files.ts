@@ -18,6 +18,18 @@ function assertFits(sizes: readonly { size: number }[]) {
   if (sizes.reduce((n, f) => n + f.size, 0) > MAX_MAIL) throw new HttpError(413, `Files on one email can be up to ${sizeText(MAX_MAIL)} together. Put bigger ones in Google Drive and paste the link`);
 }
 
+/** Whether these can still go out, without reading them. */
+export async function assertPicked(userId: string, ids: readonly string[]): Promise<void> {
+  const wanted = [...new Set(ids)];
+  if (!wanted.length) return;
+  const found = await prisma.chatFile.findMany({ where: { id: { in: wanted }, ownerId: userId, ...LOOSE }, select: { size: true } });
+  if (found.length !== wanted.length) throw gone();
+  assertFits(found);
+}
+
+/** Files on emails that are set for later, which the clean-up must leave alone. */
+export const waitingFiles = async (): Promise<string[]> => (await prisma.scheduledMail.findMany({ where: { files: { isEmpty: false } }, select: { files: true } })).flatMap((m) => m.files);
+
 /** Files someone just picked for a reply. All or none, and only their own. */
 export async function pickedFiles(userId: string, ids: readonly string[]): Promise<MimeFile[]> {
   const wanted = [...new Set(ids)];
