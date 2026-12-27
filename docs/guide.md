@@ -216,6 +216,10 @@ If **Sent mail** shows a red scheduler warning, cron-job.org has stopped calling
 
 The app isn't signed with an Apple or Microsoft certificate, so each computer warns the first time. On a Mac: System Settings, Privacy & Security, Open Anyway. It looks for news every 45 seconds while running, except from 3am to 8am Central, so the database can sleep (`src/lib/look-again.ts`). Anything from those hours arrives at 8am. On a Mac it keeps running after the window is closed, until Quit; on Windows closing the window quits it.
 
+The app has its own right-click menu (`desktop/main.js`): spelling suggestions, cut, copy and paste, link addresses, and copying or saving a picture. It works inside an email too. Downloads ask where to save, and a picture attached to an email opens in a small window of the app, because the browser isn't let in to see it.
+
+**Print** at the top of a conversation, Cmd or Ctrl+P, and File > Print in the app all print the subject and every email in full (`src/components/PrintButton.tsx`). The emails go in a hidden page of their own for it, because a browser can't split the frames they are shown in between two sheets. On other pages File > Print prints the window as it looks.
+
 To release a new app version, raise `version` in `desktop/package.json`, write what changed in `docs/releases/<version>.md`, push both to `main`, then on GitHub open Actions > Desktop app > Run workflow. GitHub builds both files and publishes them with those notes. Always release this way: the download buttons use the newest release, so one without the two files breaks them. To run it against a local copy: `cd desktop && npm install && SPARK_URL=http://localhost:3000 npm start`. macOS only hands the sign-in back to an installed app, so sign-in can't be finished that way.
 
 The inbox and everything behind it only open in the app (`src/proxy.ts`, `src/lib/app-only.ts`). A browser gets the landing page, the download and the sign-in the app needs. There is no phone version. Staging and development still work in a browser. To let browsers in again, set `SPARK_BROWSER=on` in Vercel and redeploy.
@@ -397,6 +401,7 @@ The change counts from their next click. Moving someone off a team does not move
 | C, / or Cmd/Ctrl+K | anywhere | new email, search |
 | R, Cmd/Ctrl+Enter, Z | conversation | reply, send, undo send |
 | F | conversation | forward the last email |
+| Cmd/Ctrl+P | conversation | print it |
 | E, H, M, Esc | conversation | no reply needed, put off a follow-up, team chat, back |
 
 **New email:** add contacts by name, or type a number like 50 to add that many people nobody has emailed yet. You see the filled-in template before anything goes, and a POC's request still goes to their lead first.
