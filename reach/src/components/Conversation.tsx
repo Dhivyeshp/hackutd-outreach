@@ -6,6 +6,8 @@ import { api } from '@/lib/client-api';
 import { draftOf, saveDraft, say, SENT_EVENT, sendSoon, useOutbox } from '@/lib/outbox';
 import { changeOf, moves, type Action, type MailState } from '@/lib/mail-actions';
 import type { Kind } from '@/lib/kind';
+import { openLabels, type Labelling } from '@/lib/my-labels';
+import { openSnooze } from '@/lib/snoozed';
 import { STAGE_LABEL, STAGES, type Stage } from '@/lib/stage';
 import { announceInbox, useKind } from './KindContext';
 import { openTags, useTags, type Tagging } from '@/lib/tags';
@@ -18,10 +20,12 @@ import { EmailThread, forward, type ThreadEmail } from './EmailThread';
 import { KeyButton, useKeys } from './Mailbox';
 import { ContactCard } from './MailList';
 import { PrintButton } from './PrintButton';
-import { MailTools, useTidy } from './MailTools';
+import { LabelBar } from './GmailLabels';
+import { MailTools, useMayTidy, useTidy } from './MailTools';
 import { LaterCard } from './Scheduled';
 import { SendButton } from './SendButton';
 import { SignatureLine, useSigning } from './Signature';
+import { SnoozedNote } from './Snooze';
 import { TeamChat } from './TeamChat';
 import { TagBar } from './Tags';
 import { ThreadBar } from './ThreadBar';
@@ -37,6 +41,8 @@ interface Data {
   lastId: string | null;
   /** Where it is in your Gmail, when you are the POC. */
   mail: MailState | null;
+  /** Your Gmail labels on it, by id. */
+  labels: string[];
   /** Everyone else on the email a reply would answer. */
   others: string[];
   followUp: { due: string; texts: string[] } | null;
@@ -72,6 +78,7 @@ export function Conversation({ id }: { id: string }) {
 
   const router = useRouter();
   const tidy = useTidy();
+  const may = useMayTidy();
   const { canTidy } = useKind().user;
   /** The newest email when this was last marked as read. */
   const seen = useRef<string | null>(undefined);
@@ -127,6 +134,8 @@ export function Conversation({ id }: { id: string }) {
     show({ ...mail, ...changeOf(action) });
     if (canTidy && (moves(action) || action === 'unread')) back();
   };
+  const labelling: Labelling | null = data && mail && { items: [{ id: mail.id, labels: data.labels }], title: data.contact.org || data.contact.name || data.contact.email, show: (_, how) => setData((d) => d && { ...d, labels: how(d.labels) }) };
+  const label = () => { if (labelling && may()) openLabels(labelling); };
   const newest = data?.emails.at(-1)?.id;
   const unread = !!mail?.unread;
   useEffect(() => {
@@ -142,6 +151,7 @@ export function Conversation({ id }: { id: string }) {
     s: mail ? () => act(mail.starred ? 'unstar' : 'star') : undefined,
     '#': mail && mail.place !== 'trash' ? () => act('trash') : undefined,
     l: tagging && canTag ? () => openTags(tagging) : undefined,
+    v: labelling ? label : undefined,
     escape: back,
     j: near.next ? () => open(near.next) : undefined,
     k: near.prev ? () => open(near.prev) : undefined,
@@ -219,7 +229,7 @@ export function Conversation({ id }: { id: string }) {
   return (
     <div className="flex min-h-0 flex-1">
       <section aria-label="Emails" className={`min-h-0 min-w-0 flex-1 flex-col ${tab === 'emails' ? 'flex' : 'hidden'} md:flex`}>
-        <ThreadBar back={back} prev={near.prev ? () => open(near.prev) : null} next={near.next ? () => open(near.next) : null} tools={mail && <MailTools state={mail} except={['read', 'spam']} noKeys={['archive']} run={act} />}>
+        <ThreadBar back={back} prev={near.prev ? () => open(near.prev) : null} next={near.next ? () => open(near.next) : null} tools={mail && <MailTools state={mail} except={['read', 'spam']} noKeys={['archive', 'snooze']} run={act} snooze={() => { if (may()) openSnooze({ items: [mail], title, picked: back }); }} label={label} />}>
           <PrintButton title={data.emails[0]?.subject || title} emails={data.emails} />
           {data.mine && c.threadId && <a className={linkCls} target="_blank" rel="noreferrer" href={`https://mail.google.com/mail/#all/${c.threadId}`}>Open in Gmail</a>}
         </ThreadBar>
@@ -239,8 +249,9 @@ export function Conversation({ id }: { id: string }) {
                 </div>
                 <p className="mt-1 text-sm text-muted md:hidden">{[c.name !== title && c.name, c.title, c.email !== title && c.email, data.poc && `POC ${data.poc}`].filter(Boolean).join(', ')}</p>
                 {c.notes && <p className="mt-2 text-sm md:hidden"><span className="text-muted">Notes: </span>{c.notes}</p>}
-                {tagging && <div className="mt-3"><TagBar what={tagging} onOpen={() => openTags(tagging)} /></div>}
+                {tagging && <div className="mt-3 flex flex-wrap items-center gap-2">{labelling && <LabelBar what={labelling} />}<TagBar what={tagging} onOpen={() => openTags(tagging)} /></div>}
               </header>
+              {mail && <SnoozedNote state={mail} unsnooze={() => act('inbox')} />}
               {data.problem && <Notice tone="red">{data.problem}</Notice>}
               <EmailThread emails={data.emails} mine={writer ?? 'the POC'} outgoing={outgoing?.text} canForward={data.mine} />
               {!data.emails.length && !data.problem && (

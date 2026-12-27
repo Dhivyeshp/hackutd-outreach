@@ -10,8 +10,10 @@ import { Compose } from './Compose';
 import { DevMode, stopViewing } from './DevMode';
 import { KindBoundary, KindProvider, useInboxCount, useKind, useWaiting } from './KindContext';
 import { Glyph, type Icon } from './Glyph';
+import { LabelMenu, LabelPicker } from './GmailLabels';
 import { useKeys } from './Mailbox';
 import { SignatureBox } from './Signature';
+import { SnoozePicker } from './Snooze';
 import { Dot, TagPicker } from './Tags';
 import { NoTeam } from './NoTeam';
 import { Toast } from './Toast';
@@ -22,6 +24,8 @@ import { loadTags, useTags } from '@/lib/tags';
 import { checkUnread, useUnread } from '@/lib/mailbox';
 import { COMPOSE_EVENT } from '@/lib/draft';
 import { loadLater, useLater } from '@/lib/later';
+import { loadMyLabels, useMyLabels } from '@/lib/my-labels';
+import { loadSnoozed } from '@/lib/snoozed';
 import { editSignature } from '@/lib/sign';
 import { forgetDrafts, say } from '@/lib/outbox';
 import { poll } from '@/lib/poll';
@@ -47,6 +51,7 @@ const MAIL: NavItem[] = [
 ];
 /** Behind More, like in Gmail. */
 const MORE: NavItem[] = [
+  { href: '/?box=snoozed', label: 'Snoozed', k: 'H', icon: 'snooze' },
   { href: '/?box=spam', label: 'Spam', k: 'X', icon: 'spam' },
   { href: '/?box=trash', label: 'Trash', k: 'Z', icon: 'trash' },
 ];
@@ -111,7 +116,8 @@ function Frame({ children }: { children: ReactNode }) {
   const onMail = pathname.startsWith('/mail/') || pathname.startsWith('/shared/') || pathname.startsWith('/tags/');
   const search = pathname === '/' ? (params.get('q') ?? '') : '';
   const folder = params.get('box');
-  const current = pathname === '/admin/import' ? '/contacts' : pathname === '/review' || onContact ? '/todo' : pathname === '/' ? (search ? '' : folder && folder !== 'inbox' ? `/?box=${folder}` : '/') : pathname;
+  const label = pathname === '/' && !search ? params.get('label') : null;
+  const current = pathname === '/admin/import' ? '/contacts' : pathname === '/review' || onContact ? '/todo' : pathname === '/' ? (search ? '' : label ? `/?label=${label}` : folder && folder !== 'inbox' ? `/?box=${folder}` : '/') : pathname;
   /** Your own Gmail isn't split by team, so the team switch has nothing to change here. */
   const ownMail = pathname === '/' || onMail;
   const hasTeam = user.teams.length > 0;
@@ -122,9 +128,13 @@ function Frame({ children }: { children: ReactNode }) {
     const tags = () => loadTags().catch(() => {});
     void tags();
     void loadLater();
-    const stops = [poll(checkUnread, 120_000), poll(tags, 60_000)];
+    void loadSnoozed();
+    const labels = () => (user.gmailConnected ? loadMyLabels().catch(() => {}) : Promise.resolve());
+    void labels();
+    const stops = [poll(checkUnread, 120_000), poll(tags, 60_000), poll(labels, 600_000)];
     return () => stops.forEach((stop) => stop());
-  }, [hasTeam, user.viewed]);
+  }, [hasTeam, user.viewed, user.gmailConnected]);
+  const labelName = useMyLabels()?.find((l) => l.id === label)?.name;
   const tags = useTags()?.labels ?? [];
   const later = useLater().list?.length ?? 0;
   const inbox = useInboxCount();
@@ -243,6 +253,7 @@ function Frame({ children }: { children: ReactNode }) {
       {!small && tags.map((t) => (
         <Link key={t.id} href={`/tags/${t.id}`} onClick={() => drawer.current?.close()} aria-current={current === `/tags/${t.id}` ? 'page' : undefined} className={`mb-0.5 flex h-9 items-center gap-4 rounded-full pl-5 pr-4 ${current === `/tags/${t.id}` ? 'bg-[#ffd9e6] font-bold' : 'hover:bg-black/[0.06]'}`}><Dot color={t.color} /><span className="ml-1 truncate">{t.name}</span></Link>
       ))}
+      {!small && <LabelMenu current={current} go={() => drawer.current?.close()} />}
       {leadPages.length > 0 && (small ? <hr className="mx-4 my-3 border-black/10" /> : (
         <div className="flex items-baseline justify-between gap-2 pb-1.5 pl-4 pr-4 pt-5 text-[13px]">
           <p className="font-medium">Admin panel</p>
@@ -289,7 +300,7 @@ function Frame({ children }: { children: ReactNode }) {
       {user.viewed && <Viewing user={user} />}
       <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2 md:hidden">
         <button type="button" aria-label="Menu" className="p-1.5" onClick={() => drawer.current?.showModal()}><Glyph name="menu" /></button>
-        <span className="font-bold">{search ? 'Search' : ([...MAIL, ...MORE, ...OUTREACH, ...LEAD].find((i) => i.href === current)?.label ?? tags.find((t) => current === `/tags/${t.id}`)?.name ?? 'Email')}</span>
+        <span className="min-w-0 truncate font-bold">{search ? 'Search' : label ? (labelName ?? 'Label') : ([...MAIL, ...MORE, ...OUTREACH, ...LEAD].find((i) => i.href === current)?.label ?? tags.find((t) => current === `/tags/${t.id}`)?.name ?? 'Email')}</span>
         <button type="button" className="ml-auto p-1.5" aria-label="Search" onClick={openSearch}><Glyph name="search" /></button>
         <button type="button" className="p-1.5" aria-label="New email" onClick={compose}><Glyph name="write" /></button>
       </header>
@@ -359,6 +370,8 @@ function Frame({ children }: { children: ReactNode }) {
       {tour && <Tour key={`${tour.tour}-${tour.preview}`} user={user} {...tour} onClose={() => setTour(null)} />}
       <SignatureBox />
       <TagPicker />
+      <LabelPicker />
+      <SnoozePicker />
       <Toast />
     </div>
   );

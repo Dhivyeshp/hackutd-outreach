@@ -6,7 +6,9 @@ import { api } from '@/lib/client-api';
 import { sendAt, useLater } from '@/lib/later';
 import { changeOf, moves, type Action, type MailState } from '@/lib/mail-actions';
 import { nextTo } from '@/lib/mailbox';
+import { openLabels, type Labelling } from '@/lib/my-labels';
 import { draftOf, say, saveDraft, SENT_EVENT, sendSoon, useOutbox } from '@/lib/outbox';
+import { openSnooze } from '@/lib/snoozed';
 import { openTags, useTags, type Tagging } from '@/lib/tags';
 import { andOthers } from '@/lib/copies';
 import { AttachButton, AttachedFiles, useDraftFiles } from './Attach';
@@ -15,7 +17,8 @@ import { Format, formatKey } from './Format';
 import { EmailThread, forward, type ThreadEmail } from './EmailThread';
 import { useKeys } from './Mailbox';
 import { PrintButton } from './PrintButton';
-import { MailTools, toolsFor, useTidy } from './MailTools';
+import { MailTools, snoozable, toolsFor, useMayTidy, useTidy } from './MailTools';
+import { LabelBar } from './GmailLabels';
 import { useKind } from './KindContext';
 import { TagBar } from './Tags';
 import { TeamChat } from './TeamChat';
@@ -23,6 +26,7 @@ import { ThreadBar } from './ThreadBar';
 import { LaterCard } from './Scheduled';
 import { SendButton } from './SendButton';
 import { SignatureLine, useSigning } from './Signature';
+import { SnoozedNote } from './Snooze';
 import { linkCls, Loading, Notice } from './ui';
 
 interface Data {
@@ -34,6 +38,8 @@ interface Data {
   prompt: string | null;
   /** Where it is in your Gmail. Not there for a teammate's. */
   state: MailState | null;
+  /** Your Gmail labels on it, by id. */
+  labels: string[];
   /** Whose inbox it is in, when it isn't yours. */
   owner?: string;
 }
@@ -53,6 +59,7 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
   const copying = useCopies(key, data?.answer?.others ?? []);
   const { reload } = copying;
   const tidy = useTidy();
+  const may = useMayTidy();
   const attaching = useDraftFiles(key);
   const signing = useSigning();
   const { reload: reloadFiles } = attaching;
@@ -102,6 +109,9 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
     // Like Gmail: once it is dealt with you are back at the list. Staying would mark it read again.
     if (canTidy && (moves(action) || action === 'unread')) back();
   };
+  const labelling: Labelling | null = data && state && { items: [{ id, labels: data.labels }], title: data.subject, show: (_, how) => setData((d) => d && { ...d, labels: how(d.labels) }) };
+  const label = labelling ? () => { if (may()) openLabels(labelling); } : undefined;
+  const snooze = state && snoozable([{ id, ...state }]).length ? () => { if (may()) openSnooze({ items: [{ id, ...state }], title: data!.subject, picked: back }); } : undefined;
   const unread = !!state?.unread;
   useEffect(() => {
     if (unread && seen.current !== data?.lastId) void tidy('read', [{ id, ...data!.state! }], true).then((done) => done && show({ ...data!.state!, unread: false }));
@@ -145,13 +155,13 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
     requestAnimationFrame(() => document.getElementById('team-message')?.focus());
   }
   const keys = state ? Object.fromEntries(toolsFor([{ id, ...state }]).flatMap((t) => (t.k && t.k !== 'U' ? [[t.k.toLowerCase(), () => act(t.action)]] : []))) : {};
-  useKeys({ ...keys, s: state ? () => act(state.starred ? 'unstar' : 'star') : undefined, l: tagging && canTag ? () => openTags(tagging) : undefined, escape: back, u: back, m: comment, f: data && !data.owner && data.emails.length ? () => forward(data.emails.at(-1)!) : undefined, j: () => open(1), k: () => open(-1), a: answer && !outgoing ? () => { copying.everyone(); box.current?.focus(); } : undefined, r: answer && !outgoing ? () => box.current?.focus() : undefined });
+  useKeys({ ...keys, h: snooze, v: label, s: state ? () => act(state.starred ? 'unstar' : 'star') : undefined, l: tagging && canTag ? () => openTags(tagging) : undefined, escape: back, u: back, m: comment, f: data && !data.owner && data.emails.length ? () => forward(data.emails.at(-1)!) : undefined, j: () => open(1), k: () => open(-1), a: answer && !outgoing ? () => { copying.everyone(); box.current?.focus(); } : undefined, r: answer && !outgoing ? () => box.current?.focus() : undefined });
 
   if (!data) return error ? <div><ThreadBar back={back} /><div className="p-6"><Notice tone="red">{error}</Notice></div></div> : <Loading what="email" />;
   return (
     <div className="flex min-h-0 flex-1">
     <section aria-label="Emails" className={`min-h-0 min-w-0 flex-1 flex-col ${tab === 'emails' ? 'flex' : 'hidden'} md:flex`}>
-      <ThreadBar back={back} prev={nextTo(id, -1) ? () => open(-1) : null} next={nextTo(id, 1) ? () => open(1) : null} tools={state && <MailTools state={{ id, ...state }} except={['read']} run={act} />}>
+      <ThreadBar back={back} prev={nextTo(id, -1) ? () => open(-1) : null} next={nextTo(id, 1) ? () => open(1) : null} tools={state && <MailTools state={{ id, ...state }} except={['read']} run={act} snooze={() => snooze?.()} label={() => label?.()} />}>
         <button type="button" className={`${linkCls} md:hidden`} onClick={comment}>Team chat</button>
         <PrintButton title={data.subject} emails={data.emails} />
         {!shared && <a className={linkCls} target="_blank" rel="noreferrer" href={`https://mail.google.com/mail/#all/${id}`}>Open in Gmail</a>}
@@ -160,7 +170,8 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
         <div className="page-in mx-auto max-w-[60rem]">
           <div>
             <h1 className="break-words pb-3 pt-5 font-sans text-[22px] font-normal leading-tight tracking-normal">{data.subject}</h1>
-            {tagging && <div className="pb-2"><TagBar what={tagging} onOpen={() => openTags(tagging)} /></div>}
+            {tagging && <div className="flex flex-wrap items-center gap-2 pb-2">{labelling && <LabelBar what={labelling} />}<TagBar what={tagging} onOpen={() => openTags(tagging)} /></div>}
+            {state && <SnoozedNote state={{ id, ...state }} unsnooze={() => act('inbox')} />}
             <EmailThread emails={data.emails} mine={data.owner ?? 'You'} outgoing={outgoing?.text} canForward={!data.owner} />
             {data.owner ? (
               <p className="py-4 text-sm text-muted">This is in {data.owner}&apos;s inbox, so only they can reply. Tell them what you think in the team chat.</p>

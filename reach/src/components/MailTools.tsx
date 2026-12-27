@@ -1,20 +1,25 @@
 'use client';
 
 import { signIn } from 'next-auth/react';
-import { applies, moves, type Action, type Place } from '@/lib/mail-actions';
+import { applies, endsSnooze, moves, type Action, type Place } from '@/lib/mail-actions';
 import { tidy, untidy, type Held } from '@/lib/mailbox';
 import { hush, say } from '@/lib/outbox';
+import { loadSnoozed, snoozeAgain, wakeUp } from '@/lib/snoozed';
 import { ApiError } from '@/lib/client-api';
 import { Glyph, type Icon } from './Glyph';
 import { useKind } from './KindContext';
 import { plural } from './ui';
 
-export interface Tool {
-  action: Action;
+export interface Button {
   label: string;
   icon: Icon;
   k?: string;
 }
+export interface Tool extends Button {
+  action: Action;
+}
+export const SNOOZE: Button = { label: 'Snooze', icon: 'snooze', k: 'H' };
+export const LABEL: Button = { label: 'Label', icon: 'label', k: 'V' };
 const TOOLS = {
   archive: { action: 'archive', label: 'Archive', icon: 'archive', k: 'E' },
   spam: { action: 'spam', label: 'Report spam', icon: 'spam', k: '!' },
@@ -51,35 +56,44 @@ const meant = (action: Action, items: readonly Held[]) =>
 const DONE: Partial<Record<Action, string>> = { archive: 'archived', trash: 'moved to Trash', spam: 'reported as spam', inbox: 'moved to the inbox', restore: 'moved to the inbox' };
 
 const connect = () =>
-  say("Connect Gmail once more to archive, delete, star and mark as read from here.", { offer: { label: 'Connect Gmail', run: () => void signIn('gmail') } });
+  say('Connect Gmail once more to archive, delete, star, label, snooze and mark as read from here.', { offer: { label: 'Connect Gmail', run: () => void signIn('gmail') } });
+
+/** Asked before anything that changes your own Gmail. Says why when it can't. */
+export function useMayTidy() {
+  const { user } = useKind();
+  return () => {
+    if (!user.viewed && !user.canTidy) connect();
+    return !user.viewed && user.canTidy;
+  };
+}
+/** Says so when it didn't work. False then. */
+export async function attempt(work: Promise<unknown>, { quiet = false, not = "Gmail didn't take that, so it was put back." } = {}): Promise<boolean> {
+  try {
+    await work;
+    return true;
+  } catch (e) {
+    if (quiet) return false;
+    if (e instanceof ApiError && e.code === 'E_GMAIL_SCOPE') connect();
+    else say(`${not} ${(e as Error).message}`, { tone: 'red' });
+    return false;
+  }
+}
 
 /** Does something to conversations in your own Gmail, and says so when they leave the list. False when it didn't happen. */
 export function useTidy() {
-  const { user } = useKind();
+  const { canTidy } = useKind().user;
+  const may = useMayTidy();
   return async (action: Action, held: readonly Held[], quiet = false): Promise<boolean> => {
-    if (user.viewed || (quiet && !user.canTidy)) return false;
-    if (!user.canTidy) {
-      connect();
-      return false;
-    }
+    if (quiet ? !canTidy : !may()) return false;
     const items = meant(action, held).map(({ id, place, unread, starred }) => ({ id, place, unread, starred }));
     if (!items.length) return true;
-    const attempt = async (work: Promise<void>) => {
-      try {
-        await work;
-        return true;
-      } catch (e) {
-        if (quiet) return false;
-        if (e instanceof ApiError && e.code === 'E_GMAIL_SCOPE') connect();
-        else say(`Gmail didn't take that, so it was put back. ${(e as Error).message}`, { tone: 'red' });
-        return false;
-      }
-    };
-    const work = attempt(tidy(action, items));
+    const naps = endsSnooze(action) ? wakeUp(items.map((i) => i.id)) : [];
+    const work = attempt(tidy(action, items), { quiet });
+    if (naps.length) void work.then(loadSnoozed);
     if (DONE[action]) {
       const undo = () => {
         hush();
-        void attempt(untidy(action, items));
+        void attempt(untidy(action, items).then(() => snoozeAgain(naps)));
       };
       say(`${items.length === 1 ? 'Conversation' : plural(items.length, 'conversation')} ${DONE[action]}.`, { undo });
     }
@@ -87,16 +101,21 @@ export function useTidy() {
   };
 }
 
+/** Not what is in Spam or Trash. Sent and archived mail can be, to have it turn up again. */
+export const snoozable = <T extends Held>(items: readonly T[]) => items.filter((i) => i.place === 'inbox' || i.place === 'archive');
+
 /** The same buttons for one open conversation, with its star. `noKeys` leaves out the hint for a key that means something else there. */
-export function MailTools({ state, box, except = [], noKeys = [], run }: { state: Held; box?: string; except?: Action[]; noKeys?: Action[]; run: (action: Action) => void }) {
+export function MailTools({ state, box, except = [], noKeys = [], run, snooze, label }: { state: Held; box?: string; except?: Action[]; noKeys?: (Action | 'snooze')[]; run: (action: Action) => void; snooze: () => void; label: () => void }) {
   return (
     <span role="group" aria-label="Email actions" className="flex items-center">
       {toolsFor([state], box).filter((t) => !except.includes(t.action)).map((t) => <ToolButton key={t.label} tool={t} hint={t.action !== 'unread' && !noKeys.includes(t.action)} run={() => run(t.action)} />)}
+      {snoozable([state]).length > 0 && <ToolButton tool={SNOOZE} hint={!noKeys.includes('snooze')} run={snooze} />}
+      <ToolButton tool={LABEL} run={label} />
       <StarButton on={state.starred} onClick={() => run(state.starred ? 'unstar' : 'star')} />
     </span>
   );
 }
-export function ToolButton({ tool, run, hint = true, className = 'size-9' }: { tool: Tool; run: () => void; hint?: boolean; className?: string }) {
+export function ToolButton({ tool, run, hint = true, className = 'size-9' }: { tool: Button; run: () => void; hint?: boolean; className?: string }) {
   return <button type="button" aria-label={tool.label} title={hint && tool.k ? `${tool.label} (${tool.k})` : tool.label} onClick={run} className={`grid shrink-0 place-items-center rounded-full text-[#55555c] hover:bg-black/[0.07] hover:text-ink ${className}`}><Glyph name={tool.icon} /></button>;
 }
 export function StarButton({ on, onClick, what, className = 'size-9' }: { on: boolean; onClick: () => void; what?: string; className?: string }) {

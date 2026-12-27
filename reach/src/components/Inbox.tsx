@@ -5,21 +5,25 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/lib/client-api';
 import { cachedPage, loadPage, mailTime, rowsOf, stillIn, useMailbox, useMoves, walk, type MailRowData } from '@/lib/mailbox';
 import { moves as isMove, type Action } from '@/lib/mail-actions';
+import { openLabels, useMyLabels } from '@/lib/my-labels';
 import { poll } from '@/lib/poll';
+import { openSnooze } from '@/lib/snoozed';
 import { useKeys } from './Mailbox';
 import { MailRows, type MailRow } from './MailList';
-import { StarButton, Tick, ToolButton, toolsFor, useTidy } from './MailTools';
+import { LABEL, SNOOZE, snoozable, StarButton, Tick, ToolButton, toolsFor, useMayTidy, useTidy } from './MailTools';
+import { LabelChips } from './GmailLabels';
 import { Glyph } from './Glyph';
 import { Scheduled } from './Scheduled';
 import { ConnectGmailButton } from './SignInButton';
+import { Snoozed } from './Snooze';
 import { BackButton } from './ThreadBar';
-import { Loading, Notice } from './ui';
+import { Loading, Notice, plural } from './ui';
 
 const TITLE: Record<string, string> = { inbox: 'Inbox', starred: 'Starred', sent: 'Sent', drafts: 'Drafts', all: 'All mail', spam: 'Spam', trash: 'Trash' };
 const EMPTY: Record<string, string> = { inbox: 'Your inbox is empty.', starred: 'Nothing starred. Star an email and it shows up here.', drafts: 'No drafts.' };
 
-/** One Gmail conversation as a line in a list. */
-export const mailRow = (r: MailRowData, box: string): MailRow => ({
+/** One Gmail conversation as a line in a list. `label` is the one whose list it is. */
+export const mailRow = (r: MailRowData, box: string, label?: string): MailRow => ({
   id: r.id,
   href: r.contact ? `/c/${r.contact}` : `/mail/${r.id}`,
   tagging: { to: r.contact ? { contactId: r.contact } : { threadId: r.id }, title: r.subject },
@@ -36,6 +40,7 @@ export const mailRow = (r: MailRowData, box: string): MailRow => ({
   what: (
     <>
       {r.contact && <span className="mr-2 rounded-[4px] bg-blush px-1.5 py-0.5 text-xs font-medium text-[#b80045]">SPARK</span>}
+      <LabelChips ids={r.labels} except={label} />
       <span className={r.unread ? 'font-bold text-ink' : 'text-ink'}>{r.subject}</span>
       {r.snippet && <span className="font-normal text-muted"> - {r.snippet}</span>}
     </>
@@ -48,15 +53,18 @@ export function Inbox() {
   const params = useSearchParams();
   const q = params.get('q')?.trim() ?? '';
   if (!q && params.get('box') === 'scheduled') return <Scheduled />;
+  if (!q && params.get('box') === 'snoozed') return <Snoozed row={(r) => mailRow(r, 'all')} />;
+  const label = (!q && params.get('label')) || undefined;
+  if (label) return <Folder key={label} box="label" q="" label={label} />;
   const box = TITLE[params.get('box') ?? ''] ? params.get('box')! : 'inbox';
   // A new folder or search starts on its first page.
   return <Folder key={`${box} ${q}`} box={box} q={q} />;
 }
 
-function Folder({ box, q }: { box: string; q: string }) {
+function Folder({ box, q, label }: { box: string; q: string; label?: string }) {
   const [trail, setTrail] = useState<string[]>([]);
   const token = trail.at(-1);
-  const keyOf = (page?: string) => new URLSearchParams({ box, ...(q ? { q } : {}), ...(page ? { page } : {}) }).toString();
+  const keyOf = (page?: string) => new URLSearchParams({ ...(label ? { label } : { box }), ...(q ? { q } : {}), ...(page ? { page } : {}) }).toString();
   const key = keyOf(token);
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [busy, setBusy] = useState(false);
@@ -64,6 +72,8 @@ function Folder({ box, q }: { box: string; q: string }) {
   const page = cachedPage(key);
   const moves = useMoves();
   const tidy = useTidy();
+  const may = useMayTidy();
+  const labelName = useMyLabels()?.find((l) => l.id === label)?.name;
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const lastPick = useRef('');
 
@@ -97,7 +107,7 @@ function Folder({ box, q }: { box: string; q: string }) {
   useKeys({ arrowright: older, arrowleft: newer });
 
   const earlier = trail.map((_, i) => cachedPage(keyOf(trail[i - 1])));
-  const list = page ? rowsOf(page, earlier).filter((r) => stillIn(r, box, q)) : [];
+  const list = page ? rowsOf(page, earlier).filter((r) => stillIn(r, box, q) && (!label || r.labels.includes(label))) : [];
   const ids = list.map((r) => r.id).join(' ');
   useEffect(() => walk(ids ? ids.split(' ').map((id) => ({ id })) : []), [ids]);
   const from = earlier.reduce((n, p, i) => n + (p ? rowsOf(p, earlier.slice(0, i)).length : 0), 0) + 1;
@@ -116,19 +126,27 @@ function Folder({ box, q }: { box: string; q: string }) {
     // After a star or a read mark the ticks stay, for the next thing.
     if (isMove(action)) setPicked(new Set());
   };
+  const title = (on: MailRowData[]) => (on.length === 1 ? on[0].subject : plural(on.length, 'conversation'));
+  // A draft is part of the conversation it answers, so these would do more than it looks.
+  const more = (on: MailRowData[]) =>
+    box === 'drafts' ? [] : [
+      ...(snoozable(on).length ? [{ ...SNOOZE, run: () => { if (may()) openSnooze({ items: snoozable(on), title: title(snoozable(on)), picked: () => setPicked(new Set()) }); } }] : []),
+      { ...LABEL, run: () => { if (may()) openLabels({ items: on, title: title(on) }); } },
+    ];
   const star = (of: MailRowData[]): Action => (of.every((r) => r.starred) ? 'unstar' : 'star');
   const off = error instanceof ApiError && (error.code === 'E_GMAIL_NOT_CONNECTED' || error.code === 'E_GMAIL_AUTH');
   const rows = list.map((r): MailRow => {
     const meant = chosen.length ? chosen : [r];
     return {
-      ...mailRow(r, box),
+      ...mailRow(r, box, label),
       gmail: {
         title: r.subject,
         picked: picked.has(r.id),
         pick: (range) => pick(r.id, range),
         star: () => act(star([r]), [r]),
-        tools: toolsFor([r], box).map((t) => ({ ...t, run: () => act(t.action, [r]) })),
-        keys: { x: () => pick(r.id, false), s: () => act(star(meant), meant), ...Object.fromEntries(toolsFor(meant, box).flatMap((t) => (t.k ? [[t.k.toLowerCase(), () => act(t.action, meant)]] : []))) },
+        // Tick it, or open it, for labels. There is only so much room at the end of a row.
+        tools: [...toolsFor([r], box).map((t) => ({ ...t, run: () => act(t.action, [r]) })), ...more([r]).filter((t) => t.label === SNOOZE.label)],
+        keys: { x: () => pick(r.id, false), s: () => act(star(meant), meant), ...Object.fromEntries(toolsFor(meant, box).flatMap((t) => (t.k ? [[t.k.toLowerCase(), () => act(t.action, meant)]] : []))), ...Object.fromEntries(more(meant).map((t) => [t.k!.toLowerCase(), t.run])) },
       },
     };
   });
@@ -141,11 +159,12 @@ function Folder({ box, q }: { box: string; q: string }) {
         {chosen.length > 0 && (
           <span role="toolbar" aria-label="For the selected conversations" className="flex items-center">
             {toolsFor(chosen, box).map((t) => <ToolButton key={t.label} tool={t} run={() => act(t.action, chosen)} />)}
+            {more(chosen).map((t) => <ToolButton key={t.label} tool={t} run={t.run} />)}
             <StarButton on={chosen.every((r) => r.starred)} what="the selected conversations" onClick={() => act(star(chosen), chosen)} />
-            <span role="status" className="ml-2 whitespace-nowrap text-[13px] text-muted">{chosen.length} selected</span>
+            <span role="status" className="ml-2 whitespace-nowrap text-[13px] text-muted max-sm:sr-only">{chosen.length} selected</span>
           </span>
         )}
-        <h1 className={chosen.length ? 'sr-only' : 'min-w-0 truncate font-sans text-[15px] font-bold tracking-normal'}>{q ? `Results for "${q}"` : TITLE[box]}</h1>
+        <h1 className={chosen.length ? 'sr-only' : 'min-w-0 truncate font-sans text-[15px] font-bold tracking-normal'}>{q ? `Results for "${q}"` : label ? (labelName ?? 'Label') : TITLE[box]}</h1>
         <button type="button" hidden={chosen.length > 0} aria-label="Refresh" title="Refresh" disabled={busy} onClick={() => void load()} className="ml-1 size-8 shrink-0 place-items-center rounded-full text-[#55555c] hover:bg-black/[0.06] [&:not([hidden])]:grid"><span className={busy ? 'animate-spin' : ''}><Glyph name="refresh" /></span></button>
         {(list.length > 0 || trail.length > 0) && (
           <span className={`ml-auto flex shrink-0 items-center gap-1 text-xs tabular-nums text-muted ${chosen.length ? 'max-sm:hidden' : ''}`}>
@@ -170,7 +189,7 @@ function Folder({ box, q }: { box: string; q: string }) {
             {!page && !error && <Loading what="your email" />}
             {page && <MailRows key={key} rows={rows} />}
             {page && !rows.length && page.threads.length > 0 && <Loading what="your email" />}
-            {page && !rows.length && !page.threads.length && <p className="grid min-h-64 place-items-center px-6 text-sm text-muted">{q ? `Nothing in your Gmail matches "${q}".` : (EMPTY[box] ?? 'Nothing here.')}</p>}
+            {page && !rows.length && !page.threads.length && <p className="grid min-h-64 place-items-center px-6 text-sm text-muted">{q ? `Nothing in your Gmail matches "${q}".` : label ? 'Nothing has this label.' : (EMPTY[box] ?? 'Nothing here.')}</p>}
           </>
         )}
       </div>

@@ -8,7 +8,7 @@ import { STAGE_LABEL, type Stage } from '@/lib/stage';
 import { openTags, useTags, type Tagging } from '@/lib/tags';
 import { Glyph } from './Glyph';
 import { useKeys } from './Mailbox';
-import { StarButton, Tick, ToolButton, type Tool } from './MailTools';
+import { StarButton, Tick, ToolButton, type Button } from './MailTools';
 import { Chips } from './Tags';
 
 export interface Contact {
@@ -58,7 +58,7 @@ export interface MailRow {
     picked: boolean;
     pick: (range: boolean) => void;
     star: () => void;
-    tools: (Tool & { run: () => void })[];
+    tools: (Button & { run: () => void })[];
     /** The keys go to the ticked rows, when there are any. */
     keys: Record<string, () => void>;
   };
