@@ -1,5 +1,5 @@
 import { requireUser } from '@/lib/auth';
-import { followUpTexts, othersOn, readConversation } from '@/lib/conversation';
+import { followUpTexts, othersOn, readThread } from '@/lib/conversation';
 import { prisma } from '@/lib/db';
 import { draftPrompt } from '@/lib/draft-reply';
 import { followUpDue, MAX_FOLLOW_UPS } from '@/lib/follow-up';
@@ -17,10 +17,10 @@ export const GET = handle(async (_req: Request, ctx: { params: Promise<{ id: str
   if (!found) throw new HttpError(404, "This contact doesn't exist, or it isn't shared with you");
 
   let problem: string | null = null;
-  const emails = await readConversation(found).catch((e: unknown) => {
+  const { emails, state } = await readThread(found).catch((e: unknown) => {
     if (!(e instanceof HttpError)) throw e;
     problem = e.message;
-    return [];
+    return { emails: [], state: null };
   });
   // Reading the thread can turn up a reply, so look again.
   const c = (await find()) ?? found;
@@ -39,7 +39,9 @@ export const GET = handle(async (_req: Request, ctx: { params: Promise<{ id: str
     emails,
     problem,
     others: mine && c.status === 'REPLIED' ? othersOn(emails, user.email) : [],
-    lastId: emails.at(-1)?.id ?? null,
+    lastId: state?.place === 'trash' ? null : (emails.at(-1)?.id ?? null),
+    // Whether they have read or starred it is nobody else's business.
+    mail: mine && !user.viewed ? state : null,
     followUp: due && { due, texts: poc ? await followUpTexts(c, poc) : [] },
     followedUpEnough: c.status === 'SENT' && c.followUps >= MAX_FOLLOW_UPS,
     prompt: mine && c.status === 'REPLIED' ? draftPrompt({ sender: user.name || user.email, org: c.company || c.uni, name: c.name, notes: c.notes, emails: emails.map((e) => ({ ...e, mine: e.ours })) }) : null,
