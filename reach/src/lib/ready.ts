@@ -1,7 +1,7 @@
 import type { Prisma, User } from '@prisma/client';
 import { prisma } from './db';
 import { HttpError } from './http';
-import { inSendWindow, localHour } from './scheduler';
+import { DEFAULT_TZ, inSendWindow, localHour } from './scheduler';
 
 const STEP_MS = 15 * 60_000;
 const FURTHEST_MS = 60 * 86_400_000;
@@ -9,12 +9,14 @@ const FURTHEST_MS = 60 * 86_400_000;
 /** Emails whose time has come: no time was set, or it has passed. */
 export const dueToSend = (now: Date): Prisma.ContactWhereInput => ({ OR: [{ batchId: null }, { batch: { sendAt: null } }, { batch: { sendAt: { lte: now } } }] });
 
-/** The next 8am where this person is. Before 8am that is today. */
-export function nextMorning(now: Date, timeZone: string): Date {
+/** The next time it turns this hour. */
+function next(hour: number, now: Date, timeZone: string): Date {
   let t = Math.ceil((now.getTime() + 1) / STEP_MS) * STEP_MS;
-  while (!(localHour(new Date(t), timeZone) === 8 && localHour(new Date(t - STEP_MS), timeZone) !== 8)) t += STEP_MS;
+  while (!(localHour(new Date(t), timeZone) === hour && localHour(new Date(t - STEP_MS), timeZone) !== hour)) t += STEP_MS;
   return new Date(t);
 }
+/** The next 8am where this person is. Before 8am that is today. */
+export const nextMorning = (now: Date, timeZone: string) => next(8, now, timeZone);
 
 /** What the arrow beside Send offers, like Gmail's: the next morning, the next afternoon and Monday. */
 export function quickTimes(now: Date, timeZone: string): { label: string; at: Date }[] {
@@ -32,6 +34,14 @@ export function quickTimes(now: Date, timeZone: string): { label: string; at: Da
     { label: name(afternoon, 'afternoon'), at: afternoon },
     ...(monday > morning ? [{ label: 'Monday morning', at: monday }] : []),
   ].sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+/** For snoozing: the same, and later today while there is an hour or more to go. In Central time, when the job that brings them back runs. */
+export function snoozeTimes(now: Date): { label: string; at: Date }[] {
+  const evening = next(18, now, DEFAULT_TZ);
+  const day = (d: Date) => d.toLocaleDateString('en-US', { timeZone: DEFAULT_TZ });
+  const today = day(evening) === day(now) && evening.getTime() - now.getTime() >= 3_600_000;
+  return [...quickTimes(now, DEFAULT_TZ), ...(today ? [{ label: 'Later today', at: evening }] : [])].sort((a, b) => a.at.getTime() - b.at.getTime());
 }
 
 /** Why a chosen time can't be used, or null. */
