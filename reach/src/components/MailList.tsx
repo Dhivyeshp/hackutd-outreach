@@ -8,6 +8,7 @@ import { STAGE_LABEL, type Stage } from '@/lib/stage';
 import { openTags, useTags, type Tagging } from '@/lib/tags';
 import { Glyph } from './Glyph';
 import { useKeys } from './Mailbox';
+import { StarButton, Tick, ToolButton, type Tool } from './MailTools';
 import { Chips } from './Tags';
 
 export interface Contact {
@@ -51,6 +52,16 @@ export interface MailRow {
   about?: Contact;
   /** Waiting on this person, so it stands out like an unread email. */
   unread?: boolean;
+  /** What can be done to it in Gmail, for lists of your own mail. Left out, the row has no tick box, star button or icons. */
+  gmail?: {
+    title: string;
+    picked: boolean;
+    pick: (range: boolean) => void;
+    star: () => void;
+    tools: (Tool & { run: () => void })[];
+    /** The keys go to the ticked rows, when there are any. */
+    keys: Record<string, () => void>;
+  };
 }
 export interface RowAction {
   k: string;
@@ -88,6 +99,7 @@ export function MailRows({ rows, actionsFor }: { rows: MailRow[]; actionsFor?: (
   const row = useRef<HTMLAnchorElement>(null);
   const at = Math.min(cursor, Math.max(rows.length - 1, 0));
   const current = rows[at];
+  const gmail = current?.gmail;
   const actions = current ? (actionsFor?.(current.id) ?? []) : [];
   const move = (by: number) => {
     setCursor(Math.max(0, Math.min(rows.length - 1, at + by)));
@@ -95,7 +107,7 @@ export function MailRows({ rows, actionsFor }: { rows: MailRow[]; actionsFor?: (
     requestAnimationFrame(() => row.current?.focus());
   };
   const go = current && (() => router.push(hrefOf(current)));
-  useKeys({ j: () => move(1), arrowdown: () => move(1), k: () => move(-1), arrowup: () => move(-1), enter: go, o: go, l: canTag && current?.tagging ? (() => openTags(current.tagging!)) : undefined, ...Object.fromEntries(actions.map((a) => [a.k.toLowerCase(), a.run])) });
+  useKeys({ j: () => move(1), arrowdown: () => move(1), k: () => move(-1), arrowup: () => move(-1), enter: go, o: go, l: canTag && current?.tagging ? (() => openTags(current.tagging!)) : undefined, ...gmail?.keys, ...Object.fromEntries(actions.map((a) => [a.k.toLowerCase(), a.run])) });
 
   return (
     <div className="flex items-start">
@@ -103,16 +115,23 @@ export function MailRows({ rows, actionsFor }: { rows: MailRow[]; actionsFor?: (
         {rows.map((r, i) => {
           const on = i === at;
           return (
-            <li key={r.id} data-current={on || undefined} onMouseMove={() => !on && setCursor(i)} className={`relative flex items-center border-b border-black/[0.06] ${on ? 'bg-[#fff0f5] shadow-[inset_2px_0_var(--color-scarlet)]' : r.unread ? 'bg-white' : 'bg-[#f5f7fb]'}`}>
-              <Link ref={on ? row : undefined} href={hrefOf(r)} className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2.5 text-sm outline-none sm:grid-cols-[12rem_minmax(0,1fr)_auto] md:pl-5">
-                <span className={`truncate ${r.unread ? 'font-bold' : ''}`}>{r.starred && <span role="img" aria-label="Starred" className="mr-1.5 inline-block align-[-3px] text-[#f4b400] [&_svg]:size-4"><Glyph name="star" solid /></span>}{r.who}</span>
+            <li key={r.id} data-current={on || undefined} onMouseMove={() => !on && setCursor(i)} className={`relative flex items-center border-b border-black/[0.06] ${on ? `${r.gmail?.picked ? 'bg-[#ffdfe9]' : 'bg-[#fff0f5]'} shadow-[inset_2px_0_var(--color-scarlet)]` : r.gmail?.picked ? 'bg-[#ffe9f0]' : r.unread ? 'bg-white' : 'bg-[#f5f7fb]'}`}>
+              {r.gmail && (
+                <span className="flex shrink-0 pl-1.5 md:pl-2.5">
+                  <Tick on={r.gmail.picked} label={`Select ${r.gmail.title}`} onClick={r.gmail.pick} />
+                  <StarButton on={!!r.starred} what={r.gmail.title} onClick={r.gmail.star} className="size-8" />
+                </span>
+              )}
+              <Link ref={on ? row : undefined} href={hrefOf(r)} className={`grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-2.5 text-sm outline-none sm:grid-cols-[12rem_minmax(0,1fr)_auto] ${r.gmail ? 'pl-1.5 pr-4' : 'px-4 md:pl-5'}`}>
+                <span className={`truncate ${r.unread ? 'font-bold' : ''}`}>{r.starred && !r.gmail && <span role="img" aria-label="Starred" className="mr-1.5 inline-block align-[-3px] text-[#f4b400] [&_svg]:size-4"><Glyph name="star" solid /></span>}{r.who}</span>
                 <span className={`truncate max-sm:order-last max-sm:col-span-2 ${r.unread ? '' : 'text-muted'}`}>
                   {draftOf(r.draftKey ?? r.id) && <span className="mr-2 text-[#b80045]">Draft</span>}
                   {r.tagging && <Chips to={r.tagging.to} />}
                   {r.what}
                 </span>
-                <span className={`text-xs tabular-nums ${r.unread ? 'font-bold text-ink' : 'text-muted'} md:pr-2 ${on && actions.length ? 'sm:hidden' : ''}`}>{r.when}</span>
+                <span className={`text-xs tabular-nums ${r.unread ? 'font-bold text-ink' : 'text-muted'} md:pr-2 ${on && (actions.length || r.gmail?.tools.length) ? 'sm:hidden' : ''}`}>{r.when}</span>
               </Link>
+              {on && r.gmail && r.gmail.tools.length > 0 && <span className={`flex shrink-0 max-sm:hidden ${canTag && r.tagging ? '' : 'mr-3'}`}>{r.gmail.tools.map((t) => <ToolButton key={t.label} tool={t} run={t.run} className="size-8" />)}</span>}
               {on && canTag && r.tagging && <button type="button" aria-label={`Tag ${r.tagging.title}`} title="Tag (L)" onClick={() => openTags(r.tagging!)} className={`mr-3 grid size-8 shrink-0 place-items-center rounded-full text-[#55555c] hover:bg-black/[0.07] hover:text-ink max-sm:hidden ${actions.length ? 'order-last -ml-4' : ''}`}><Glyph name="tag" /></button>}
               {on && actions.length > 0 && (
                 <span className="hidden shrink-0 gap-4 pr-6 text-xs sm:flex">

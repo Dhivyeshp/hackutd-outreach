@@ -8,6 +8,7 @@ import { followUpDue } from './follow-up';
 import { GmailClient, GmailError } from './gmail';
 import { addressOf, attachedFiles, findPart, headerValue, isPicture, people, readableText, richBody } from './gmail-parse';
 import { HttpError } from './http';
+import { stateOf, type MailState } from './mail-actions';
 import { forgetFiles, pickedFiles } from './mail-files';
 import { buildMime, toBase64Url } from './mime';
 import { beforeQuote, isPlainLetter } from './letter';
@@ -18,7 +19,7 @@ import { senderOf } from './sender';
 import { addQuota } from './settings';
 import { signed } from './signature';
 import { isStaging } from './staging';
-import { isAutomatic, isFrom, isTeammate, openThread, receivedAt } from './tracker';
+import { inTrash, isAutomatic, isFrom, isTeammate, openThread, receivedAt } from './tracker';
 
 export interface Email {
   id: string;
@@ -97,14 +98,16 @@ export async function withGmail<T>(poc: User, work: (gmail: GmailClient) => Prom
   }
 }
 
-/** The whole conversation, read from the POC's Gmail. Only this one thread, never the rest of the inbox. */
-export async function readConversation(c: Threaded): Promise<Email[]> {
+/** The whole conversation, read from the POC's Gmail, and where it is there. Only this one thread, never the rest of the inbox. */
+export async function readThread(c: Threaded): Promise<{ emails: Email[]; state: MailState | null }> {
   const poc = c.assignedTo;
-  if (!c.gmailThreadId) return [];
+  if (!c.gmailThreadId) return { emails: [], state: null };
   if (!poc?.encryptedRefreshToken || !poc.gmailConnected) throw new HttpError(409, `${poc?.name || 'The POC'} has to connect Gmail before these emails can be shown`, 'E_GMAIL_NOT_CONNECTED');
   const thread = { id: c.id, email: c.email, gmailThreadId: c.gmailThreadId };
-  return (await withGmail(poc, (gmail) => openThread(poc, thread, gmail))).map((m) => toEmail(m, poc, c.email, `/api/contacts/${c.id}/picture`));
+  const messages = await withGmail(poc, (gmail) => openThread(poc, thread, gmail));
+  return { emails: messages.map((m) => toEmail(m, poc, c.email, `/api/contacts/${c.id}/picture`)), state: messages.length ? stateOf(messages) : null };
 }
+export const readConversation = async (c: Threaded): Promise<Email[]> => (await readThread(c)).emails;
 
 /** Vercel can't answer with more than about 4.5 MB. */
 const MAX_PICTURE = 4_000_000;
@@ -178,6 +181,8 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
     const messages = await openThread(user, { id: contactId, email: before.email, gmailThreadId: threadId }, gmail);
     const last = messages.at(-1);
     if (!last?.id || last.id !== lastId) throw new HttpError(409, 'A new email came in since you opened this. Have a look before you send', 'E_CHANGED');
+    // A reply would sit in the inbox by itself, with everything before it in Trash.
+    if (inTrash(last)) throw new HttpError(409, 'This conversation is in your Trash. Move it to your inbox first');
     // openThread may just have found a reply, an opt-out or a bounce.
     const c = await prisma.contact.findUniqueOrThrow({ where: { id: contactId } });
     if (c.status === 'OPTED_OUT') throw new HttpError(409, 'They asked not to be emailed again');

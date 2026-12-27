@@ -74,9 +74,10 @@ export class GmailClient {
     return { id: res.data.id, threadId: res.data.threadId };
   }
 
-  async listMessages(q: string, maxResults: number, pageToken?: string) {
+  /** `everywhere` reads Spam and Trash too, whatever was searched for. */
+  async listMessages(q: string, maxResults: number, pageToken?: string, everywhere = false) {
     const res = await this.call(QUOTA_COST.messagesList, () =>
-      this.api.users.messages.list({ userId: 'me', q, maxResults, pageToken, includeSpamTrash: /\bin:(spam|trash)\b/.test(q) }),
+      this.api.users.messages.list({ userId: 'me', q, maxResults, pageToken, includeSpamTrash: everywhere || /\bin:(spam|trash)\b/.test(q) }),
     );
     return { messages: res.data.messages ?? [], nextPageToken: res.data.nextPageToken ?? undefined };
   }
@@ -96,6 +97,16 @@ export class GmailClient {
   async getThreadHeaders(id: string) {
     const res = await this.call(QUOTA_COST.threadsGet, () => this.api.users.threads.get({ userId: 'me', id, format: 'metadata', metadataHeaders: ['From', 'To', 'Subject'] }));
     return res.data;
+  }
+
+  /** Labels on every email in the conversation. Needs gmail.modify, like `binThread`. */
+  async modifyThread(id: string, { add, remove }: { add?: string[]; remove?: string[] }): Promise<void> {
+    await this.call(QUOTA_COST.threadsModify, () => this.api.users.threads.modify({ userId: 'me', id, requestBody: { addLabelIds: add, removeLabelIds: remove } }));
+  }
+
+  /** Into Trash, where Gmail keeps it for 30 days, or back out. */
+  async binThread(id: string, to: 'trash' | 'untrash'): Promise<void> {
+    await this.call(QUOTA_COST.threadsModify, () => this.api.users.threads[to]({ userId: 'me', id }));
   }
 
   async inboxCounts(): Promise<{ total: number; unread: number }> {

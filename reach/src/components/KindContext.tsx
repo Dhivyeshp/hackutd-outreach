@@ -13,7 +13,7 @@ interface KindState {
   setKind: (k: Kind) => void;
   user: ShellUser;
 }
-const NOBODY: ShellUser = { name: '', email: '', isAdmin: false, leads: [], teams: [], gmailConnected: false, welcome: null, viewed: false };
+const NOBODY: ShellUser = { name: '', email: '', isAdmin: false, leads: [], teams: [], gmailConnected: false, canTidy: false, welcome: null, viewed: false };
 
 const STORAGE_KEY = 'spark.kind';
 const KindCtx = createContext<KindState>({ kind: 'FACULTY', ready: false, setKind: () => {}, user: NOBODY });

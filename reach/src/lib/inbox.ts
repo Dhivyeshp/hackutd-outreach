@@ -7,6 +7,7 @@ import { andOthers, NO_COPIES, tidyCopies, type Copies } from './copies';
 import { addressOf, headerValue, nameOf, people } from './gmail-parse';
 import { htmlToText } from './html';
 import { HttpError } from './http';
+import { stateOf, type MailState } from './mail-actions';
 import { ownChat } from './mail-chat';
 import { forgetFiles, pickedFiles } from './mail-files';
 import { buildMime, toBase64Url } from './mime';
@@ -15,7 +16,7 @@ import { withQuote } from './quote';
 import { signed } from './signature';
 import { isFrom, receivedAt } from './tracker';
 
-/** Someone's own Gmail, shown to them and nobody else. SPARK only reads it: stars, labels and what is unread stay as they are in Gmail. */
+/** Someone's own Gmail, shown to them and nobody else. What changes it is in tidy.ts. */
 
 export const BOXES = { inbox: 'in:inbox', starred: 'is:starred', sent: 'in:sent', drafts: 'in:drafts', all: '', spam: 'in:spam', trash: 'in:trash' } as const;
 export type Box = keyof typeof BOXES;
@@ -24,7 +25,7 @@ export const PAGE = 30;
 const VERSIONS = 100;
 
 type Thread = Awaited<ReturnType<GmailClient['getThreadHeaders']>>;
-export interface Row {
+export interface Row extends MailState {
   id: string;
   /** Changes whenever anything in the conversation does, so an unchanged row needn't be fetched again. */
   version: string;
@@ -34,13 +35,10 @@ export interface Row {
   subject: string;
   snippet: string;
   at: Date;
-  unread: boolean;
-  starred: boolean;
   draft: boolean;
   /** The SPARK contact this conversation is with, when there is one. */
   contact: string | null;
 }
-
 
 export function rowOf(t: Thread, me: string, contact: string | null = null): Row | null {
   const messages = (t.messages ?? []).filter((m) => !m.labelIds?.includes('TRASH') || t.messages!.every((x) => x.labelIds?.includes('TRASH')));
@@ -48,7 +46,6 @@ export function rowOf(t: Thread, me: string, contact: string | null = null): Row
   if (!t.id || !last) return null;
   const real = messages.filter((m) => !m.labelIds?.includes('DRAFT'));
   const senders = [...new Set(real.map((m) => (isFrom(m, { email: me }) ? 'me' : nameOf(headerValue(m.payload, 'From')))))];
-  const has = (label: string) => messages.some((m) => m.labelIds?.includes(label));
   return {
     id: t.id,
     version: t.historyId ?? '',
@@ -58,9 +55,8 @@ export function rowOf(t: Thread, me: string, contact: string | null = null): Row
     subject: headerValue(messages[0].payload, 'Subject') || '(no subject)',
     snippet: htmlToText(last.snippet ?? '').replace(/\s+/g, ' ').trim(),
     at: receivedAt(last.internalDate),
-    unread: has('UNREAD'),
-    starred: has('STARRED'),
-    draft: has('DRAFT'),
+    ...stateOf(messages),
+    draft: messages.some((m) => m.labelIds?.includes('DRAFT')),
     contact,
   };
 }
@@ -143,6 +139,7 @@ interface Mail {
   lastId: string | null;
   answer: { to: string; others: string[] } | null;
   contact: string | null;
+  state: MailState;
   /** The same request the AI button makes, to paste into another AI. */
   prompt: string | null;
 }
@@ -166,6 +163,7 @@ export async function readMail(user: User, id: string, pictures = `/api/mail/${i
       lastId: messages.at(-1)?.id ?? null,
       answer: writable ? answerTo(messages, user.email) : null,
       contact,
+      state: stateOf(messages),
     };
     return { ...mail, prompt: mail.answer && draftPrompt(draftInput(user, mail)) };
   });

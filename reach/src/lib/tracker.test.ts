@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { isTeammate, lookBackTo } from './tracker';
+import type { User } from '@prisma/client';
+import { describe, expect, it, vi } from 'vitest';
+import type { GmailClient } from './gmail';
+import { isTeammate, lookBackTo, openThread } from './tracker';
+
+vi.mock('./db', () => {
+  const none = async () => ({ count: 0 });
+  return { prisma: { processedMessage: { findMany: async () => [], upsert: none }, contact: { updateMany: none } } };
+});
 
 const day = 86_400_000;
 const now = new Date('2026-12-26T12:00:00Z');
@@ -27,5 +34,19 @@ describe('isTeammate', () => {
   });
   it('still counts a reply when the contact is one of us, as in a test', () => {
     expect(isTeammate(from('sam@acmutd.co'), 'sam@acmutd.co')).toBe(false);
+  });
+});
+
+describe('openThread', () => {
+  const open = (...labels: string[][]) => {
+    const messages = labels.map((labelIds, i) => ({ id: `m${i}`, labelIds, ...from('Dana <dana@atlas.example>') }));
+    return openThread({ id: 'kim', email: 'kim@acmutd.co' } as User, { id: 'c', email: 'dana@atlas.example', gmailThreadId: 't' }, { getThread: async () => messages } as unknown as GmailClient).then((r) => r.map((m) => m.id));
+  };
+  it('leaves out drafts and emails that were deleted one by one', async () => {
+    expect(await open(['INBOX'], ['TRASH'], ['DRAFT'])).toEqual(['m0']);
+  });
+  it('still reads a conversation that was archived or deleted as a whole', async () => {
+    expect(await open([], [])).toEqual(['m0', 'm1']);
+    expect(await open(['TRASH'], ['TRASH'], ['DRAFT'])).toEqual(['m0', 'm1']);
   });
 });

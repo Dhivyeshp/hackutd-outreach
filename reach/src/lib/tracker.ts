@@ -113,9 +113,10 @@ async function trackUser(user: User, now: Date): Promise<TrackSummary> {
 async function trackReplies(user: User, gmail: GmailClient, contacts: TrackedContact[], from: Date, out: TrackSummary, errors: string[]): Promise<void> {
   const byThread = new Map(contacts.map((c) => [c.gmailThreadId!, c]));
   const candidates: { id: string; threadId: string }[] = [];
+  // Spam and Trash too: a reply still counts when it was deleted, or landed in Spam, before SPARK saw it.
   let pageToken: string | undefined;
   for (let page = 0; page < MAX_INBOX_PAGES; page++) {
-    const res = await gmail.listMessages(`after:${Math.floor(from.getTime() / 1000)} -from:me -in:sent -in:drafts`, 500, pageToken);
+    const res = await gmail.listMessages(`after:${Math.floor(from.getTime() / 1000)} -from:me -in:sent -in:drafts`, 500, pageToken, true);
     for (const m of res.messages) if (m.id && m.threadId && byThread.has(m.threadId)) candidates.push({ id: m.id, threadId: m.threadId });
     pageToken = res.nextPageToken;
     if (!pageToken) break;
@@ -204,9 +205,16 @@ async function applyMessage(user: User, msg: GmailMessage, contact: Pick<Tracked
   }
 }
 
-/** Read one conversation straight from Gmail, and catch up on anything in it the inbox check hasn't seen yet. */
+export const inTrash = (m: GmailMessage) => !!m.labelIds?.includes('TRASH');
+
+/**
+ * Read one conversation straight from Gmail, and catch up on anything in it the inbox check hasn't seen yet. Emails deleted
+ * one by one are left out, but when all of it is in Trash it is still what was said, so it stays readable.
+ */
 export async function openThread(user: User, contact: { id: string; email: string; gmailThreadId: string }, gmail: GmailClient): Promise<GmailMessage[]> {
-  const messages = (await gmail.getThread(contact.gmailThreadId)).filter((m) => !m.labelIds?.includes('DRAFT') && !m.labelIds?.includes('TRASH'));
+  const all = (await gmail.getThread(contact.gmailThreadId)).filter((m) => !m.labelIds?.includes('DRAFT'));
+  const kept = all.filter((m) => !inTrash(m));
+  const messages = kept.length ? kept : all;
   const theirs = messages.filter((m) => m.id && !isFrom(m, user));
   const fresh = await filterUnprocessed(theirs.map((m) => m.id!));
   const out: TrackSummary = { userId: user.id, replied: 0, optedOut: 0, bounced: 0 };
@@ -244,12 +252,12 @@ async function markBounced(userId: string, where: { id?: string; email?: string 
   out.bounced += res.count;
 }
 
-/** Standalone DSNs. Pages until a page has nothing new, so more than 100 bounces in 14 days are still seen. */
+/** Standalone DSNs, deleted ones included. Pages until a page has nothing new, so more than 100 bounces in 14 days are still seen. */
 async function trackBounces(user: User, gmail: GmailClient, out: TrackSummary, errors: string[]): Promise<void> {
   const q = `from:(mailer-daemon OR postmaster) newer_than:${LOOKBACK_DAYS}d`;
   let pageToken: string | undefined;
   for (let page = 0; page < MAX_BOUNCE_PAGES; page++) {
-    const res = await gmail.listMessages(q, BOUNCE_PAGE_SIZE, pageToken);
+    const res = await gmail.listMessages(q, BOUNCE_PAGE_SIZE, pageToken, true);
     const ids = res.messages.flatMap((m) => (m.id ? [m.id] : []));
     const fresh = await filterUnprocessed(ids);
     for (const id of ids.filter((i) => fresh.has(i))) {

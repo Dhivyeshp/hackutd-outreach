@@ -68,6 +68,7 @@ flowchart LR
     TRACK --> DB
     SEND -- "gmail.send as the organizer" --> GMAIL[Gmail API]
     TRACK -- "gmail.readonly" --> GMAIL
+    API -- "gmail.modify, for your own mail" --> GMAIL
     API -- "Google sign-in" --> GAUTH[Google OAuth]
 ```
 
@@ -178,7 +179,7 @@ erDiagram
     }
 ```
 
-Other tables: `Comment` (team chat), `Notice` (who was told about a message, and whether they were tagged), `QuotaUsage` (daily Gmail quota estimate), `ProcessedMessage` (replies already handled), `Setting` (global pause, leases, bounce baselines) and `Alert` (admin dashboard alerts).
+Other tables: `Comment` (team chat), `Notice` (who was told about a message, and whether they were tagged), `QuotaUsage` (daily Gmail quota estimate), `ProcessedMessage` (replies already handled), `Setting` (global pause, leases, bounce baselines, what each person let SPARK do in their Gmail) and `Alert` (admin dashboard alerts).
 
 ## Screens
 
@@ -276,7 +277,7 @@ Local runs use the **same database** as production if `.env` points at it. Impor
 
 1. In the Google Cloud console, create a project under the **acmutd.co** organization.
 2. **APIs & Services > Library**: enable **Gmail API**.
-3. **OAuth consent screen**: user type **Internal** (no Google verification needed). Add scopes `.../auth/gmail.send` and `.../auth/gmail.readonly`.
+3. **OAuth consent screen**: user type **Internal** (no Google verification needed). Add scopes `.../auth/gmail.send`, `.../auth/gmail.readonly` and `.../auth/gmail.modify`. The last one is for archiving, deleting, starring and marking as read. SPARK works without it, so someone who leaves it unticked is still connected.
 4. **Credentials > Create credentials > OAuth client ID > Web application**. Authorized redirect URIs:
    - `http://localhost:3000/api/auth/callback/google`
    - `http://localhost:3000/api/auth/callback/gmail`
@@ -402,7 +403,15 @@ The change counts from their next click. Moving someone off a team does not move
 | R, Cmd/Ctrl+Enter, Z | conversation | reply, send, undo send |
 | F | conversation | forward the last email |
 | Cmd/Ctrl+P | conversation | print it |
-| E, H, M, Esc | conversation | no reply needed, put off a follow-up, team chat, back |
+| E, H, M, Esc | a contact's conversation | no reply needed, put off a follow-up, team chat, back |
+| E, #, !, S | your own mail, in a list or open | archive, delete, report spam, star (# and S also work on a contact's conversation) |
+| X, U | your own mail, in a list | tick, mark as unread or read. With rows ticked, the keys above go to all of them |
+
+**Tidy your Gmail:** opening an email in SPARK marks it as read in Gmail. Archive, Delete, Report spam, Mark as unread and the star are on every row and along the top of an open email. Spam and Trash have Not spam and Move to inbox instead, and All mail has Move to inbox for what was archived. Tick rows (shift-click for a range, the box on top for the page) to do several at once, up to 100. The list changes right away and goes back if Gmail refuses. Archive, Delete and Report spam can be undone for 5 seconds (Z). Delete moves to Trash, where Gmail keeps it for 30 days; SPARK never deletes anything for good. In Drafts there is no Delete, because it would take the whole conversation with it.
+
+Everyone who connected Gmail before this has to connect it once more. Until then nothing changes for them: emails stay unread, and the buttons say so with a link to connect. What Google says they allowed is kept in `Setting` as `gmailScope:<user id>`.
+
+A contact's conversation can be archived or deleted without losing track of them. The inbox check also reads Spam and Trash, so a reply or bounce still counts if it was deleted before SPARK saw it. A deleted conversation stays readable on the contact's page, but has to be moved back to the inbox before anyone can write in it. A new reply lands in the inbox as usual.
 
 **New email:** add contacts by name, or type a number like 50 to add that many people nobody has emailed yet. You see the filled-in template before anything goes, and a POC's request still goes to their lead first.
 
@@ -511,6 +520,7 @@ Every error the app shows ends with a code in brackets, for example `Admin only 
 | `E_REVIEW_FIRST` | Approve-all is locked until you have reviewed 10 emails of that kind |
 | `E_USER_PAUSED` | Your automatic sending is paused by an admin or a safety rule |
 | `E_GMAIL_NOT_CONNECTED` | Connect Gmail first |
+| `E_GMAIL_SCOPE` | This person hasn't let SPARK change their Gmail yet. They need to connect it once more |
 | `E_GMAIL_<KIND>` | Gmail rejected the call, for example `E_GMAIL_RATE_LIMIT` or `E_GMAIL_AUTH` |
 | `E_INTERNAL` | Unexpected server error. The message shows a `ref`, which matches the `route error [E_INTERNAL ref]` line in the server log |
 
@@ -535,6 +545,8 @@ reach/
     tracker.ts, reply.ts, bounce.ts reply, opt-out and bounce detection
     conversation.ts, follow-up.ts, draft-reply.ts   threads, replies, follow-ups, AI drafts
     chat.ts, ping.ts   team chat tags and the Slack or Discord ping
+    tidy.ts, mail-actions.ts, gmail-scope.ts   archive, delete, star and the like, and who allowed it
+    mailbox.ts         the inbox as the browser remembers it (browser only)
     outbox.ts          undo send, drafts and the message in the corner (browser only)
     roles.ts, access.ts  who sees which team, and the choices on the Team page
     http.ts            route wrapper, error codes

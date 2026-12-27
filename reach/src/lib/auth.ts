@@ -5,13 +5,15 @@ import GoogleProvider from 'next-auth/providers/google';
 import { encryptSecret } from './crypto';
 import { prisma } from './db';
 import { HttpError } from './http';
+import { noteScope } from './gmail-scope';
 import { VIEW_COOKIE } from './view-as';
 
 const domain = () => (process.env.ALLOWED_DOMAIN ?? 'acmutd.co').toLowerCase();
 const adminEmail = () => process.env.ADMIN_EMAIL?.toLowerCase();
 
 const BASE_SCOPE = 'openid email profile';
-const GMAIL_SCOPE = `${BASE_SCOPE} https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly`;
+/** `gmail.modify` is for archiving and the like. Everything else works without it, so it's fine to leave it unticked. */
+const GMAIL_SCOPE = `${BASE_SCOPE} ${['send', 'readonly', 'modify'].map((s) => `https://www.googleapis.com/auth/gmail.${s}`).join(' ')}`;
 
 const google = (id: string, scope: string, offline: boolean) =>
   GoogleProvider({
@@ -55,8 +57,9 @@ export const authOptions: NextAuthOptions = {
       if (!user.name && profile?.name) patch.name = profile.name;
       const granted = account?.scope ?? '';
       const hasGmailScopes = granted.includes('gmail.send') && granted.includes('gmail.readonly');
-      if (account?.provider === 'gmail' && account.refresh_token && hasGmailScopes) {
-        patch.encryptedRefreshToken = encryptSecret(account.refresh_token);
+      const connecting = account?.provider === 'gmail' && !!account.refresh_token && hasGmailScopes;
+      if (connecting) {
+        patch.encryptedRefreshToken = encryptSecret(account.refresh_token!);
         patch.gmailConnected = true;
         if (user.pausedReason === 'gmail auth expired') {
           patch.paused = false;
@@ -64,6 +67,7 @@ export const authOptions: NextAuthOptions = {
         }
       }
       if (Object.keys(patch).length) await prisma.user.update({ where: { id: user.id }, data: patch });
+      if (connecting) await noteScope(user.id, granted);
       return true;
     },
     async jwt({ token, profile }) {
