@@ -48,7 +48,7 @@ describe('perMinuteRemaining', () => {
 
 describe('quota', () => {
   it('has documented unit costs', () => {
-    expect(QUOTA_COST).toMatchObject({ send: 100, threadsGet: 40, messagesGet: 20, messagesList: 5, historyList: 2 });
+    expect(QUOTA_COST).toMatchObject({ send: 100, threadsGet: 40, messagesGet: 20, messagesList: 5, historyList: 2, threadsModify: 10 });
   });
   it('trips at 40M units', () => {
     expect(projectQuotaExceeded(39_999_999)).toBe(false);
