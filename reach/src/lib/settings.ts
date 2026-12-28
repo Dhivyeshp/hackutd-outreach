@@ -1,5 +1,5 @@
 import { prisma } from './db';
-import { projectQuotaExceeded } from './limits';
+import { projectQuotaExceeded, TEAM_DAILY_CAP } from './limits';
 
 /** Gmail's project quota resets at Pacific midnight, so the counter is keyed by Pacific date. */
 const todayKey = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
@@ -11,6 +11,12 @@ export const upsertSetting = (key: string, value: string) =>
 
 export async function getSetting(key: string): Promise<string | null> {
   return (await prisma.setting.findUnique({ where: { key } }))?.value ?? null;
+}
+
+/** Automatic emails everyone together may send in 24 hours. */
+export async function teamDailyCap(): Promise<number> {
+  const v = await getSetting('teamDailyCap');
+  return v === null ? TEAM_DAILY_CAP : Number(v);
 }
 
 export async function getGlobalPause(): Promise<{ paused: boolean; reason: string; cause: PauseCause | null }> {

@@ -507,6 +507,7 @@ Leave off `sponsor` to load the faculty template.
 | Rule | Value |
 |------|-------|
 | Daily cap per organizer | At most 50 automatic emails, rolling 24h window, shared by faculty and sponsors. More than that from one address is what gets it filed as spam |
+| Whole team | 100 automatic emails in a rolling 24h for everyone together, split evenly between whoever can send. A super admin changes it on **Team** (up to 500) |
 | Ramp (admin toggle) | First 24h after first send: 20, then full cap |
 | Window | 8am-7pm in the organizer's timezone |
 | Pace | The day's emails are spread over about 8 hours: at 50 a day, 2 every 15 minutes, 8-16s apart |

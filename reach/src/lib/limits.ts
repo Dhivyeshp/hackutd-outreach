@@ -2,6 +2,9 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 /** Most automatic emails one person sends in 24 hours. Hundreds of the same email from one address is what gets it filed as spam. */
 export const HARD_MAX_DAILY = 50;
 export const RAMP_DAY1_CAP = 20;
+/** Automatic emails for everyone together in 24 hours, until a super admin picks another number. They all share one domain's good name. */
+export const TEAM_DAILY_CAP = 100;
+export const TEAM_MAX_DAILY = 500;
 export const MAX_PER_MINUTE = 30;
 export const PROJECT_QUOTA_PAUSE_UNITS = 40_000_000;
 

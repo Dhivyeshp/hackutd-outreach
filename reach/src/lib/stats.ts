@@ -2,6 +2,7 @@ import type { ContactStatus, User } from '@prisma/client';
 import { prisma } from './db';
 import type { Kind } from './kind';
 import { DAY_MS, effectiveDailyCap, remainingToday } from './limits';
+import { teamDailyCap } from './settings';
 
 export interface OrganizerStats {
   userId: string;
@@ -58,11 +59,17 @@ export async function allOrganizerStats(userIds: string[], now = new Date(), kin
   return map;
 }
 
+/** What everyone together may send in 24 hours, and what they have sent. */
+export async function teamDay(now = new Date()): Promise<{ cap: number; sent: number }> {
+  const [cap, sent] = await Promise.all([teamDailyCap(), prisma.sendLog.count({ where: { result: 'ok', sentAt: { gt: new Date(now.getTime() - DAY_MS) } } })]);
+  return { cap, sent };
+}
+
 export async function remainingForUser(user: User, now = new Date()): Promise<{ cap: number; remaining: number }> {
-  const logs = await prisma.sendLog.findMany({
-    where: { userId: user.id, result: 'ok', sentAt: { gt: new Date(now.getTime() - DAY_MS) } },
-    select: { sentAt: true },
-  });
+  const [team, logs] = await Promise.all([
+    teamDay(now),
+    prisma.sendLog.findMany({ where: { userId: user.id, result: 'ok', sentAt: { gt: new Date(now.getTime() - DAY_MS) } }, select: { sentAt: true } }),
+  ]);
   const cap = effectiveDailyCap({ dailyCap: user.dailyCap, rampEnabled: user.rampEnabled, firstSendAt: user.firstSendAt, now });
-  return { cap, remaining: remainingToday(logs.map((l) => l.sentAt), cap, now) };
+  return { cap, remaining: Math.min(remainingToday(logs.map((l) => l.sentAt), cap, now), Math.max(team.cap - team.sent, 0)) };
 }

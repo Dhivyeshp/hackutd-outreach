@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { batchSize, gapMs, inSendWindow, planGaps, jobDue } from './scheduler';
+import { batchSize, gapMs, inSendWindow, planGaps, jobDue, shareOut } from './scheduler';
 
 describe('inSendWindow', () => {
   it('is 8am-7pm in the organizer timezone', () => {
@@ -55,6 +55,40 @@ describe('batchSize', () => {
   });
   it('is zero for zero cap', () => {
     expect(batchSize({ ...base, cap: 0 })).toBe(0);
+  });
+});
+
+describe('shareOut', () => {
+  const people = (n: number, sent = 0) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, want: 2, sent }));
+  const total = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
+  /** A whole sending day, one run every 15 minutes. */
+  const day = (n: number, cap = 100) => {
+    const log = new Map(people(n).map((p) => [p.id, [] as number[]]));
+    for (let min = 0; min < 11 * 60; min += 15) {
+      const wishes = [...log].map(([id, sent]) => ({ id, sent: sent.length, want: batchSize({ cap: 50, remainingDaily: 50 - sent.length, sentLastHour: sent.filter((m) => min - m < 60).length, perMinuteRemaining: 30, queued: 500 }) }));
+      for (const [id, k] of shareOut(wishes, { cap, sent: [...log.values()].flat().length })) log.get(id)!.push(...Array<number>(k).fill(min));
+    }
+    return [...log.values()].map((s) => s.length);
+  };
+  it('sends 100 a day between them, however many there are', () => {
+    expect(day(1)).toEqual([50]);
+    expect(day(2)).toEqual([50, 50]);
+    expect(day(5)).toEqual([20, 20, 20, 20, 20]);
+    for (const n of [3, 7, 10, 14, 30]) {
+      const sent = day(n);
+      expect(sent.reduce((a, b) => a + b, 0)).toBe(100);
+      expect(Math.max(...sent) - Math.min(...sent)).toBeLessThanOrEqual(1);
+    }
+  });
+  it('never goes over what is left', () => {
+    expect(total(shareOut(people(5), { cap: 100, sent: 99 }))).toBe(1);
+    expect(total(shareOut(people(5), { cap: 100, sent: 100 }))).toBe(0);
+    expect(total(shareOut(people(5), { cap: 100, sent: 300 }))).toBe(0);
+    expect(total(shareOut(people(5), { cap: 0, sent: 0 }))).toBe(0);
+  });
+  it('starts with whoever has sent least, and gives nobody more than they can send', () => {
+    const got = shareOut([{ id: 'busy', want: 2, sent: 30 }, { id: 'new', want: 2, sent: 0 }, { id: 'last one', want: 1, sent: 3 }], { cap: 100, sent: 33 });
+    expect([...got]).toEqual([['busy', 1], ['new', 2], ['last one', 1]]);
   });
 });
 

@@ -10,7 +10,8 @@ import { GmailClient, GmailError } from './gmail';
 import { DAY_MS, effectiveDailyCap, perMinuteRemaining, remainingToday } from './limits';
 import { templateFiles } from './mail-files';
 import { buildMime, toBase64Url, type MimeFile } from './mime';
-import { batchSize, inSendWindow, planGaps } from './scheduler';
+import { batchSize, inSendWindow, planGaps, shareOut } from './scheduler';
+import { teamDay } from './stats';
 import { globalBounceExceeded, userBounceExceeded } from './safety';
 import {
   acquireLease,
@@ -140,14 +141,17 @@ export async function runSendTick(now = new Date()): Promise<TickSummary> {
         contacts: { some: { status: 'QUEUED', kind: { in: activeKinds }, ...dueToSend(now) } },
       },
     });
+    const failed = (u: User) => (err: unknown): UserTick => ({ userId: u.id, sent: 0, note: `error: ${err instanceof Error ? err.message : String(err)}` });
+    // First who can send at all, so nobody who is paused or done for the day takes a share of the team's limit.
+    const plans = await Promise.all(users.map((u) => planForUser(u, activeKinds, now).catch(failed(u))));
+    const [team, inFlight] = await Promise.all([teamDay(now), prisma.contact.count({ where: { status: 'SENDING' } })]);
+    const share = shareOut(plans.flatMap((p) => ('want' in p ? [{ id: p.user.id, want: p.want, sent: p.dates.length }] : [])), { cap: team.cap, sent: team.sent + inFlight });
     const results = await Promise.all(
-      users.map((u) =>
-        sendForUser(u, campaigns, activeKinds, now, filesFor).catch((err: unknown): UserTick => ({
-          userId: u.id,
-          sent: 0,
-          note: `error: ${err instanceof Error ? err.message : String(err)}`,
-        })),
-      ),
+      plans.map((p) => {
+        if (!('want' in p)) return p;
+        const n = share.get(p.user.id)!;
+        return n ? sendForUser(p, n, campaigns, now, filesFor).catch(failed(p.user)) : { userId: p.user.id, sent: 0, note: 'team limit' };
+      }),
     );
     return { users: results };
   } finally {
@@ -202,7 +206,16 @@ async function kindBouncePaused(user: User, kind: Kind): Promise<boolean> {
   return true;
 }
 
-async function sendForUser(user: User, campaigns: Record<Kind, Campaign>, campaignKinds: Kind[], now: Date, filesFor: (k: Kind) => Promise<MimeFile[]>): Promise<UserTick> {
+interface Plan {
+  user: User;
+  kinds: Kind[];
+  /** Their sends of the last 24 hours. */
+  dates: Date[];
+  want: number;
+}
+
+/** How many this person could send now by their own limits, or why none. */
+async function planForUser(user: User, campaignKinds: Kind[], now: Date): Promise<Plan | UserTick> {
   // Faculty and sponsors can each be paused on their own, so only send the kinds this person left running.
   const running = campaignKinds.filter((k) => !user.pausedKinds.includes(k));
   const activeKinds: Kind[] = [];
@@ -221,17 +234,19 @@ async function sendForUser(user: User, campaigns: Record<Kind, Campaign>, campai
     prisma.contact.count({ where: { assignedToId: user.id, status: 'QUEUED', kind: { in: activeKinds }, ...dueToSend(now) } }),
     prisma.contact.count({ where: { assignedToId: user.id, status: 'SENDING' } }),
   ]);
-  const n = batchSize({
+  const want = batchSize({
     cap,
     remainingDaily: remainingToday(dates, cap, now) - inFlight,
     sentLastHour: dates.filter((d) => now.getTime() - d.getTime() < HOUR_MS).length + inFlight,
     perMinuteRemaining: perMinuteRemaining(dates, now),
     queued,
   });
-  if (n === 0) return { userId: user.id, sent: 0, note: 'no allowance' };
+  return want ? { user, kinds: activeKinds, dates, want } : { userId: user.id, sent: 0, note: 'no allowance' };
+}
 
+async function sendForUser({ user, kinds, dates }: Plan, n: number, campaigns: Record<Kind, Campaign>, now: Date, filesFor: (k: Kind) => Promise<MimeFile[]>): Promise<UserTick> {
   const batch = await prisma.contact.findMany({
-    where: { assignedToId: user.id, status: 'QUEUED', kind: { in: activeKinds }, ...dueToSend(now) },
+    where: { assignedToId: user.id, status: 'QUEUED', kind: { in: kinds }, ...dueToSend(now) },
     orderBy: { createdAt: 'asc' },
     take: n,
   });

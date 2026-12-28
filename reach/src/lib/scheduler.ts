@@ -66,6 +66,28 @@ export function batchSize(i: BatchInput): number {
   return Math.max(n, 0);
 }
 
+export interface Wish {
+  id: string;
+  /** How many this person could send this tick on their own. */
+  want: number;
+  /** What they sent in the last 24 hours. */
+  sent: number;
+}
+
+/** Splits what the whole team may still send between the people who can send now. One at a time to whoever has sent least, so it evens out over the day. */
+export function shareOut(wishes: readonly Wish[], team: { cap: number; sent: number }): Map<string, number> {
+  const got = new Map(wishes.map((w) => [w.id, 0]));
+  let left = Math.min(team.cap - team.sent, Math.ceil(team.cap / SPREAD_HOURS / TICKS_PER_HOUR));
+  const has = (w: Wish) => got.get(w.id)!;
+  for (; left > 0; left--) {
+    const open = wishes.filter((w) => has(w) < w.want);
+    if (!open.length) break;
+    const next = open.reduce((a, b) => (b.sent + has(b) < a.sent + has(a) ? b : a));
+    got.set(next.id, has(next) + 1);
+  }
+  return got;
+}
+
 /** Delays before each send in a tick; stops once the serverless time budget is used up. */
 export function planGaps(count: number, budgetMs: number, rand: () => number = Math.random): number[] {
   const gaps: number[] = [];

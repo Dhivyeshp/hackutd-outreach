@@ -8,7 +8,7 @@ import { Button, Notice, Status, inputCls, tdCls, thCls } from '@/components/ui'
 import { ACCESS, accessOf, type Access, type AccessOption } from '@/lib/access';
 import { api } from '@/lib/client-api';
 import { TEAM } from '@/lib/kind';
-import { HARD_MAX_DAILY, RAMP_DAY1_CAP } from '@/lib/limits';
+import { HARD_MAX_DAILY, RAMP_DAY1_CAP, TEAM_MAX_DAILY } from '@/lib/limits';
 
 interface Org extends Access {
   id: string;
@@ -35,6 +35,35 @@ function AccessPicker({ label, now, options = ACCESS, onPick }: { label: string;
       <option value="" disabled>Pick a team…</option>
       {[...options, ...(now && !options.some((o) => o.value === now.value) ? [now] : [])].map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
+  );
+}
+
+/** How many automatic emails everyone together may send in a day. Leads see it, a super admin sets it. */
+function TeamLimit({ canSet, onError }: { canSet: boolean; onError: (message: string) => void }) {
+  const [day, setDay] = useState<{ cap: number; sent: number } | null>(null);
+  useEffect(() => {
+    api<{ cap: number; sent: number }>('/api/admin/team-limit').then(setDay, (e: Error) => onError(e.message));
+  }, [onError]);
+  if (!day) return null;
+  async function save(input: HTMLInputElement) {
+    const cap = input.valueAsNumber;
+    if (cap === day!.cap) return;
+    onError('');
+    try {
+      if (!input.checkValidity() || Number.isNaN(cap)) throw new Error(`Pick a number from 0 to ${TEAM_MAX_DAILY}`);
+      setDay(await api('/api/admin/team-limit', { method: 'PATCH', body: { cap } }));
+    } catch (e) {
+      input.value = String(day!.cap);
+      onError((e as Error).message);
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="font-medium">Whole team</span>
+      {canSet ? <input className={`${inputCls} !w-20`} type="number" min={0} max={TEAM_MAX_DAILY} aria-label="Daily limit for the whole team" defaultValue={day.cap} onBlur={(e) => void save(e.target)} /> : <span>{day.cap}</span>}
+      <span>automatic emails a day</span>
+      <span className="text-muted">{day.sent} sent in the last 24 hours. Split evenly between whoever is sending, up to {HARD_MAX_DAILY} each.</span>
+    </div>
   );
 }
 
@@ -108,6 +137,8 @@ export default function OrganizersPage() {
       </form>
 
       <p className="text-sm text-muted">{user.isAdmin ? 'Organizers see their own contacts. Admins see and approve everything on their team, and add organizers to it. Super admins run both teams and choose the admins.' : 'You can add organizers to your team, take them off it, and change their settings. A super admin chooses the admins.'}</p>
+
+      <TeamLimit canSet={user.isAdmin} onError={setError} />
 
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
