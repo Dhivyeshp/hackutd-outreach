@@ -1,4 +1,4 @@
-import { letterHtml } from './letter';
+import { AS_IS, EDGE, letterHtml } from './letter';
 
 /** Turning the formatting of a draft back into the text someone types in SPARK, but only when nothing gets lost. */
 
@@ -94,9 +94,15 @@ export const plainDraft = (text: string): string | null => {
 export function typedText(html: string): string | null {
   const had = signs(html);
   if (had === null) return null;
-  const text = had.replaceAll(BOLD, '*').replaceAll(ITALIC, '_').replace(/\u0003([^\u0003-\u0005]*)\u0004([^\u0003-\u0005]*)\u0005/g, '[$1]($2)');
-  const back = signs(letterHtml(text));
-  return back !== null && flat(back) === flat(had) ? text : null;
+  const links = (t: string) => t.replace(/\u0003([^\u0003-\u0005]*)\u0004([^\u0003-\u0005]*)\u0005/g, '[$1]($2)');
+  const tidy = links(had.replaceAll(BOLD, '*').replaceAll(ITALIC, '_'));
+  // Bold inside a word, or signs that are only signs, need more than the marks.
+  const exact = links(had.replace(/[*_](?!\S*:\/\/)/g, `$&${AS_IS}`).replaceAll(BOLD, `${EDGE}*${EDGE}`).replaceAll(ITALIC, `${EDGE}_${EDGE}`));
+  for (const text of [tidy, exact]) {
+    const back = signs(letterHtml(text));
+    if (back !== null && flat(back) === flat(had)) return text;
+  }
+  return null;
 }
 
 const letters = (html: string) => (decode(html.replace(/<(style|head)\b[\s\S]*?<\/\1>/gi, '').replace(/<[^>]*>/g, '')) ?? '').replace(/\s+/g, '');

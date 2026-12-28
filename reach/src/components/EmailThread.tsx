@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { Email } from '@/lib/conversation';
 import { mailTime } from '@/lib/mailbox';
+import { glanceHtml } from '@/lib/letter';
 import { openDraft } from '@/lib/draft';
 import { say } from '@/lib/outbox';
 import { EmailBody, Pictures } from './EmailBody';
@@ -69,7 +70,7 @@ export function EmailThread({ emails, mine, outgoing, canForward = false }: { em
           <Face name="You" />
           <div className="min-w-0 flex-1">
             <p className="mb-2 flex items-baseline justify-between gap-4"><b className="text-sm font-bold">You</b><span className="shrink-0 text-xs text-muted">sending…</span></p>
-            <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-muted">{outgoing}</div>
+            <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-muted [&_a]:underline" dangerouslySetInnerHTML={{ __html: glanceHtml(outgoing) }} />
           </div>
         </article>
       )}

@@ -15,10 +15,16 @@ describe('typedText', () => {
   it('gets back everything SPARK can write', () => {
     for (const text of ['Hi *you*,\n\nsee _this_\nand [that](https://a.example/b_c)', 'https://a.example/a_b.', '- one\n- *two*', 'a < b & "c"', "it's 5 * 3"]) expect(typedText(letterHtml(text))).toBe(text);
   });
+  it('keeps bold inside a word, and typed stars', () => {
+    for (const html of ['half<b>way</b>there', 'typed *stars*', '<b>a</b>*b* _c_']) {
+      const text = typedText(html);
+      expect(letterHtml(text!).replace(/<\/?p[^>]*>/g, '')).toBe(html);
+    }
+  });
   it('leaves alone what would be lost', () => {
     for (const html of [
       '<span style="color:red">Red</span>', '<font size="4">Big</font>', '<table><tr><td>1</td></tr></table>', '<img src="cid:x">', '<ol><li>one</li></ol>', '<u>under</u>', '<h1>Big</h1>',
-      '<ul><li>a<ul><li>b</li></ul></li></ul>', '<div style="text-align:center">mid</div>', 'half<b>way</b>there', 'typed *stars*', '<a href="javascript:x">y</a>', '<a href="https://a.example" style="color:red">y</a>', '&unknown;',
+      '<ul><li>a<ul><li>b</li></ul></li></ul>', '<div style="text-align:center">mid</div>', '<a href="javascript:x">y</a>', '<a href="https://a.example" style="color:red">y</a>', '&unknown;',
     ]) expect(typedText(html), html).toBeNull();
   });
 });

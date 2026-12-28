@@ -203,7 +203,7 @@ function Frame({ children }: { children: ReactNode }) {
   useEffect(() => {
     let since = 0;
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input:not([type=checkbox]), textarea, select, dialog')) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input:not([type=checkbox]), textarea, select, dialog, [contenteditable]')) return;
       const k = e.key.toLowerCase();
       const waitingForLetter = Date.now() - since < 1200;
       since = 0;

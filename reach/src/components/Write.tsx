@@ -10,7 +10,8 @@ import { putAway, throwAway, useAutosave } from '@/lib/autosave';
 import { AttachButton, AttachedFiles, useDraftFiles } from './Attach';
 import { AddressRow, CopyButtons, CopyRows, useCopies } from './CopyLine';
 import { DraftChoice, DraftNote } from './DraftNote';
-import { Format, formatKey } from './Format';
+import { Format } from './Format';
+import { LetterBox } from './LetterBox';
 import { Glyph } from './Glyph';
 import { useKind } from './KindContext';
 import { SendButton } from './SendButton';
@@ -48,7 +49,7 @@ export function Write({ reopen, onClose, closed }: { reopen: () => void; onClose
   const [picked, setPicked] = useState<Person[]>([]);
   const to = useRef<HTMLInputElement>(null);
   const subject = useRef<HTMLInputElement>(null);
-  const body = useRef<HTMLTextAreaElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const change = (next: Partial<Head>) => {
     const now = { ...head, ...next };
     setHead(now);
@@ -104,16 +105,14 @@ export function Write({ reopen, onClose, closed }: { reopen: () => void; onClose
           <input ref={subject} id="write-subject" autoComplete="off" maxLength={300} className={line} value={head.subject} onChange={(e) => change({ subject: e.target.value })} />
         </div>
       </div>
-      <textarea
-        ref={body}
-        aria-label="Your email"
+      <LetterBox
+        box={body}
+        label="Your email"
         placeholder="Write your email"
-        maxLength={10_000}
-        className="block min-h-[min(24rem,42dvh)] w-full flex-1 resize-none overflow-y-auto border-t border-line bg-transparent px-5 py-3 text-[15px] leading-relaxed !outline-none [field-sizing:content] placeholder:text-[#767676]"
+        className="block min-h-[min(24rem,42dvh)] w-full flex-1 overflow-y-auto border-t border-line bg-transparent px-5 py-3 text-[15px] leading-relaxed !outline-none"
         value={text}
-        onChange={(e) => { setText(e.target.value); saveDraft(key, e.target.value); }}
+        onChange={(now) => { setText(now); saveDraft(key, now); }}
         onPaste={attaching.paste}
-        onKeyDown={formatKey}
       />
       {picked.some((p) => p.first && head.to.includes(p.email.toLowerCase())) && <p className="px-5 pb-3 text-muted">They&apos;re on your contact list, so this counts as their first email. The template won&apos;t go to them as well.</p>}
       <SignatureLine state={signing} className="px-5 pb-3" />

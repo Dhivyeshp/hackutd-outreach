@@ -395,3 +395,24 @@ input[type='checkbox'] {
 @keyframes glow-busy {
   50% { opacity: 0.4; }
 }
+
+/* The box emails are written in. It looks like the email will. */
+.letter-box {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.letter-box[data-empty]::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: #767676;
+  pointer-events: none;
+}
+.letter-box ul {
+  list-style: disc;
+  padding-left: 1.5em;
+}
+.letter-box a {
+  color: #1155cc;
+  text-decoration: underline;
+}

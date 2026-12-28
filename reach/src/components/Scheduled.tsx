@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { glanceHtml } from '@/lib/letter';
 import { useEffect, useState } from 'react';
 import { loadLater, move, sendNow, takeBack, useLater, type Later } from '@/lib/later';
 import { poll } from '@/lib/poll';
@@ -24,7 +25,7 @@ export function LaterCard({ l, inThread }: { l: Later; inThread?: boolean }) {
       <p role={l.problem ? 'alert' : undefined} className={l.problem ? 'text-red-700' : inThread ? 'font-semibold' : 'mt-0.5 text-[#1c7a4a]'}>
         {l.problem ? `Not sent. ${l.problem.replace(/\.$/, '')}.` : l.sending ? 'Sending now' : new Date(l.at) <= new Date() ? 'Going out in a few minutes' : `Going out ${sayWhen(l.at)}`}
       </p>
-      <p className={`mt-1 whitespace-pre-wrap break-words text-muted ${inThread ? 'max-h-60 overflow-y-auto' : 'line-clamp-2'}`}>{l.text}</p>
+      <p className={`mt-1 whitespace-pre-wrap break-words text-muted ${inThread ? 'max-h-60 overflow-y-auto' : 'line-clamp-2'}`} dangerouslySetInnerHTML={{ __html: glanceHtml(l.text) }} />
       {l.files > 0 && <p className="mt-1 text-xs text-muted">{plural(l.files, 'file')} attached</p>}
       {!l.sending && (
         <div className="mt-3">

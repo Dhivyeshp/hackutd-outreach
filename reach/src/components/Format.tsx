@@ -1,92 +1,128 @@
 'use client';
 
-import type { KeyboardEvent, RefObject } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { Glyph } from './Glyph';
-
-/** Typed in rather than set, so undo still works and the box saves its draft as usual. */
-function type(box: HTMLTextAreaElement, text: string, from: number, to: number) {
-  box.setSelectionRange(from, to);
-  document.execCommand('insertText', false, text);
-}
-function wrap(box: HTMLTextAreaElement, sign: string) {
-  const picked = box.value.slice(box.selectionStart, box.selectionEnd);
-  // Spaces at the ends stay outside, or the mark wouldn't count.
-  const from = box.selectionStart + (picked.length - picked.trimStart().length);
-  const words = picked.trim();
-  const { value } = box;
-  if (words && value[from - 1] === sign && value[from + words.length] === sign) {
-    type(box, words, from - 1, from + words.length + 1);
-    return box.setSelectionRange(from - 1, from - 1 + words.length);
-  }
-  type(box, `${sign}${words}${sign}`, from, from + words.length);
-  box.setSelectionRange(from + 1, from + 1 + words.length);
-}
-function link(box: HTMLTextAreaElement) {
-  const { selectionStart: at, selectionEnd: end } = box;
-  const words = box.value.slice(at, end).trim();
-  const url = /^https?:\/\/\S+$/.test(words);
-  type(box, url ? `[words](${words})` : `[${words || 'words'}](https://)`, at, end);
-  // On to the part that is still missing.
-  if (url) box.setSelectionRange(at + 1, at + 6);
-  else box.setSelectionRange(box.selectionEnd - 9, box.selectionEnd - 1);
-}
-function bullets(box: HTMLTextAreaElement) {
-  const from = box.value.lastIndexOf('\n', box.selectionStart - 1) + 1;
-  const next = box.value.indexOf('\n', box.selectionEnd);
-  const to = next < 0 ? box.value.length : next;
-  const lines = box.value.slice(from, to).split('\n');
-  const all = lines.every((l) => l.startsWith('- '));
-  type(box, lines.map((l) => (all ? l.slice(2) : l.startsWith('- ') ? l : `- ${l}`)).join('\n'), from, to);
-}
-
-/** Enter in a list starts the next item, and on an empty one ends the list. */
-function nextItem(box: HTMLTextAreaElement): boolean {
-  const { value, selectionStart: at } = box;
-  const from = value.lastIndexOf('\n', at - 1) + 1;
-  if (at !== box.selectionEnd || at < from + 2 || !value.startsWith('- ', from)) return false;
-  if (value.slice(from, at) === '- ') type(box, '', from, at);
-  else type(box, '\n- ', at, at);
-  return true;
-}
-/** Cmd or Ctrl with B or I, and Enter in a list. True when it was one of them. */
-export function formatKey(e: KeyboardEvent<HTMLTextAreaElement>): boolean {
-  if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.nativeEvent.isComposing && nextItem(e.currentTarget)) {
-    e.preventDefault();
-    return true;
-  }
-  if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return false;
-  const sign = { b: '*', i: '_' }[e.key.toLowerCase()];
-  if (!sign) return false;
-  e.preventDefault();
-  wrap(e.currentTarget, sign);
-  return true;
-}
+import { pick, rangeIn } from './LetterBox';
+import { inputCls } from './ui';
 
 const TOOLS = [
-  { name: 'Bold', how: '*like this*', show: <b>B</b>, run: (b: HTMLTextAreaElement) => wrap(b, '*') },
-  { name: 'Italic', how: '_like this_', show: <i className="font-serif">I</i>, run: (b: HTMLTextAreaElement) => wrap(b, '_') },
-  { name: 'Link', how: '[words](address)', show: <Glyph name="link" />, run: link },
-  { name: 'Bulleted list', how: 'lines that start with a dash', show: <Glyph name="bullets" />, run: bullets },
-];
-/** Marks the picked words in the box. They arrive as real formatting. */
-export const Format = ({ box }: { box: RefObject<HTMLTextAreaElement | null> }) => (
-  <span role="group" aria-label="Formatting" className="flex">
-    {TOOLS.map((t) => (
-      <button
-        key={t.name}
-        type="button"
-        aria-label={t.name}
-        title={`${t.name}: ${t.how}`}
-        className="grid size-9 place-items-center rounded-full text-[15px] hover:bg-wash"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          if (!box.current) return;
-          box.current.focus();
-          t.run(box.current);
-        }}
-      >
-        {t.show}
-      </button>
-    ))}
-  </span>
-);
+  { name: 'Bold', title: 'Bold (Cmd/Ctrl+B)', show: <b>B</b>, command: 'bold' },
+  { name: 'Italic', title: 'Italic (Cmd/Ctrl+I)', show: <i className="font-serif">I</i>, command: 'italic' },
+  { name: 'Bulleted list', title: 'Bulleted list', show: <Glyph name="bullets" />, command: 'insertUnorderedList' },
+] as const;
+const btn = 'grid size-9 place-items-center rounded-full text-[15px] hover:bg-wash aria-pressed:bg-blush aria-pressed:text-[#b80045]';
+
+const linkAt = (range: Range | null) => {
+  const at = range?.commonAncestorContainer;
+  return (at instanceof Element ? at : at?.parentElement)?.closest('a') ?? null;
+};
+/** An address that can be opened, or null. */
+function address(typed: string): string | null {
+  const s = typed.trim();
+  const url = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+  return URL.canParse(url) && /^https?:\/\/[^\s/@]+\.[^\s/@]+/i.test(url) ? url : null;
+}
+
+/** Bold, italic, a list or a link for the picked words. The buttons show what the words have already. */
+export function Format({ box }: { box: RefObject<HTMLDivElement | null> }) {
+  const [on, setOn] = useState('');
+  const [link, setLink] = useState<{ range: Range; old: HTMLAnchorElement | null; needsWords: boolean } | null>(null);
+  const [url, setUrl] = useState('');
+  const [words, setWords] = useState('');
+  const [wrong, setWrong] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+
+  const look = () => {
+    const range = rangeIn(box.current);
+    if (range) setOn([...TOOLS.filter((t) => document.queryCommandState(t.command)).map((t) => t.name), ...(linkAt(range) ? ['Link'] : [])].join());
+  };
+  useEffect(() => {
+    // Turning bold on moves nothing, so the keys and the typing count as well.
+    const all = ['selectionchange', 'input', 'keyup'];
+    all.forEach((e) => document.addEventListener(e, look));
+    return () => all.forEach((e) => document.removeEventListener(e, look));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only reads the box
+  }, [box]);
+  useEffect(() => {
+    if (!link) return;
+    const away = (e: PointerEvent) => panel.current?.parentElement?.contains(e.target as Node) || setLink(null);
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [link]);
+
+  function openLink() {
+    if (link) return setLink(null);
+    box.current?.focus();
+    const range = rangeIn(box.current)?.cloneRange();
+    if (!range) return;
+    const old = linkAt(range);
+    const picked = range.toString().trim();
+    setUrl(old?.getAttribute('href') ?? (/^https?:\/\/\S+$/.test(picked) ? picked : ''));
+    setWords('');
+    setWrong(false);
+    setLink({ range, old, needsWords: !old && !picked });
+  }
+  /** Back to the words it is for, so undo and everything else work as if it was typed. */
+  function back() {
+    const { range, old } = link!;
+    box.current?.focus();
+    if (old) range.selectNodeContents(old);
+    pick(range);
+    setLink(null);
+  }
+  function save() {
+    const to = address(url);
+    if (!to) return setWrong(true);
+    back();
+    if (!link!.needsWords) return void document.execCommand('createLink', false, to);
+    const a = document.createElement('a');
+    a.href = to;
+    a.textContent = words.trim() || to.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
+    document.execCommand('insertHTML', false, a.outerHTML);
+  }
+  function remove() {
+    back();
+    document.execCommand('unlink');
+  }
+  const keys = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' && e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Enter') return save();
+    back();
+  };
+  return (
+    <span role="group" aria-label="Formatting" className="relative flex">
+      {TOOLS.map((t) => (
+        <button
+          key={t.name}
+          type="button"
+          aria-label={t.name}
+          aria-pressed={on.split(',').includes(t.name)}
+          title={t.title}
+          className={btn}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            if (!rangeIn(box.current) || document.activeElement !== box.current) box.current?.focus();
+            document.execCommand(t.command);
+            look();
+          }}
+        >
+          {t.show}
+        </button>
+      ))}
+      <button type="button" aria-label="Link" aria-pressed={on.split(',').includes('Link')} aria-expanded={!!link} title="Link" className={btn} onMouseDown={(e) => e.preventDefault()} onClick={openLink}><Glyph name="link" /></button>
+      {link && (
+        <div ref={panel} role="dialog" aria-label="Link" onKeyDown={keys} className="absolute bottom-full left-0 z-20 mb-2 flex w-72 flex-col gap-2 rounded-xl bg-white p-3 text-sm shadow-[0_8px_30px_-6px_rgb(0_0_0/0.3)] ring-1 ring-black/10">
+          {link.needsWords && <input aria-label="Words to show" placeholder="Words to show" className={inputCls} value={words} onChange={(e) => setWords(e.target.value)} />}
+          <input autoFocus aria-label="Web address" placeholder="hackutd.co/sponsor" autoComplete="off" spellCheck={false} aria-invalid={wrong} className={inputCls} value={url} onChange={(e) => { setUrl(e.target.value); setWrong(false); }} />
+          {wrong && <p role="alert" className="text-[#b80045]">That isn&apos;t a web address.</p>}
+          <span className="flex items-center gap-4">
+            <button type="button" className="rounded-full bg-ink px-4 py-1.5 font-medium text-white" onClick={save}>{link.old ? 'Change link' : 'Add link'}</button>
+            {link.old && <button type="button" className="text-muted hover:text-ink hover:underline" onClick={remove}>Remove link</button>}
+          </span>
+        </div>
+      )}
+    </span>
+  );
+}

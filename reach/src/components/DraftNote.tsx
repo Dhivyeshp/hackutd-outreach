@@ -1,5 +1,6 @@
 'use client';
 
+import { glanceHtml } from '@/lib/letter';
 import { adopt, keepOurs, type Saving } from '@/lib/autosave';
 import { api } from '@/lib/client-api';
 import type { Opened } from '@/lib/gmail-drafts';
@@ -48,7 +49,7 @@ export function DraftCard({ draft: d, alone, onContinue, onDiscard }: { draft: O
   return (
     <section aria-label="Draft" className="mt-3 rounded-xl bg-white px-5 py-4 text-sm shadow-[0_1px_3px_rgb(0_0_0/0.14),0_4px_12px_-4px_rgb(0_0_0/0.12)] ring-1 ring-black/5">
       <p className="break-words"><b className="font-medium text-[#b80045]">Draft</b>{d.to.length > 0 && <span className="ml-2 text-muted">to {d.to.join(', ')}</span>}</p>
-      {!alone && <p className="mt-2 line-clamp-6 whitespace-pre-wrap break-words">{d.text}</p>}
+      {!alone && <p className="mt-2 line-clamp-6 whitespace-pre-wrap break-words" dangerouslySetInnerHTML={{ __html: glanceHtml(d.text) }} />}
       {!onContinue && <p className="mt-2 text-muted">It has formatting, files or people on it that SPARK would lose, so it can only be finished in Gmail.</p>}
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
         {onContinue ? <button type="button" className="font-semibold hover:underline" onClick={onContinue}>Continue writing</button> : <a className="font-semibold hover:underline" target="_blank" rel="noreferrer" href={`https://mail.google.com/mail/#drafts/${d.thread}`}>Finish it in Gmail</a>}

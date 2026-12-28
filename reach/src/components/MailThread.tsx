@@ -16,7 +16,8 @@ import type { Opened } from '@/lib/gmail-drafts';
 import { continueDraft, discardFrom, draftsIn, sayLost } from '@/lib/open-draft';
 import { AttachButton, AttachedFiles, useDraftFiles } from './Attach';
 import { CopyLine, useCopies } from './CopyLine';
-import { Format, formatKey } from './Format';
+import { Format } from './Format';
+import { LetterBox } from './LetterBox';
 import { DraftCard, DraftChoice, DraftNote } from './DraftNote';
 import { EmailThread, forward, type ThreadEmail } from './EmailThread';
 import { useKeys } from './Mailbox';
@@ -69,7 +70,7 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
   const attaching = useDraftFiles(key);
   const signing = useSigning();
   const { reload: reloadFiles } = attaching;
-  const box = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   /** The newest email when this was last marked as read. */
   const seen = useRef<string | null>(undefined);
   const { canTidy } = useKind().user;
@@ -202,23 +203,15 @@ export function MailThread({ id, shared = false }: { id: string; shared?: boolea
             ) : answer && !outgoing ? (
               <div {...attaching.drop} className={`mt-3 rounded-xl shadow-[0_1px_3px_rgb(0_0_0/0.14),0_4px_12px_-4px_rgb(0_0_0/0.12)] ring-1 ring-black/5 focus-within:ring-black/25 ${attaching.over ? 'bg-blush' : 'bg-white'}`}>
                 <CopyLine to={answer.to} state={copying} />
-                <textarea
-                  ref={box}
-                  aria-label="Your reply"
+                <LetterBox
+                  box={box}
+                  label="Your reply"
                   placeholder="Write your reply"
-                  maxLength={10_000}
-                  className="block max-h-[50dvh] min-h-24 w-full resize-none bg-transparent px-5 py-3 text-[15px] leading-relaxed !outline-none [field-sizing:content] placeholder:text-[#767676]"
+                  className="block max-h-[50dvh] overflow-y-auto min-h-24 w-full bg-transparent px-5 py-3 text-[15px] leading-relaxed !outline-none"
                   value={text}
-                  onChange={(e) => {
-                    setText(e.target.value);
-                    saveDraft(key, e.target.value);
-                  }}
+                  onChange={(now) => { setText(now); saveDraft(key, now); }}
                   onPaste={attaching.paste}
-                  onKeyDown={(e) => {
-                    if (formatKey(e)) return;
-                    if (e.key === 'Escape') e.currentTarget.blur();
-                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat) send();
-                  }}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat) send(); }}
                 />
                 <SignatureLine state={signing} className="px-5 pb-3" />
                 <AttachedFiles state={attaching} className="px-5 pb-3" />

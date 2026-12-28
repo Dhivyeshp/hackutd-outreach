@@ -15,7 +15,8 @@ import { andOthers } from '@/lib/copies';
 import { sendAt, useLater } from '@/lib/later';
 import { AttachButton, AttachedFiles, useDraftFiles } from './Attach';
 import { CopyLine, useCopies } from './CopyLine';
-import { Format, formatKey } from './Format';
+import { Format } from './Format';
+import { LetterBox } from './LetterBox';
 import { EmailThread, forward, type ThreadEmail } from './EmailThread';
 import { KeyButton, useKeys } from './Mailbox';
 import { ContactCard } from './MailList';
@@ -82,7 +83,7 @@ export function Conversation({ id }: { id: string }) {
   const { canTidy } = useKind().user;
   /** The newest email when this was last marked as read. */
   const seen = useRef<string | null>(undefined);
-  const box = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const thread = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -272,24 +273,15 @@ export function Conversation({ id }: { id: string }) {
                       </div>
                     </div>
                   )}
-                  <textarea
-                    ref={box}
-                    className="block max-h-[50dvh] min-h-28 w-full resize-none bg-transparent px-5 py-3 text-[15px] leading-relaxed !outline-none [field-sizing:content] placeholder:text-[#767676]"
-                    aria-label={answering ? 'Your reply' : 'Your follow-up'}
+                  <LetterBox
+                    box={box}
+                    label={answering ? 'Your reply' : 'Your follow-up'}
                     placeholder={answering ? 'Write your reply' : 'Write your follow-up'}
-                    maxLength={10_000}
+                    className="block max-h-[50dvh] overflow-y-auto min-h-28 w-full bg-transparent px-5 py-3 text-[15px] leading-relaxed !outline-none"
                     value={text}
-                    onChange={(e) => {
-                      setText(e.target.value);
-                      // An untouched follow-up is the team's text, not a draft of yours.
-                      saveDraft(id, e.target.value === firstText(data) ? '' : e.target.value);
-                    }}
+                    onChange={(now) => { setText(now); /* An untouched follow-up is the team's text, not a draft of yours. */ saveDraft(id, now === firstText(data) ? '' : now); }}
                     onPaste={attaching.paste}
-                    onKeyDown={(e) => {
-                      if (formatKey(e)) return;
-                    if (e.key === 'Escape') e.currentTarget.blur();
-                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat) send();
-                    }}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.repeat) send(); }}
                   />
                   {answering && <SignatureLine state={signing} className="px-5 pb-3" />}
                   <AttachedFiles state={attaching} className="px-5 pb-3" />
