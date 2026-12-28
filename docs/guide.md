@@ -506,10 +506,10 @@ Leave off `sponsor` to load the faculty template.
 
 | Rule | Value |
 |------|-------|
-| Daily cap per organizer | 1,000 default, hard max 1,500, rolling 24h window, shared by faculty and sponsors |
-| Ramp (admin toggle) | First 24h after first send: 300, then full cap |
+| Daily cap per organizer | At most 50 automatic emails, rolling 24h window, shared by faculty and sponsors. More than that from one address is what gets it filed as spam |
+| Ramp (admin toggle) | First 24h after first send: 20, then full cap |
 | Window | 8am-7pm in the organizer's timezone |
-| Pace | Up to 200 an hour per organizer, 8-16s random gaps, never above 30/min, and never past the daily cap. Each 5-minute run sends about 17 per organizer. At the 1,000/day cap that is about 5 hours of sending |
+| Pace | The day's emails are spread over about 8 hours: at 50 a day, 2 every 15 minutes, 8-16s apart |
 | Recipients | One per message, never BCC or CC |
 
 What each auto-pause means (all show on the admin dashboard as alerts):

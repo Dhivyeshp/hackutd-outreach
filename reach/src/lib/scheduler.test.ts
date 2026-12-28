@@ -28,16 +28,25 @@ describe('gapMs', () => {
 });
 
 describe('batchSize', () => {
-  const base = { cap: 1000, remainingDaily: 1000, sentLastHour: 0, perMinuteRemaining: 30, queued: 500 };
-  it('paces 200/hr in 15 min ticks (50 per run, before the time budget)', () => {
-    expect(batchSize({ ...base, perMinuteRemaining: 100 })).toBe(50);
+  const base = { cap: 50, remainingDaily: 50, sentLastHour: 0, perMinuteRemaining: 30, queued: 500 };
+  it('spreads 50 a day over the day, two at a time', () => {
+    expect(batchSize(base)).toBe(2);
   });
-  it('never paces above the daily cap', () => {
-    expect(batchSize({ ...base, cap: 100, remainingDaily: 100 })).toBe(25);
+  it('gets through a whole day of 50 before the sending day ends', () => {
+    const sent: number[] = [];
+    for (let min = 0; min < 11 * 60; min += 15) {
+      const n = batchSize({ ...base, remainingDaily: 50 - sent.length, sentLastHour: sent.filter((m) => min - m < 60).length });
+      sent.push(...Array<number>(n).fill(min));
+    }
+    expect(sent).toHaveLength(50);
+    expect(sent.at(-1)!).toBeGreaterThan(6 * 60);
+  });
+  it('still sends with a tiny cap', () => {
+    expect(batchSize({ ...base, cap: 1, remainingDaily: 1 })).toBe(1);
   });
   it('stops when the hourly budget is used', () => {
-    expect(batchSize({ ...base, sentLastHour: 200 })).toBe(0);
-    expect(batchSize({ ...base, sentLastHour: 197 })).toBe(3);
+    expect(batchSize({ ...base, sentLastHour: 7 })).toBe(0);
+    expect(batchSize({ ...base, sentLastHour: 6 })).toBe(1);
   });
   it('respects queue, daily remaining, per-minute', () => {
     expect(batchSize({ ...base, queued: 2 })).toBe(2);

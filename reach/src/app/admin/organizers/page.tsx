@@ -8,6 +8,7 @@ import { Button, Notice, Status, inputCls, tdCls, thCls } from '@/components/ui'
 import { ACCESS, accessOf, type Access, type AccessOption } from '@/lib/access';
 import { api } from '@/lib/client-api';
 import { TEAM } from '@/lib/kind';
+import { HARD_MAX_DAILY, RAMP_DAY1_CAP } from '@/lib/limits';
 
 interface Org extends Access {
   id: string;
@@ -146,13 +147,13 @@ export default function OrganizersPage() {
                     aria-label={`Daily limit for ${o.email}`}
                     type="number"
                     min={0}
-                    max={1500}
+                    max={HARD_MAX_DAILY}
                     defaultValue={o.dailyCap}
                     onBlur={(e) => Number(e.target.value) !== o.dailyCap && patch(o.id, { dailyCap: Number(e.target.value) })}
                   />}
                 </td>
                 <td className={`${tdCls} !align-middle`}>
-                  {o.say === 'manage' && <input type="checkbox" aria-label={`Slow first day for ${o.email}`} title="At most 300 emails in their first 24 hours" checked={o.rampEnabled} onChange={(e) => patch(o.id, { rampEnabled: e.target.checked })} />}
+                  {o.say === 'manage' && <input type="checkbox" aria-label={`Slow first day for ${o.email}`} title={`At most ${RAMP_DAY1_CAP} emails in their first 24 hours`} checked={o.rampEnabled} onChange={(e) => patch(o.id, { rampEnabled: e.target.checked })} />}
                 </td>
                 <td className={`${tdCls} !align-middle`}>
                   {o.say !== 'manage' ? null : o.paused ? (

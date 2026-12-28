@@ -79,7 +79,7 @@ export async function writeNew(user: User, m: NewMail): Promise<Sent> {
     const { files: along, ...letter } = m.forward ? await withForward(text, gmail, m.forward.id, user) : { text: letterText(text), html: letterHtml(text), files: [] };
     const files = [...picked, ...along];
     assertFits(files.map((f) => ({ size: f.data.length })));
-    const raw = toBase64Url(buildMime({ fromName: user.name || user.email, fromEmail: user.email, to, ...others, files, subject: m.subject.replace(/\s+/g, ' ').trim(), ...letter }));
+    const raw = toBase64Url(buildMime({ fromName: user.name || user.email, fromEmail: user.email, to, ...others, files, subject: m.subject.replace(/\s+/g, ' ').trim(), ...letter, personal: true }));
     const key = `new:${user.id}:${m.id}`;
     if (!(await claim(key, user.id))) throw new HttpError(409, 'This was already sent. Check your Sent folder', 'E_ALREADY_SENDING');
     const free = () => prisma.processedMessage.deleteMany({ where: { id: key } });

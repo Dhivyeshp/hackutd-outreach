@@ -48,7 +48,7 @@ export const GET = handle(async () => {
         const say = u.disabled ? null : sayOver(viewer, u);
         return {
           id: u.id, email: u.email, name: u.name, say, access: accessOf(u)?.label ?? '', teams: teamsOf(u).filter((k) => led.includes(k)), gmailConnected: u.gmailConnected, disabled: u.disabled,
-          ...(say === 'manage' ? { role: u.role, leads: u.leads, dailyCap: u.dailyCap, rampEnabled: u.rampEnabled, paused: u.paused, pausedReason: u.pausedReason, senderTitle: u.senderTitle, canResume: u.pausedReason === TEAM_PAUSE } : {}),
+          ...(say === 'manage' ? { role: u.role, leads: u.leads, dailyCap: Math.min(u.dailyCap, HARD_MAX_DAILY), rampEnabled: u.rampEnabled, paused: u.paused, pausedReason: u.pausedReason, senderTitle: u.senderTitle, canResume: u.pausedReason === TEAM_PAUSE } : {}),
         };
       }),
     );
@@ -67,7 +67,7 @@ export const GET = handle(async () => {
       leads: u.leads,
       timezone: u.timezone,
       gmailConnected: u.gmailConnected,
-      dailyCap: u.dailyCap,
+      dailyCap: Math.min(u.dailyCap, HARD_MAX_DAILY),
       rampEnabled: u.rampEnabled,
       paused: u.paused,
       pausedReason: u.pausedReason,

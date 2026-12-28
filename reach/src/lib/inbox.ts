@@ -218,6 +218,7 @@ export async function answerMail(user: User, id: string, text: string, lastId: s
         files,
         subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
         ...withQuote(body, last, user.timezone),
+        personal: true,
         ...(messageId ? { inReplyTo: messageId, references: oneLine(`${headerValue(last.payload, 'References')} ${messageId}`) } : {}),
       }),
     );

@@ -1,8 +1,7 @@
 const WINDOW_START_HOUR = 8;
 const WINDOW_END_HOUR = 19;
-/** Each organizer sends at most this many emails an hour (the daily cap still applies on top). */
-export const HOURLY_TARGET = 200;
-// A run stops at the 265s tick budget, about 22 sends at these gaps, so a 15-minute schedule sends roughly 90 an hour each.
+/** A day's emails are spread over this many hours, not sent in one burst. Less than the whole day, so a late start still gets through them. */
+const SPREAD_HOURS = 8;
 export const GAP_MIN_MS = 8_000;
 export const GAP_MAX_MS = 16_000;
 /** How often each scheduled job runs. Every wake keeps the database up a while, so the free plan sets the pace. */
@@ -58,10 +57,10 @@ export interface BatchInput {
   queued: number;
 }
 
-/** How many emails one organizer may send this tick, at up to HOURLY_TARGET per hour (200). */
+/** How many emails one organizer may send this tick, with the day's allowance spread over SPREAD_HOURS. */
 export function batchSize(i: BatchInput): number {
   if (i.cap <= 0) return 0;
-  const hourlyTarget = Math.min(HOURLY_TARGET, i.cap);
+  const hourlyTarget = Math.ceil(i.cap / SPREAD_HOURS);
   const perTick = Math.ceil(hourlyTarget / TICKS_PER_HOUR);
   const n = Math.min(perTick, hourlyTarget - i.sentLastHour, i.remainingDaily, i.perMinuteRemaining, i.queued);
   return Math.max(n, 0);

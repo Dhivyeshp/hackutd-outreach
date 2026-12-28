@@ -22,6 +22,8 @@ export interface MimeInput {
   inReplyTo?: string;
   references?: string;
   files?: readonly MimeFile[];
+  /** Written by hand to these people, so without the header that marks a mailing. */
+  personal?: boolean;
 }
 
 /** The header on drafts that SPARK wrote. */
@@ -99,7 +101,9 @@ export function buildMime(m: MimeInput): string {
     ...copied('Cc', m.cc),
     ...copied('Bcc', m.bcc),
     subjectLine(m.subject),
-    m.inReplyTo ? `In-Reply-To: ${m.inReplyTo}${CRLF}References: ${m.references || m.inReplyTo}` : `List-Unsubscribe: <mailto:${m.fromEmail}?subject=unsubscribe>`,
+    ...(m.inReplyTo
+      ? [`In-Reply-To: ${m.inReplyTo}`, `References: ${m.references || m.inReplyTo}`]
+      : m.personal ? [] : [`List-Unsubscribe: <mailto:${m.fromEmail}?subject=unsubscribe>`]),
     'MIME-Version: 1.0',
     beside.length ? multipart('mixed', [letter, ...beside.map(filePart)]) : letter,
   ].join(CRLF);

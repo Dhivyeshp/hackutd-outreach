@@ -1,7 +1,7 @@
 export const DAY_MS = 24 * 60 * 60 * 1000;
-export const HARD_MAX_DAILY = 1500;
-export const DEFAULT_DAILY_CAP = 1000;
-export const RAMP_DAY1_CAP = 300;
+/** Most automatic emails one person sends in 24 hours. Hundreds of the same email from one address is what gets it filed as spam. */
+export const HARD_MAX_DAILY = 50;
+export const RAMP_DAY1_CAP = 20;
 export const MAX_PER_MINUTE = 30;
 export const PROJECT_QUOTA_PAUSE_UNITS = 40_000_000;
 

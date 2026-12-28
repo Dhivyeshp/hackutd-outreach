@@ -46,6 +46,10 @@ describe('buildMime', () => {
     expect(buildMime({ ...base, files: [{ name: 'a\r\nBcc: x@y.com.pdf', type: 'application/pdf', data }] })).not.toMatch(/^Bcc/m);
     expect(() => buildMime({ ...base, files: [{ name: 'a.pdf', type: 'text/x\r\nBcc: x@y.com', data }] })).toThrow();
   });
+  it('marks only template emails as a mailing', () => {
+    expect(buildMime(base)).toMatch(/^List-Unsubscribe: /m);
+    expect(buildMime({ ...base, personal: true })).not.toMatch(/^List-Unsubscribe/m);
+  });
   it('base64url has no padding or unsafe chars', () => {
     expect(toBase64Url(raw)).toMatch(/^[A-Za-z0-9_-]+$/);
   });
