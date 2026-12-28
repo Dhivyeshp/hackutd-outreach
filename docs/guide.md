@@ -215,6 +215,8 @@ If **Sent mail** shows a red scheduler warning, cron-job.org has stopped calling
 
 **Download for Mac** and **Download for Windows** are on the landing page and in the menu. Both lead to `/download`, which starts the download by itself and shows how to open the app. It fetches `SPARK.dmg` or `SPARK-Setup.exe` from the newest GitHub release. The app (`desktop/`, Electron) shows the live site in its own window, so changes to SPARK reach it without a new download. Google doesn't allow signing in inside an app, so the app opens the person's browser and gets a code back that works once, for one minute, only for the app that asked.
 
+Notifications have a sound of their own, `desktop/spark-notify.wav` (made for SPARK, so there is no license to mind). A Mac plays it with the notification, so Focus and the volume in System Settings count. On Windows the app plays it itself, also during Do not disturb. View > Notification sound turns it off.
+
 The app isn't signed with an Apple or Microsoft certificate, so each computer warns the first time. On a Mac: System Settings, Privacy & Security, Open Anyway. It looks for news about every minute and a half while running, day and night, without waking the database (see [Notifications without the database](#notifications-without-the-database)). On a Mac it keeps running after the window is closed, until Quit; on Windows closing the window quits it.
 
 The app has its own right-click menu (`desktop/main.js`): spelling suggestions, cut, copy and paste, link addresses, and copying or saving a picture. It works inside an email too. Downloads ask where to save, and a picture attached to an email opens in a small window of the app, because the browser isn't let in to see it.

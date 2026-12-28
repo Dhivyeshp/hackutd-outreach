@@ -13,9 +13,9 @@ let verifier = null; // for the sign-in that is under way
 let refreshOnFocus = false;
 const live = new Set(); // a notification that is garbage collected stops reacting to clicks
 
-/* What is remembered between runs: whether notifications are on, and the last one seen. */
+/* What is remembered between runs: whether notifications are on and make a sound, and the last one seen. */
 const file = () => path.join(app.getPath('userData'), 'spark.json');
-let saved = { alerts: true, after: null };
+let saved = { alerts: true, sound: true, after: null };
 const load = () => {
   try {
     saved = { ...saved, ...JSON.parse(fs.readFileSync(file(), 'utf8')) };
@@ -95,8 +95,27 @@ function open(url) {
   if (typeof url === 'string' && ours(new URL(url, SITE).href)) win.webContents.send('open', url);
 }
 
-function notify(note) {
-  const n = new Notification({ title: note.title, body: note.body });
+const SOUND = 'spark-notify.wav';
+/**
+ * Plays our own sound and says whether that worked. Only for Windows, which can't play an app's own file with a notification.
+ * A Mac finds the file inside the app and plays it itself, so Focus and its volume count.
+ */
+async function play() {
+  try {
+    const wav = `data:audio/wav;base64,${fs.readFileSync(path.join(__dirname, SOUND)).toString('base64')}`;
+    const played = win.webContents.executeJavaScript(`new Audio(${JSON.stringify(wav)}).play().then(() => true)`, true);
+    return await Promise.race([played, new Promise((done) => setTimeout(done, 2_000, false))]);
+  } catch {
+    return false;
+  }
+}
+
+/** One sound, however many arrive together. */
+async function notify(note, quiet = false) {
+  const mac = process.platform === 'darwin';
+  // If ours can't be played, the computer's own sound still is.
+  const silent = quiet || !saved.sound || (!mac && (await play()));
+  const n = new Notification({ title: note.title, body: note.body, silent, ...(mac && !silent ? { sound: SOUND } : {}) });
   live.add(n);
   n.on('click', () => {
     live.delete(n);
@@ -113,8 +132,8 @@ async function look() {
     if (!res.ok) return; // signed out
     const { data } = await res.json();
     if (data.next !== saved.after) save({ after: data.next });
-    if (data.notes.length > 3) notify({ title: `${data.notes.length} new in SPARK`, body: data.notes.map((n) => n.title).slice(-3).join(', '), url: '/' });
-    else data.notes.forEach(notify);
+    if (data.notes.length > 3) void notify({ title: `${data.notes.length} new in SPARK`, body: data.notes.map((n) => n.title).slice(-3).join(', '), url: '/' });
+    else data.notes.forEach((n, i) => void notify(n, i > 0));
   } catch {
     /* offline: looked at again next time */
   }
@@ -265,7 +284,7 @@ else {
         ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
         { label: 'File', submenu: [{ label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => void print() }, { type: 'separator' }, { role: process.platform === 'darwin' ? 'close' : 'quit' }] },
         { role: 'editMenu' },
-        { label: 'View', submenu: [{ role: 'reload' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+        { label: 'View', submenu: [{ role: 'reload' }, { type: 'separator' }, { label: 'Notification sound', type: 'checkbox', checked: saved.sound, click: (item) => { save({ sound: item.checked }); if (item.checked) void play(); } }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
         { role: 'windowMenu' },
       ]),
     );

@@ -1,7 +1,7 @@
 {
   "name": "spark-desktop",
   "productName": "SPARK",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "SPARK in its own window, with notifications",
   "author": "HackUTD",
@@ -20,7 +20,8 @@
     "productName": "SPARK",
     "files": [
       "main.js",
-      "preload.js"
+      "preload.js",
+      "spark-notify.wav"
     ],
     "directories": {
       "output": "dist"
@@ -45,7 +46,10 @@
       "category": "public.app-category.productivity",
       "identity": "-",
       "hardenedRuntime": false,
-      "artifactName": "SPARK.dmg"
+      "artifactName": "SPARK.dmg",
+      "extraResources": [
+        "spark-notify.wav"
+      ]
     },
     "dmg": {
       "title": "SPARK",

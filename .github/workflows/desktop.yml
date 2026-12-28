@@ -64,6 +64,7 @@ jobs:
       - if: runner.os == 'macOS'
         run: |
           hdiutil attach dist/SPARK.dmg -mountpoint /tmp/spark -nobrowse
+          afinfo /tmp/spark/SPARK.app/Contents/Resources/spark-notify.wav
           codesign --verify --deep --strict /tmp/spark/SPARK.app
           lipo -archs /tmp/spark/SPARK.app/Contents/MacOS/SPARK
           hdiutil detach /tmp/spark
