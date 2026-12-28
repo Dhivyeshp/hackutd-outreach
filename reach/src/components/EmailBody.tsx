@@ -45,6 +45,7 @@ export function clean(html: string, forwarded: boolean): Document | null {
   doc.querySelectorAll('script, meta, base, link, title, iframe, frame, object, embed, noscript').forEach((e) => e.remove());
   doc.querySelectorAll('a, area').forEach((a) => {
     if (!/^(https?|mailto|tel):/i.test(a.getAttribute('href')?.trim() ?? '')) a.removeAttribute('href');
+    a.removeAttribute('xlink:href'); // how links inside drawings are written
     a.setAttribute('target', '_blank');
     a.setAttribute('rel', 'noopener noreferrer');
   });

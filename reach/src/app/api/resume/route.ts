@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
-import { HttpError, handle, ok } from '@/lib/http';
+import { HttpError, handle, ok, parseWith } from '@/lib/http';
 import { assertLead, assertTeam, sayOver } from '@/lib/roles';
 import { waitingFor } from '@/lib/resume';
 
@@ -10,7 +10,7 @@ const query = z.object({ scope: z.enum(['all', 'team', 'me', 'person']), kind: z
 /** How many emails would start going out if this were resumed. */
 export const GET = handle(async (req: Request) => {
   const user = await requireUser();
-  const { scope, kind, id } = query.parse(Object.fromEntries(new URL(req.url).searchParams));
+  const { scope, kind, id } = parseWith(query, Object.fromEntries(new URL(req.url).searchParams));
   if (scope === 'team') {
     assertLead(user, kind);
     return ok(await waitingFor({ scope, kind }));

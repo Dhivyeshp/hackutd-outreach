@@ -1,0 +1,22 @@
+name: Known holes
+
+# Holes are found in packages long after they were released, so this looks every Monday too. A failure emails whoever last changed this file.
+on:
+  schedule:
+    - cron: '23 15 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Nothing the site runs on has a known serious hole
+        working-directory: reach
+        run: npm audit --omit=dev --audit-level=high

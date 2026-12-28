@@ -49,6 +49,10 @@ jobs:
         run: npm run build
       - name: Open the app and try it
         run: node scripts/smoke.mjs
+      - name: Attack the app and see that nothing gets through
+        run: node scripts/pentest.mjs
+      - name: Nothing the site runs on has a known serious hole
+        run: npm audit --omit=dev --audit-level=high
 
   desktop:
     runs-on: ubuntu-latest

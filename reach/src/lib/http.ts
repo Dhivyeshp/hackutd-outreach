@@ -38,7 +38,8 @@ function assertSameOrigin(req: Request): void {
   const origin = req.headers.get('origin');
   if (!origin) return; // non-browser callers (cron) carry a bearer token instead
   const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host');
-  if (new URL(origin).host !== host) throw new HttpError(403, 'Cross-origin request blocked', 'E_CROSS_ORIGIN');
+  // Sandboxed pages send the word "null", which is no address at all.
+  if (!URL.canParse(origin) || new URL(origin).host !== host) throw new HttpError(403, 'Cross-origin request blocked', 'E_CROSS_ORIGIN');
 }
 
 const isPrismaNotFound = (err: unknown) => typeof err === 'object' && err !== null && (err as { code?: string }).code === 'P2025';

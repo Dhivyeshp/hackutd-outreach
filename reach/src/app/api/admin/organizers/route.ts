@@ -1,7 +1,9 @@
+import { after } from 'next/server';
 import { z } from 'zod';
 import { accessOf } from '@/lib/access';
 import { requireUser, type SessionUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { GmailClient } from '@/lib/gmail';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
 import { HARD_MAX_DAILY } from '@/lib/limits';
 import { assertSeen } from '@/lib/resume';
@@ -165,6 +167,8 @@ export const PATCH = handle(async (req: Request) => {
   }
   if (disabled === false) Object.assign(data, { disabled: false });
 
+  const key = disabled ? (await prisma.user.findUnique({ where: { id }, select: { encryptedRefreshToken: true } }))?.encryptedRefreshToken : null;
   await prisma.user.update({ where: { id }, data });
+  if (key) after(() => GmailClient.revoke(key));
   return ok({ updated: true });
 });

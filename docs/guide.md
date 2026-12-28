@@ -19,6 +19,7 @@ HackUTD organizers send personalized outreach emails to their assigned contacts 
 - [A contact's life](#a-contacts-life)
 - [What happens every 15 minutes](#what-happens-every-15-minutes)
 - [Pauses and safety](#pauses-and-safety)
+- [Keeping data safe](#keeping-data-safe)
 - [Data model](#data-model)
 - [Screens](#screens)
 - [Install and notifications](#install-and-notifications)
@@ -140,6 +141,21 @@ flowchart TD
 - Turning anything back on first shows how many emails it lets go, from how many people's Gmail and with which subject. Above 50 it also takes a tick. The server refuses a resume that would send more than the person was shown.
 - **Per-kind pause** is the button on the organizer dashboard. With **Sponsors** selected it reads **Pause sponsors**, and faculty keeps sending. Switch to **Faculty** and it pauses faculty only. A paused kind shows **Resume** instead and a "Sponsors paused" badge.
 - Safety and admin pauses can never be cleared by the organizer.
+
+## Keeping data safe
+
+Who can get in:
+
+- Only people on the Team page, with an `@acmutd.co` Google account. There are no passwords in SPARK to steal. Every request looks the person up again, so someone who is removed is out at once.
+- An organizer sees their own contacts, a lead their team's, a super admin everyone's. Nobody sees another person's Gmail, unless that person tags them on an email.
+- Gmail keys are stored encrypted (AES-256-GCM) with `ENCRYPTION_KEY`, which is only in Vercel. A copy of the database alone can't open anyone's Gmail. Disabling someone also hands their key back to Google.
+- Emails from strangers are shown in a frame that can't run scripts, and uploads can't be web pages.
+
+`npm run pentest` attacks a built copy of SPARK on a throwaway database, on every push. It finds every API route by itself and tries it signed out, with forged, altered, expired and removed sign-ins, as organizers and leads from elsewhere, and from other websites. It reads everything an outsider can reach looking for one organizer's data, and tries to change it or to become an admin. `npm audit` stops a release when a package the site runs on has a known serious hole, and `.github/workflows/holes.yml` looks again every Monday.
+
+No test proves nobody can ever get in. What it can't cover is outside the code: turn on 2-step verification for every Google, GitHub, Vercel and Neon account, never paste keys in chats or emails, and replace any key that was.
+
+If something looks wrong: change `NEXTAUTH_SECRET` in Vercel and redeploy to sign everyone out, disable the account on the Team page, then replace the database password in Neon.
 
 ## Data model
 
@@ -305,11 +321,11 @@ The Vercel project's **Root Directory** is `reach`, and every push to `main` dep
 
 Nothing reaches the live site without passing these:
 
-1. **Every push** runs `.github/workflows/checks.yml` on a throwaway database: lint, types, unit tests, all migrations from zero, a build, then `scripts/smoke.mjs`, which signs in as a super admin, a lead and an organizer, opens the pages and imports a sheet.
+1. **Every push** runs `.github/workflows/checks.yml` on a throwaway database: lint, types, unit tests, all migrations from zero, a build, then `scripts/smoke.mjs`, which signs in as a super admin, a lead and an organizer, opens the pages and imports a sheet, and `scripts/pentest.mjs`, which [attacks it](#keeping-data-safe).
 2. **The live build** (`scripts/vercel-build.sh`) runs the unit tests again and checks that the live database has every migration. If either fails, Vercel keeps the current version up. It only reads from the database.
 3. **After a release** `.github/workflows/live.yml` checks that the site answers, and a failure emails whoever pushed. To go back, use Vercel > Deployments > the previous one > **Instant Rollback**.
 
-To try the smoke test yourself, point `DATABASE_URL` and `DIRECT_URL` at an empty local Postgres, then run `npx prisma migrate deploy && npm run build && npm run smoke`.
+To try the smoke test yourself, point `DATABASE_URL` and `DIRECT_URL` at an empty local Postgres, then run `npx prisma migrate deploy && npm run build && npm run smoke && npm run pentest`.
 
 ```bash
 npm i -g vercel

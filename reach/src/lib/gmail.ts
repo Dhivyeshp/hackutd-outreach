@@ -33,6 +33,16 @@ export class GmailClient {
     return new GmailClient(google.gmail({ version: 'v1', auth }), async () => (await auth.getAccessToken()).token);
   }
 
+  /** Give the key back to Google, so it opens nothing any more, wherever a copy of it might be. Best effort. */
+  static async revoke(encryptedRefreshToken: string): Promise<void> {
+    try {
+      const res = await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', body: new URLSearchParams({ token: decryptSecret(encryptedRefreshToken) }), signal: AbortSignal.timeout(8_000) });
+      if (!res.ok) process.stderr.write(`gmail revoke: HTTP ${res.status}\n`);
+    } catch (e) {
+      process.stderr.write(`gmail revoke: ${e instanceof Error ? e.message : String(e)}\n`);
+    }
+  }
+
   /** This person's Google profile picture, if they have one. */
   async profilePicture(): Promise<{ data: ArrayBuffer; type: string } | null> {
     const signal = AbortSignal.timeout(8_000);
