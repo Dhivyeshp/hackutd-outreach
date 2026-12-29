@@ -16,15 +16,16 @@ export const NO_SHEET = 'none';
 export const inSheet = (sheet: string | undefined): Prisma.ContactWhereInput =>
   !sheet ? {} : { sheets: sheet === NO_SHEET ? { none: {} } : { some: { sheetId: sheet } } };
 
-/** Put these addresses in the team's sheet of this name, making it if it's new. Importing under the same name adds to it. */
-export async function addToSheet(kind: Kind, name: string, emails: string[]): Promise<string> {
+/** Put these addresses in the team's sheet of this name, making it if it's new. Importing under the same name adds to it. `ids` are vendors without an address. */
+export async function addToSheet(kind: Kind, name: string, emails: string[], ids: string[] = []): Promise<string> {
   const same = await prisma.sheet.findFirst({ where: { kind, name: { equals: name, mode: 'insensitive' } }, select: { id: true } });
   const { id } = same ?? (await prisma.sheet.upsert({ where: { kind_name: { kind, name } }, create: { kind, name }, update: {}, select: { id: true } }));
   for (let i = 0; i < emails.length; i += CHUNK) {
-    // An address the other team already has stays theirs, so it doesn't join this sheet.
+    // An address another team already has stays theirs, so it doesn't join this sheet.
     const found = await prisma.contact.findMany({ where: { kind, email: { in: emails.slice(i, i + CHUNK) } }, select: { id: true } });
     await prisma.sheetContact.createMany({ data: found.map((c) => ({ sheetId: id, contactId: c.id })), skipDuplicates: true });
   }
+  if (ids.length) await prisma.sheetContact.createMany({ data: ids.map((contactId) => ({ sheetId: id, contactId })), skipDuplicates: true });
   return id;
 }
 

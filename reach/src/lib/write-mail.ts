@@ -1,6 +1,6 @@
 import type { Contact, User } from '@prisma/client';
 import { z } from 'zod';
-import { needsApproval } from './approval';
+import { mayWriteFirst } from './approval';
 import { claim, gmailRefused, withGmail } from './conversation';
 import { andOthers, tidyCopies, type Copies } from './copies';
 import { prisma } from './db';
@@ -8,6 +8,7 @@ import { assertSameDraft, dropDraft, leftOver } from './draft-slot';
 import { getCampaign, recordSent, UNCONFIRMED } from './engine';
 import { GmailError } from './gmail';
 import { HttpError } from './http';
+import { isAuto } from './kind';
 import { assertFits, forgetFiles, pickedFiles } from './mail-files';
 import { buildMime, toBase64Url } from './mime';
 import { withForward } from './quote';
@@ -45,18 +46,18 @@ export const hasWords = (m: { text: string; forward?: { id: string } }) => !!m.t
 const UNSENT: Contact['status'][] = ['PENDING', 'SKIPPED', 'INVALID', 'ERROR'];
 
 /** Whether this person may write to a contact in their own words. Pauses and the daily limit are for automatic emails, so they don't count here. */
-async function assertMayWrite(user: User, c: Contact & { assignedTo: { name: string; email: string } | null }): Promise<void> {
+async function assertMayWrite(user: User, c: Contact & { assignedTo: { name: string; email: string } | null; batch: { approval: string } | null }): Promise<void> {
   if (c.status === 'OPTED_OUT') throw new HttpError(409, 'They asked not to be emailed again');
   if (c.status === 'BOUNCED') throw new HttpError(409, 'This address bounced, so nothing would arrive');
   if (c.assignedToId !== user.id) throw new HttpError(409, c.assignedTo ? `${c.assignedTo.name || c.assignedTo.email} is POC for them. Tag them in the team chat instead` : 'They are on the contact list without a POC. Give them one on the Contacts page first');
   if (['IN_REVIEW', 'QUEUED', 'SENDING'].includes(c.status)) throw new HttpError(409, 'The template is already on its way to them. Take it back first if you want to write your own');
   if (!UNSENT.includes(c.status)) return;
-  if (needsApproval(await getCampaign(c.kind), user, c.kind)) throw new HttpError(409, 'First emails to your contacts need a team lead to approve them. Use the template, or ask your lead to write', 'E_NEEDS_APPROVAL');
+  if (!mayWriteFirst(await getCampaign(c.kind), user, c)) throw new HttpError(409, isAuto(c.kind) ? 'First emails to your contacts need a team lead to approve them. Use the template, or ask your lead to write' : 'First emails need a team lead to approve them. Open the contact and press Ask a lead', 'E_NEEDS_APPROVAL');
 }
 
 /** The contacts among these people, once it is sure this person may write to them. `first` is the one who hears from the team for the first time. */
 export async function assertMayWriteTo(user: User, to: readonly string[]) {
-  const contacts = await prisma.contact.findMany({ where: { OR: to.map((email) => ({ email: { equals: email, mode: 'insensitive' as const } })) }, include: { assignedTo: { select: { name: true, email: true } } } });
+  const contacts = await prisma.contact.findMany({ where: { OR: to.map((email) => ({ email: { equals: email, mode: 'insensitive' as const } })) }, include: { assignedTo: { select: { name: true, email: true } }, batch: { select: { approval: true } } } });
   for (const c of contacts) await assertMayWrite(user, c);
   const first = contacts.filter((c) => UNSENT.includes(c.status));
   if (first.length > 1) throw new HttpError(409, `${first.length} of them are contacts nobody has emailed yet. Write to those one at a time, so SPARK can tell who answers`);

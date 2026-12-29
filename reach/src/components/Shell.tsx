@@ -223,12 +223,14 @@ function Frame({ children }: { children: ReactNode }) {
     </KindBoundary>
   );
 
-  // One contact belongs to one team, so switching leaves it for the other team's inbox.
+  // One contact belongs to one team, so switching leaves it for that team's inbox.
   const pickTeam = (k: Kind) => {
     setKind(k);
     if (onContact) router.push('/todo');
   };
-  const otherTeam: Kind = panelKind === 'FACULTY' ? 'SPONSOR' : 'FACULTY';
+  // With three teams, each press goes to the next one.
+  const otherTeam = user.leads[(user.leads.indexOf(panelKind) + 1) % user.leads.length];
+  const elsewhere = user.leads.filter((k) => k !== panelKind && waiting[k] > 0);
   const link = (item: NavItem, small: boolean, first?: () => void) => {
     const on = current === item.href;
     const n = item.href === '/' ? unread : item.href === '/todo' ? inbox : item.href === '/?box=scheduled' ? later : item.href === '/admin/approvals' ? waiting[panelKind] : 0;
@@ -260,7 +262,7 @@ function Frame({ children }: { children: ReactNode }) {
         <div className="flex items-baseline justify-between gap-2 pb-1.5 pl-4 pr-4 pt-5 text-[13px]">
           <p className="font-medium">Admin panel</p>
           {user.leads.length > 1 ? (
-            <button type="button" aria-label={`Showing ${TEAM[panelKind].name}. Switch to ${TEAM[otherTeam].name}`} title={`Switch to ${TEAM[otherTeam].name}`} onClick={() => pickTeam(otherTeam)} className="flex items-center gap-1 text-muted hover:text-ink">{TEAM[panelKind].name}<span aria-hidden className="text-[11px]">⇄</span>{waiting[otherTeam] > 0 && <span role="img" aria-label={`${waiting[otherTeam]} to approve in ${TEAM[otherTeam].name}`} className="size-[7px] rounded-full bg-scarlet" />}</button>
+            <button type="button" aria-label={`Showing ${TEAM[panelKind].name}. Switch to ${TEAM[otherTeam].name}`} title={`Switch to ${TEAM[otherTeam].name}`} onClick={() => pickTeam(otherTeam)} className="flex items-center gap-1 text-muted hover:text-ink">{TEAM[panelKind].name}<span aria-hidden className="text-[11px]">⇄</span>{elsewhere.length > 0 && <span role="img" aria-label={elsewhere.map((k) => `${waiting[k]} to approve in ${TEAM[k].name}`).join(', ')} className="size-[7px] rounded-full bg-scarlet" />}</button>
           ) : (
             <span className="text-muted">{TEAM[panelKind].name}</span>
           )}

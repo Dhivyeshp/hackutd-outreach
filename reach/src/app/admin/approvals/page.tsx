@@ -7,7 +7,7 @@ import { Facts, KeyButton, Letter, Mailbox, useKeys } from '@/components/Mailbox
 import { Button, Loading, Notice, Person, Status, Tabs, ago, inputCls, linkCls, plural, tdCls, thCls } from '@/components/ui';
 import { api } from '@/lib/client-api';
 import { poll } from '@/lib/poll';
-import { KINDS, TEAM, type Kind } from '@/lib/kind';
+import { isAuto, TEAM, type Kind } from '@/lib/kind';
 import { STAGE_LABEL, type Stage } from '@/lib/stage';
 
 interface Email {
@@ -31,7 +31,7 @@ interface Data {
 }
 
 export default function ApprovalsPage() {
-  const { kind, setKind } = useKind();
+  const { kind, setKind, user } = useKind();
   const [tab, setTab] = useState<'waiting' | 'people' | 'decided'>('waiting');
   const [openId, setOpen] = useState('');
   const [out, setOut] = useState<ReadonlySet<string>>(new Set());
@@ -84,7 +84,7 @@ export default function ApprovalsPage() {
     try {
       const d = await api<{ approved: number; back: number }>('/api/admin/approvals', { body: { batchId: r.id, approve, leaveOut, note } });
       const back = d.back ? `${plural(d.back, 'email')} went back to ${r.by}.` : '';
-      setMsg({ tone: 'green', text: d.approved ? `Approved. ${r.by} can send ${plural(d.approved, 'email')} now or pick a time. ${back}` : back });
+      setMsg({ tone: 'green', text: d.approved ? `Approved. ${isAuto(kind) ? `${r.by} can send ${plural(d.approved, 'email')} now or pick a time.` : `${r.by} can write to them now.`} ${back}` : back });
     } catch (e) {
       setMsg({ tone: 'red', text: (e as Error).message });
     } finally {
@@ -94,7 +94,7 @@ export default function ApprovalsPage() {
   }
 
   if (!data) return msg ? <Notice tone="red">{msg.text}</Notice> : <Loading what="approvals" />;
-  const other = KINDS.find((k) => k !== kind)!;
+  const other = user.leads.find((k) => k !== kind && data.waiting[k] > 0);
   const total = (f: (p: Person_) => number) => data.people.reduce((a, p) => a + f(p), 0);
   const COLS: [string, (p: Person_) => number][] = [
     ['Assigned', (p) => p.assigned],
@@ -119,7 +119,7 @@ export default function ApprovalsPage() {
         <Tabs label="Approvals" value={tab} onChange={setTab} items={[{ value: 'waiting', label: 'To approve', count: mail.length }, { value: 'people', label: 'Where everyone stands' }, { value: 'decided', label: 'Decided lately' }]} />
       </div>
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
-      {!data.needsApproval && <Notice>Approval is off for this template, so POCs&apos; emails go out without anyone checking. Turn it on under Sending rules on the Template page.</Notice>}
+      {!data.needsApproval && <Notice>Approval is off for this template, so POCs&apos; emails go out without anyone checking. Turn it on under {isAuto(kind) ? 'Sending rules' : 'Rules'} on the Template page.</Notice>}
 
       {tab === 'waiting' && (open ? (
         <Mailbox
@@ -157,7 +157,7 @@ export default function ApprovalsPage() {
       ) : (
         <p className="p-6 text-sm">
           Nothing is waiting for you.{' '}
-          {data.waiting[other] > 0 && <button type="button" className="font-medium underline underline-offset-4" onClick={() => setKind(other)}>{TEAM[other].name} has {plural(data.waiting[other], 'request')} waiting</button>}
+          {other && <button type="button" className="font-medium underline underline-offset-4" onClick={() => setKind(other)}>{TEAM[other].name} has {plural(data.waiting[other], 'request')} waiting</button>}
         </p>
       ))}
 

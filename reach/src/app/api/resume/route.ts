@@ -1,11 +1,12 @@
 import { z } from 'zod';
+import { autoKindSchema } from '@/lib/kind-schema';
 import { requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { HttpError, handle, ok, parseWith } from '@/lib/http';
 import { assertLead, assertTeam, sayOver } from '@/lib/roles';
 import { waitingFor } from '@/lib/resume';
 
-const query = z.object({ scope: z.enum(['all', 'team', 'me', 'person']), kind: z.enum(['FACULTY', 'SPONSOR']).default('FACULTY'), id: z.string().optional() });
+const query = z.object({ scope: z.enum(['all', 'team', 'me', 'person']), kind: autoKindSchema.default('FACULTY'), id: z.string().optional() });
 
 /** How many emails would start going out if this were resumed. */
 export const GET = handle(async (req: Request) => {

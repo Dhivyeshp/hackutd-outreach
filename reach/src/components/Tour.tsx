@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '@/lib/client-api';
-import { TEAM } from '@/lib/kind';
+import { TEAM, type Kind } from '@/lib/kind';
 import type { ShellUser } from '@/lib/shell-user';
 import { rank, type TourKind } from '@/lib/tour';
 import { AlertsButton } from './AppSetup';
@@ -28,29 +28,41 @@ const Rows = ({ head, rows }: { head: string; rows: [string, string][] }) => (
 );
 const Key = ({ children }: { children: string }) => <kbd className="mx-0.5 rounded border border-line bg-wash px-1.5 font-sans text-[13px] text-ink">{children}</kbd>;
 
+/** Logistics writes to its vendors by hand, and some of them can only be called. */
+const VENDOR_STEPS: Step[] = [
+  { from: 'organizer', title: 'Keep every vendor in one place', text: 'Contacts is split into Food, Swag and In-kind. Open a vendor to add their quote, which meal or item it is for, and for food, what they still have to send us. If Industry already has the company, SPARK tells you.', picture: <Rows head="Food" rows={[['Halal Shack', '$9.50 a meal'], ['Taco stand', 'waiting for a quote'], ['Bakery', 'Sunday breakfast']]} /> },
+  { from: 'organizer', title: 'Email them, or note a call', text: 'Write the first email opens a message that is already started for food, swag or in-kind. Change what you like and send it yourself. No address? Press Called or Filled out form, and the team can see it.', picture: <Rows head="Reaching out" rows={[['Halal Shack', 'emailed'], ['Taco stand', 'called'], ['Snack brand', 'filled out form']]} /> },
+];
+
 function stepsFor(user: ShellUser, tour: TourKind, seen: TourKind | null, preview: boolean): Step[] {
-  const teams = user.teams.map((k) => TEAM[k].name).join(' and ');
-  const led = user.leads.map((k) => TEAM[k].name).join(' and ');
+  const list = (kinds: readonly Kind[]) => new Intl.ListFormat('en-US').format(kinds.map((k) => TEAM[k].name));
+  const teams = list(user.teams);
+  const led = list(user.leads);
   const first = user.name.split(' ')[0];
   const promoted = seen !== null;
+  const vendorsOnly = !preview && user.teams.length === 1 && user.teams[0] === 'LOGISTICS';
   const steps: Step[] = [
     promoted
       ? { from: tour, title: tour === 'super' ? "You're a super admin now" : `You're a lead now`, text: 'Everything you had before is still there. Here is what you can do on top of it.', picture: <Framed><Paper><p className="text-[15px] font-bold">Admin panel</p>{['Approvals', 'Results', 'Template', 'Team'].map((p) => <p key={p} className="border-t border-line py-2.5 first-of-type:mt-2">{p}</p>)}</Paper></Framed> }
-      : { from: 'organizer', title: first && !preview ? `Hi ${first}, this is SPARK` : 'This is SPARK', text: <>It&apos;s your Gmail with HackUTD&apos;s outreach built in. {!preview && teams && <>You&apos;re on {teams}. </>}You email sponsors or professors from your own address, and SPARK keeps track of who still needs an answer.</>, picture: <ComposeDemo small /> },
+      : { from: 'organizer', title: first && !preview ? `Hi ${first}, this is SPARK` : 'This is SPARK', text: <>It&apos;s your Gmail with HackUTD&apos;s outreach built in. {!preview && teams && <>You&apos;re on {teams}. </>}You email {preview || user.teams.length !== 1 ? 'sponsors, professors or vendors' : { SPONSOR: 'sponsors', FACULTY: 'professors', LOGISTICS: 'vendors' }[user.teams[0]]} from your own address, and SPARK keeps track of who still needs an answer.</>, picture: <ComposeDemo small /> },
     {
       from: 'organizer', title: 'Connect your Gmail', text: 'Your contacts hear from you, not from a bot. SPARK needs your Gmail to send your emails and show the answers.',
       picture: <Rows head="Your inbox" rows={[['Dana Whitfield', 'Thursday works!'], ['Lena Ortiz', 'Can you send prices?'], ['Prof. Reyes', 'Shared with my class']]} />,
       action: preview ? null : user.gmailConnected ? <p className="text-sm font-medium text-[#1c7a4a]">Your Gmail is connected.</p> : <ConnectGmailButton />,
     },
     { from: 'organizer', title: 'Start with Needs you', text: 'It lists who wrote back, who has been quiet for five days, and who nobody has emailed yet. When the list is empty, you are done for the day.', picture: <Rows head="Needs you" rows={[['Northwind', 'wrote back'], ['Harborview', 'follow up'], ['Fernhill Labs', 'not emailed yet']]} /> },
+    ...(vendorsOnly ? VENDOR_STEPS : [
     { from: 'organizer', title: 'Send first emails from the template', text: 'Pick your contacts, check each email with the details filled in, and send. If your team has approvals on, a lead reads them first. They go out one at a time from your Gmail, between 8am and 7pm.', picture: <div className="flex h-full items-center bg-ink px-10 text-white"><div className="w-full"><SendingDemo /></div></div> },
+    ] satisfies Step[]),
     { from: 'organizer', title: 'Answer in your own words, or let AI start', text: 'Draft with AI writes a first version of a reply for you to fix. Follow-ups come from templates you can edit. You can attach files, add people in Cc, undo for 5 seconds after you press send, or use the arrow beside Send to pick a time.', picture: <Framed><Paper><p><b className="shine bg-clip-text text-transparent">AI draft</b> <b>to Dana</b></p><p className="mt-3">Hi Dana,</p><p className="mt-3">Thursday at 2 works great. And yes, sponsors can run a workshop on Saturday morning. Want me to hold a slot for you?</p><p className="mt-3">Thanks,<br />Priya</p><p className="mt-6 flex items-center gap-5"><b className="rounded-md bg-ink px-3.5 py-1.5 text-white">Send reply</b><span className="text-muted">Draft with AI</span></p></Paper></Framed> },
     { from: 'organizer', title: 'Ask your team next to the email', text: 'Type @ and a name in the team chat to bring someone in. They can read the conversation and add notes or files. The person you are emailing never sees it.', picture: <Framed><ChatDemo /></Framed> },
     { from: 'admin', title: 'Read first emails before they go', text: 'Requests from your team wait under Approvals. Open each email exactly as it will arrive, leave out the ones that are not ready, and approve the rest.', picture: <Framed><ApproveDemo /></Framed> },
     { from: 'admin', title: 'Bring in contacts and pick a POC', text: 'On Contacts, import a sheet and AI sorts out the columns. Then give each contact a POC, the organizer whose Gmail the email comes from. To move someone, tick them and pick another POC.', picture: <Rows head="Contacts" rows={[['Northwind', 'Priya'], ['Cobalt Bank', 'Marcus'], ['Atlas & Co', 'pick a POC']]} /> },
-    { from: 'admin', title: 'Set the template and see what works', text: 'Template holds the first email, up to three follow-ups and any attachments. Try two versions, and Results shows which one gets more replies and whether the gap is big enough to trust.', picture: <Framed><div className="w-full overflow-hidden bg-white"><ResultsDemo /></div></Framed> },
-    { from: 'admin', title: 'Invite your team', text: <>Add organizers on the Team page with their @acmutd.co address, then tell them to sign in. SPARK doesn&apos;t email the invite. {!preview && tour === 'admin' && led && <>You run {led}, so the other team&apos;s panel stays with its own leads.</>}</>, picture: <Rows head="Team" rows={[['Priya', 'Industry organizer'], ['Marcus', 'Industry organizer'], ['Ruth', 'Industry lead']]} /> },
-    { from: 'super', title: 'You have both teams, and the off switch', text: 'Switch between Marketing and Industry at the top. On Results you can turn automatic emails off for everyone, and on again. Only super admins can do that, or make someone a lead. Writing and replying always work.', picture: <Rows head="Results" rows={[['Automatic emails', 'off'], ['Marketing', '12 waiting'], ['Industry', '4 waiting']]} /> },
+    vendorsOnly
+      ? { from: 'admin', title: 'Set what each email starts from', text: 'Template holds a first email for food, one for swag and one for in-kind, plus the follow-ups they share. Nothing goes out by itself: whoever writes to a vendor starts from yours and can change it.', picture: <Rows head="Vendor templates" rows={[['Food', 'ask for a quote'], ['Swag', 'price and samples'], ['In-kind', 'products for students']]} /> }
+      : { from: 'admin', title: 'Set the template and see what works', text: 'Template holds the first email, up to three follow-ups and any attachments. Try two versions, and Results shows which one gets more replies and whether the gap is big enough to trust.', picture: <Framed><div className="w-full overflow-hidden bg-white"><ResultsDemo /></div></Framed> },
+    { from: 'admin', title: 'Invite your team', text: <>Add organizers on the Team page with their @acmutd.co address, then tell them to sign in. SPARK doesn&apos;t email the invite. {!preview && tour === 'admin' && led && <>You run {led}, so the other teams&apos; panels stay with their own leads.</>}</>, picture: <Rows head="Team" rows={[['Priya', 'Industry organizer'], ['Marcus', 'Industry organizer'], ['Ruth', 'Industry lead']]} /> },
+    { from: 'super', title: 'You have every team, and the off switch', text: 'Switch between Marketing, Industry and Logistics at the top. On Results you can turn automatic emails off for everyone, and on again. Only super admins can do that, or make someone a lead. Writing and replying always work.', picture: <Rows head="Results" rows={[['Automatic emails', 'off'], ['Marketing', '12 waiting'], ['Industry', '4 waiting']]} /> },
     { from: 'super', title: 'See SPARK the way someone else does', text: 'Click your picture, then Dev mode, and pick a person. You see their menu, contacts and lists. You can look but not change anything, and their own Gmail stays private.', picture: <Rows head="Dev mode" rows={[['Priya', 'View'], ['Marcus', 'View'], ['Ruth', 'View']]} /> },
   ];
   if (!promoted) {

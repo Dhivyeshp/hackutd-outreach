@@ -1,10 +1,12 @@
 import { after } from 'next/server';
 import { z } from 'zod';
+import { kindSchema } from '@/lib/kind-schema';
 import { accessOf } from '@/lib/access';
 import { requireUser, type SessionUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { GmailClient } from '@/lib/gmail';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
+import { KINDS } from '@/lib/kind';
 import { HARD_MAX_DAILY } from '@/lib/limits';
 import { assertSeen } from '@/lib/resume';
 import { assertAnyLead, ledKinds, sayOver, settleTeams, teamsOf } from '@/lib/roles';
@@ -15,7 +17,7 @@ const TEAM_PAUSE = 'a team lead paused you';
 
 const domain = () => (process.env.ALLOWED_DOMAIN ?? 'acmutd.co').toLowerCase();
 
-const kinds = z.array(z.enum(['FACULTY', 'SPONSOR'])).max(2);
+const kinds = z.array(kindSchema).max(KINDS.length);
 const invite = z.object({
   email: z.string().email().max(254).transform((e) => e.toLowerCase()),
   name: z.string().max(120).optional(),
@@ -119,11 +121,11 @@ async function patchByLead(lead: SessionUser, { id, teams, paused, seen, dailyCa
   const say = them && !them.disabled ? sayOver(lead, them) : null;
   if (!them || !say) throw new HttpError(403, 'You can only manage organizers on your own team');
   const settings = Object.fromEntries(Object.entries({ dailyCap, rampEnabled, senderTitle }).filter(([, v]) => v !== undefined));
-  if (say === 'remove' && (paused !== undefined || Object.keys(settings).length)) throw new HttpError(403, "They're on both teams, so a super admin sets this");
+  if (say === 'remove' && (paused !== undefined || Object.keys(settings).length)) throw new HttpError(403, "They're on another team too, so a super admin sets this");
   const data: Record<string, unknown> = { ...settings };
   if (teams) {
     if (!teams.every((k) => lead.leads.includes(k) || them.teams.includes(k))) throw new HttpError(403, 'You can only add people to your own team');
-    // The other team's place is not theirs to take away.
+    // Another team's place is not theirs to take away.
     data.teams = settleTeams(them, { teams: [...them.teams.filter((k) => !lead.leads.includes(k)), ...teams] }).teams;
   }
   if (paused === true && !them.paused) Object.assign(data, { paused: true, pausedReason: TEAM_PAUSE, pausedUntil: null, pausedByAdmin: true });

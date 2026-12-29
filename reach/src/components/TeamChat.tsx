@@ -23,6 +23,9 @@ interface Message {
   files: ChatFileInfo[];
 }
 
+/** Something else on the page just wrote in the chat. */
+export const CHAT_EVENT = 'spark:chat';
+
 /** `url` serves the messages. `empty` says who a tag lets in. */
 export function TeamChat({ url, note = 'Only HackUTD sees this.', empty }: { url: string; note?: string; empty: string }) {
   const [chat, setChat] = useState<{ people: Taggable[]; comments: Message[]; live?: Live | null } | null>(null);
@@ -63,7 +66,11 @@ export function TeamChat({ url, note = 'Only HackUTD sees this.', empty }: { url
       void load();
     };
     document.addEventListener('visibilitychange', back);
-    return () => document.removeEventListener('visibilitychange', back);
+    window.addEventListener(CHAT_EVENT, load);
+    return () => {
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener(CHAT_EVENT, load);
+    };
   }, [load]);
   // While live, the timer is only a safety net.
   useEffect(() => poll(load, connected ? 30_000 : 10_000), [load, connected]);

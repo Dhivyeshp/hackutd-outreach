@@ -82,13 +82,13 @@ export function ContactBoard({ cards, counts, pocName, picked, onPick, onMove, o
                   >
                     <div className="flex items-start justify-between gap-2">
                       <b className="min-w-0 break-words text-sm font-semibold leading-snug"><Link draggable={false} href={`/c/${c.id}`} className="hover:underline">{c.company || c.uni || c.name || c.email}</Link></b>
-                      <input type="checkbox" className="mt-0.5" aria-label={`Select ${c.email}`} checked={picked.has(c.id)} onChange={(e) => onPick(c.id, e.target.checked)} />
+                      <input type="checkbox" className="mt-0.5" aria-label={`Select ${c.email || c.company}`} checked={picked.has(c.id)} onChange={(e) => onPick(c.id, e.target.checked)} />
                     </div>
-                    <p className="truncate text-muted" title={c.email}>{c.name || c.email}</p>
+                    <p className="truncate text-muted" title={c.email}>{c.name || c.email || 'No email'}</p>
                     {c.notes && <p className="line-clamp-2">{c.notes}</p>}
                     <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted">
                       <span className="truncate">{pocName(c) || 'No POC'}</span>
-                      <select className="max-w-28 shrink-0 cursor-pointer bg-transparent text-right hover:text-ink" aria-label={`Status for ${c.email}`} value={c.stage} onChange={(e) => onMove(c.id, e.target.value as Stage)}>
+                      <select className="max-w-28 shrink-0 cursor-pointer bg-transparent text-right hover:text-ink" aria-label={`Status for ${c.email || c.company}`} value={c.stage} onChange={(e) => onMove(c.id, e.target.value as Stage)}>
                         {STAGES.map((x) => <option key={x} value={x}>{STAGE_LABEL[x]}</option>)}
                       </select>
                     </div>

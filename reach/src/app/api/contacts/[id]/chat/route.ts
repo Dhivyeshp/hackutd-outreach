@@ -56,7 +56,7 @@ export const POST = handle(async (req: Request, ctx: Ctx) => {
     return tx.chatFile.findMany({ where: { commentId: m.id }, ...fileInfo });
   });
   const by = user.name || user.email;
-  const about = c.company || c.uni || c.name || c.email;
+  const about = c.company || c.uni || c.name || c.email || 'a contact';
   const push = { body: inShort(body, sent), url: `/c/${c.id}`, tag: `chat-${c.id}` };
   const heard = tell.filter((t) => able.has(t.userId));
   after(() =>

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/client-api';
 import { poll } from '@/lib/poll';
-import { KIND_ADJ, type Kind } from '@/lib/kind';
+import { isAuto, KIND_ADJ, type Kind } from '@/lib/kind';
 import { hush, say, SENT_EVENT } from '@/lib/outbox';
 import type { Stage } from '@/lib/stage';
 import { announceInbox, useKind } from './KindContext';
@@ -125,6 +125,8 @@ export function OrganizerPanel() {
   if (!data || !open) return <div className="p-6">{msg ? <Notice tone="red">{msg.text}</Notice> : <Loading what="page" />}</div>;
 
   const { user, stats, limits, answer } = data;
+  /** Logistics sends everything by hand, so none of the automatic part applies. */
+  const auto = isAuto(kind);
   const kindPaused = user.pausedKinds.includes(kind);
   const ownPause = user.paused && user.pausedReason === 'manual';
   const delivered = stats.sent - stats.bounced;
@@ -144,12 +146,13 @@ export function OrganizerPanel() {
         onError={(text) => setMsg({ tone: 'red', text })}
       />
     )),
-    data.globalPaused !== null && <Notice key="all" >Automatic emails are off for everyone{data.globalPaused ? `: ${data.globalPaused}` : ''}. You can still write and reply yourself.</Notice>,
-    (user.paused || kindPaused) && <Notice key="own">Your automatic {list} emails are paused{user.paused && user.pausedReason && user.pausedReason !== 'manual' ? `: ${user.pausedReason}` : ''}. You can still write and reply yourself.</Notice>,
+    auto && data.globalPaused !== null && <Notice key="all" >Automatic emails are off for everyone{data.globalPaused ? `: ${data.globalPaused}` : ''}. You can still write and reply yourself.</Notice>,
+    auto && (user.paused || kindPaused) && <Notice key="own">Your automatic {list} emails are paused{user.paused && user.pausedReason && user.pausedReason !== 'manual' ? `: ${user.pausedReason}` : ''}. You can still write and reply yourself.</Notice>,
     answer && (
       <Notice key="answer" tone={answer.approved ? 'green' : 'amber'}>
         {answer.by} {answer.approved ? `approved ${answer.approved} of your ${plural(answer.asked, 'email')}` : `sent back your ${plural(answer.asked, 'email')}`} ({answer.name}).{answer.note && ` "${answer.note}"`}
         {answer.approved < answer.asked && " The ones that came back are on Contacts, ready to pick again once that's sorted."}
+        {!auto && answer.approved > 0 && ' Open them to write.'}
       </Notice>
     ),
     msg && <Notice key="msg" tone={msg.tone}>{msg.text}</Notice>,
@@ -170,7 +173,7 @@ export function OrganizerPanel() {
       {notices.length > 0 && <div className="shrink-0 space-y-2 px-4 pb-3 md:px-6">{notices}</div>}
 
       <div role="tabpanel" aria-label={open.label} className="min-h-0 flex-1 overflow-y-auto">
-        {open.id === 'new' && open.total > 0 && (
+        {auto && open.id === 'new' && open.total > 0 && (
           <p className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 text-sm md:px-6">
             <Link href="/contacts" className="inline-flex h-8 items-center rounded-[5px] bg-ink px-3.5 font-medium text-white hover:bg-[#3a3a3a]">Choose who to email</Link>
             <Link href="/review" className={linkCls}>Read the emails first</Link>
@@ -194,9 +197,9 @@ export function OrganizerPanel() {
           {stats.sent.toLocaleString()} sent, {stats.replied.toLocaleString()} replied{delivered > 0 && ` (${((stats.replied / delivered) * 100).toFixed(0)}%)`}
           {stats.review > 0 && `, ${stats.review} waiting for approval`}
           {stats.queued > 0 && `, ${stats.queued} going out`}
-          {stats.bounced + stats.errors > 0 && `, ${stats.bounced + stats.errors} didn't arrive`}. {plural(limits.remaining, 'automatic email')} left today.
+          {stats.bounced + stats.errors > 0 && `, ${stats.bounced + stats.errors} didn't arrive`}.{auto && ` ${plural(limits.remaining, 'automatic email')} left today.`}
         </span>
-        {user.gmailConnected && (
+        {auto && user.gmailConnected && (
           <>
             {resuming && (
               <ResumeBox

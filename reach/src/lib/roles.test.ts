@@ -9,8 +9,8 @@ const poc = person('p', ['FACULTY']);
 const nobody = person('n', []);
 
 describe('teams', () => {
-  it('are both for an admin, the picked ones for everyone else, and none until picked', () => {
-    expect(teamsOf(admin)).toEqual(['FACULTY', 'SPONSOR']);
+  it('are all for an admin, the picked ones for everyone else, and none until picked', () => {
+    expect(teamsOf(admin)).toEqual(['FACULTY', 'SPONSOR', 'LOGISTICS']);
     expect(teamsOf(poc)).toEqual(['FACULTY']);
     expect(teamsOf(nobody)).toEqual([]);
   });
@@ -20,7 +20,7 @@ describe('teams', () => {
     expect(() => assertTeam(poc, 'FACULTY')).not.toThrow();
     expect(() => assertTeam(nobody, 'FACULTY')).toThrow();
     expect(() => assertAnyTeam(nobody)).toThrow();
-    for (const k of ['FACULTY', 'SPONSOR'] as const) expect(() => assertTeam(admin, k)).not.toThrow();
+    for (const k of ['FACULTY', 'SPONSOR', 'LOGISTICS'] as const) expect(() => assertTeam(admin, k)).not.toThrow();
   });
 });
 

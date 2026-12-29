@@ -9,8 +9,8 @@ import { Notice } from './ui';
 const LINKS = [['Replies', '#replies'], ['Writing', '#writing'], ['Team chat', '#chat'], ['Approvals', '#approvals'], ['Results', '#results']];
 const ROLES = [
   ['Organizers', 'Their own contacts, their own Gmail, and one list of who needs an answer.'],
-  ['Team leads', "Approvals, the template, contacts and results for the team they run. Marketing and Industry don't see each other's."],
-  ['Super admins', 'Both teams, and one switch that stops all sending.'],
+  ['Team leads', "Approvals, the template, contacts and results for the team they run. Marketing, Industry and Logistics don't see each other's."],
+  ['Super admins', 'Every team, and one switch that stops all sending.'],
 ];
 const MORE = [
   ['Your whole inbox', 'All of your Gmail is here, not only the outreach.'],

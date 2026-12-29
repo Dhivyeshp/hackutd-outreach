@@ -1,7 +1,8 @@
-import type { Campaign, Contact, User } from '@prisma/client';
+import type { Campaign, Contact, Prisma, User } from '@prisma/client';
 import { abActive, contentFor, variantFor, type Variant } from './ab';
 import { composeEmail } from './compose';
-import { campaignIdFor, KINDS, type Kind } from './kind';
+import { AUTO_KINDS, campaignIdFor, type Kind } from './kind';
+import { groupOf, STARTERS, starterId } from './logistics';
 import { senderOf } from './sender';
 import { NEVER_SEND_STAGES } from './stage';
 import { prisma } from './db';
@@ -62,17 +63,34 @@ const SPONSOR_DEFAULTS = {
   allowNonValid: true,
 };
 
-/** Each kind of outreach (faculty, sponsors) has its own template row. */
-export async function getCampaign(kind: Kind = 'FACULTY'): Promise<Campaign> {
-  const id = campaignIdFor(kind);
-  return prisma.campaign.upsert({
-    where: { id },
-    update: {},
-    create: kind === 'SPONSOR' ? { id, ...SPONSOR_DEFAULTS } : { id },
-  });
+const DEFAULTS: Record<Kind, Partial<Campaign>> = {
+  FACULTY: {},
+  SPONSOR: SPONSOR_DEFAULTS,
+  // Asking a caterer for a quote is an ordinary email, not a mailing. A lead can still turn the opt-out line on.
+  LOGISTICS: { subject: STARTERS.FOOD.subject, body: STARTERS.FOOD.body, allowNonValid: true, footer: false },
+};
+
+/** A template row, made the first time anyone needs it. Two people arriving at once both get the same one. */
+async function rowFor(id: string, first: Omit<Prisma.CampaignCreateManyInput, 'id'>): Promise<Campaign> {
+  const found = await prisma.campaign.findUnique({ where: { id } });
+  if (found) return found;
+  await prisma.campaign.createMany({ data: { id, ...first }, skipDuplicates: true });
+  return prisma.campaign.findUniqueOrThrow({ where: { id } });
 }
 
-async function loadCampaigns(): Promise<Record<Kind, Campaign>> {
+/** Each kind of outreach has its own template row. */
+export async function getCampaign(kind: Kind = 'FACULTY'): Promise<Campaign> {
+  return rowFor(campaignIdFor(kind), DEFAULTS[kind]);
+}
+
+/** The first email for a kind of vendor, for the POC to finish and send by hand. */
+export async function starterFor(category: string): Promise<Campaign> {
+  const group = groupOf(category) ?? 'FOOD';
+  return rowFor(starterId(group), { ...STARTERS[group], footer: false });
+}
+
+type AutoKind = (typeof AUTO_KINDS)[number];
+async function loadCampaigns(): Promise<Record<AutoKind, Campaign>> {
   const [FACULTY, SPONSOR] = await Promise.all([getCampaign('FACULTY'), getCampaign('SPONSOR')]);
   return { FACULTY, SPONSOR };
 }
@@ -120,7 +138,7 @@ export async function runSendTick(now = new Date()): Promise<TickSummary> {
       return { skipped: 'global_bounce', users: [] };
     }
     const campaigns = await loadCampaigns();
-    const activeKinds = KINDS.filter((k) => campaigns[k].active);
+    const activeKinds = AUTO_KINDS.filter((k) => campaigns[k].active);
     // Read once a run, and only when something is about to go out.
     const loaded: Partial<Record<Kind, Promise<MimeFile[]>>> = {};
     const filesFor = (k: Kind) => (loaded[k] ??= templateFiles(k));
@@ -208,17 +226,17 @@ async function kindBouncePaused(user: User, kind: Kind): Promise<boolean> {
 
 interface Plan {
   user: User;
-  kinds: Kind[];
+  kinds: AutoKind[];
   /** Their sends of the last 24 hours. */
   dates: Date[];
   want: number;
 }
 
 /** How many this person could send now by their own limits, or why none. */
-async function planForUser(user: User, campaignKinds: Kind[], now: Date): Promise<Plan | UserTick> {
+async function planForUser(user: User, campaignKinds: AutoKind[], now: Date): Promise<Plan | UserTick> {
   // Faculty and sponsors can each be paused on their own, so only send the kinds this person left running.
   const running = campaignKinds.filter((k) => !user.pausedKinds.includes(k));
-  const activeKinds: Kind[] = [];
+  const activeKinds: AutoKind[] = [];
   for (const k of running) if (!(await kindBouncePaused(user, k))) activeKinds.push(k);
   if (!activeKinds.length) return { userId: user.id, sent: 0, note: 'paused: all kinds' };
   if (!inSendWindow(now, user.timezone)) return { userId: user.id, sent: 0, note: 'outside window' };
@@ -244,7 +262,7 @@ async function planForUser(user: User, campaignKinds: Kind[], now: Date): Promis
   return want ? { user, kinds: activeKinds, dates, want } : { userId: user.id, sent: 0, note: 'no allowance' };
 }
 
-async function sendForUser({ user, kinds, dates }: Plan, n: number, campaigns: Record<Kind, Campaign>, now: Date, filesFor: (k: Kind) => Promise<MimeFile[]>): Promise<UserTick> {
+async function sendForUser({ user, kinds, dates }: Plan, n: number, campaigns: Record<AutoKind, Campaign>, now: Date, filesFor: (k: Kind) => Promise<MimeFile[]>): Promise<UserTick> {
   const batch = await prisma.contact.findMany({
     where: { assignedToId: user.id, status: 'QUEUED', kind: { in: kinds }, ...dueToSend(now) },
     orderBy: { createdAt: 'asc' },
@@ -263,7 +281,7 @@ async function sendForUser({ user, kinds, dates }: Plan, n: number, campaigns: R
         note = 'stopped: paused or window closed';
         break;
       }
-      const outcome = await sendOne(user, batch[i], campaigns[batch[i].kind], gmail, dates, await filesFor(batch[i].kind));
+      const outcome = await sendOne(user, batch[i], campaigns[batch[i].kind as AutoKind], gmail, dates, await filesFor(batch[i].kind));
       errors = outcome === 'error' ? errors + 1 : 0;
       if (outcome === 'sent') sent++;
       if (outcome === 'stop' || errors >= MAX_CONSECUTIVE_ERRORS) {
@@ -304,6 +322,7 @@ export async function sendOne(user: User, contact: Contact, campaign: Campaign, 
     return 'skip';
   }
 
+  if (!contact.email) throw new Error(`Contact ${contact.id} was queued without an address`);
   const email = composeEmail(contentFor(campaign, variant), contact, senderOf(user));
   const raw = toBase64Url(
     buildMime({ fromName: user.name || user.email, fromEmail: user.email, to: contact.email, subject: email.subject, text: email.text, html: email.html, files }),

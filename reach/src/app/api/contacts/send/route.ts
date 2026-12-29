@@ -1,5 +1,6 @@
 import { after } from 'next/server';
 import { z } from 'zod';
+import { kindSchema } from '@/lib/kind-schema';
 import { needsApproval } from '@/lib/approval';
 import { abActive, contentFor, variantFor } from '@/lib/ab';
 import { requireUser } from '@/lib/auth';
@@ -9,6 +10,7 @@ import { prisma } from '@/lib/db';
 import { hardBlock, waitReason } from '@/lib/delivery';
 import { getCampaign, runSendTick } from '@/lib/engine';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
+import { isAuto } from '@/lib/kind';
 import { templateFileNames } from '@/lib/mail-files';
 import { pushToLeads, pushToSenders } from '@/lib/push';
 import { assertTeam, visibleTo } from '@/lib/roles';
@@ -20,7 +22,7 @@ import { getGlobalPause } from '@/lib/settings';
 export const maxDuration = 300;
 
 const schema = z.object({
-  kind: z.enum(['FACULTY', 'SPONSOR']).default('FACULTY'),
+  kind: kindSchema.default('FACULTY'),
   ids: z.array(z.string().min(1)).min(1).max(500),
   includeContacted: z.boolean().default(false),
   name: z.string().trim().max(80).default(''),
@@ -41,9 +43,14 @@ export const POST = handle(async (req: Request) => {
   const senders = new Map(contacts.flatMap((c) => (c.assignedTo ? [[c.assignedTo.id, c.assignedTo] as const] : [])));
   const states = new Map([...senders].map(([id, u]) => [id, senderState(u, kind)]));
   const blockedSenders = new Set([...states].filter(([, s]) => hardBlock(s)).map(([id]) => id));
-  const plan = planBatch(contacts, { includeContacted, allowNonValid: campaign.allowNonValid, blockedSenders });
+  // Asking for a yes sends nothing, so a vendor already called and a POC without Gmail are both fine.
+  const plan = isAuto(kind)
+    ? planBatch(contacts, { includeContacted, allowNonValid: campaign.allowNonValid, blockedSenders })
+    : planBatch(contacts.map((c) => ({ ...c, stage: 'NEW' as const })), { includeContacted, allowNonValid: true, blockedSenders: new Set() });
   const sending = new Set(plan.send);
   const review = needsApproval(campaign, user, kind);
+  // Logistics only asks for a yes here. The email itself is written and sent by hand.
+  if (!isAuto(kind) && !review) throw new HttpError(409, 'You can write to them yourself. Open the contact to start', 'E_BY_HAND');
   const chosen = contacts.filter((c) => sending.has(c.id));
 
   if (dryRun) {

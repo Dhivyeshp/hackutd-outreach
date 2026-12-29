@@ -3,9 +3,11 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { api } from '@/lib/client-api';
-import { KIND_ADJ, KIND_LABEL, type Kind } from '@/lib/kind';
+import { byCompany, isAuto, KIND_ADJ, KIND_LABEL, type Kind } from '@/lib/kind';
+import { GROUP_LABEL, GROUPS, type Group } from '@/lib/logistics';
 import { keepSheet, savedSheet } from '@/lib/open-sheet';
 import { STAGE_LABEL, STAGES, type Stage } from '@/lib/stage';
+import { AddVendor } from './AddVendor';
 import { ContactBoard, type Card } from './ContactBoard';
 import { useKind } from './KindContext';
 import { SendDialog } from './SendDialog';
@@ -18,6 +20,10 @@ interface Row {
   company: string;
   uni: string;
   department: string;
+  phone: string;
+  category: string;
+  quote: string;
+  item: string;
   status: string;
   batch: { approval: string; sendAt: string | null } | null;
   stage: Stage;
@@ -39,7 +45,7 @@ interface Data {
   stages: Partial<Record<Stage, number>>;
   people: { id: string; name: string; gmailConnected: boolean; onTeam: boolean }[];
 }
-type Edit = Partial<Pick<Row, 'stage' | 'name' | 'notes' | 'lastFollowUp' | 'nextFollowUp' | 'assignedToId'>>;
+type Edit = Partial<Pick<Row, 'stage' | 'name' | 'notes' | 'lastFollowUp' | 'nextFollowUp' | 'assignedToId' | 'category' | 'quote' | 'item'>>;
 
 /** Whole cells take the status colour, like the dropdown column in the Google Sheet. */
 const STAGE_FILL: Record<Stage, string> = {
@@ -107,8 +113,11 @@ export function ContactSheet() {
   const [stage, setStage] = useState<Stage | ''>('');
   const [owner, setOwner] = useState('');
   // Each team keeps its own open sheet. Empty means all of them.
-  const [open, setOpen] = useState<Record<Kind, string>>(() => ({ FACULTY: savedSheet('FACULTY'), SPONSOR: savedSheet('SPONSOR') }));
+  const [open, setOpen] = useState<Record<Kind, string>>(() => ({ FACULTY: savedSheet('FACULTY'), SPONSOR: savedSheet('SPONSOR'), LOGISTICS: savedSheet('LOGISTICS') }));
   const sheet = open[kind];
+  const vendors = kind === 'LOGISTICS';
+  const [group, setGroup] = useState<Group | ''>('');
+  const [adding, setAdding] = useState(false);
   const [page, setPage] = useState(0);
   const [view, setView] = useState<View>(savedView);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -118,7 +127,7 @@ export function ContactSheet() {
   // Only the newest request may fill the table, or a slow earlier search could overwrite it.
   const latest = useRef(0);
 
-  const filters = useCallback(() => new URLSearchParams({ kind, q, stage, owner, sheet }), [kind, q, stage, owner, sheet]);
+  const filters = useCallback(() => new URLSearchParams({ kind, q, stage, owner, sheet, category: group }), [kind, q, stage, owner, sheet, group]);
   const load = useCallback(async () => {
     const mine = ++latest.current;
     const params = filters();
@@ -213,13 +222,15 @@ export function ContactSheet() {
     setPicked(next);
   };
   const pages = Math.ceil(data.total / data.pageSize);
-  const sponsor = kind === 'SPONSOR';
+  const companies = byCompany(kind);
+  /** Some vendors have no address, so they go by name. */
+  const called = (r: Row) => r.email || r.company;
   const grandTotal = Object.values(data.stages).reduce((a, n) => a + n, 0);
-  const cell = (r: Row, field: 'name' | 'lastFollowUp' | 'nextFollowUp', label: string) => (
+  const cell = (r: Row, field: 'name' | 'lastFollowUp' | 'nextFollowUp' | 'item' | 'quote', label: string) => (
     <input
       key={`${r.id}-${r[field]}`}
       className="cell"
-      aria-label={`${label} for ${r.email}`}
+      aria-label={`${label} for ${called(r)}`}
       title={r[field]}
       defaultValue={r[field]}
       onBlur={(e) => e.target.value.trim() !== r[field] && save([r.id], { [field]: e.target.value.trim() })}
@@ -233,7 +244,7 @@ export function ContactSheet() {
       className="cell note"
       rows={1}
       maxLength={2000}
-      aria-label={`Notes for ${r.email}`}
+      aria-label={`Notes for ${called(r)}`}
       title={r.notes}
       defaultValue={r.notes}
       onBlur={(e) => {
@@ -258,7 +269,13 @@ export function ContactSheet() {
             </button>
           ))}
         </div>
-        <input className={`${bare} w-52`} type="search" placeholder={sponsor ? 'Search company, notes' : 'Search name, notes'} aria-label="Search contacts" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input className={`${bare} w-52`} type="search" placeholder={companies ? 'Search company, notes' : 'Search name, notes'} aria-label="Search contacts" value={search} onChange={(e) => setSearch(e.target.value)} />
+        {vendors && (
+          <select className={bare} aria-label="Group" value={group} onChange={(e) => { setGroup(e.target.value as Group | ''); setPage(0); }}>
+            <option value="">Food, swag and in-kind</option>
+            {GROUPS.map((g) => <option key={g} value={g}>{GROUP_LABEL[g]}</option>)}
+          </select>
+        )}
         {isLead && (
           <select className={bare} aria-label="POC" value={owner} onChange={(e) => { setOwner(e.target.value); setPage(0); }}>
             <option value="">Any POC</option>
@@ -283,7 +300,12 @@ export function ContactSheet() {
               </select>
             )}
             <span className="font-bold tabular-nums">{picked.size} picked</span>
-            <Button className="!h-8" onClick={() => setSending(true)}>Email {picked.size}</Button>
+            {isAuto(kind) && <Button className="!h-8" onClick={() => setSending(true)}>Email {picked.size}</Button>}
+          </div>
+        ) : vendors ? (
+          <div className="ml-auto flex items-center gap-4">
+            {isLead && <Link href="/admin/import" className="font-medium underline underline-offset-4">Import a sheet</Link>}
+            <Button className="!h-8" onClick={() => setAdding(true)}>Add a vendor</Button>
           </div>
         ) : (
           <form className="ml-auto flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void pick(); }}>
@@ -303,16 +325,16 @@ export function ContactSheet() {
         <ContactBoard cards={rows} counts={data.stages} pocName={pocOf} picked={picked} onPick={(id, on) => toggle([id], on)} onMove={move} onSeeAll={(s) => show('sheet', s)} />
       ) : (
       <div className="min-h-0 flex-1 overflow-auto">
-        <table onKeyDown={moveInSheet} className="sheet w-full min-w-[1430px] table-fixed border-separate border-spacing-0 text-[13px]">
+        <table onKeyDown={moveInSheet} className={`sheet w-full ${vendors ? 'min-w-[1750px]' : 'min-w-[1430px]'} table-fixed border-separate border-spacing-0 text-[13px]`}>
           <colgroup>
-            <col className="w-14" /><col className="w-40" /><col className="w-32" /><col className="w-48" /><col className="w-32" /><col className="w-32" /><col /><col className="w-32" /><col className="w-28" /><col className="w-28" />
+            <col className="w-14" /><col className="w-40" />{vendors && <><col className="w-24" /><col className="w-32" /><col className="w-28" /></>}<col className="w-32" /><col className="w-48" /><col className="w-32" /><col className="w-32" /><col /><col className="w-32" /><col className="w-28" /><col className="w-28" />
           </colgroup>
           <thead className="text-left text-xs">
             <tr>
               <th className="num text-center">
                 <input type="checkbox" aria-label="Select this page" checked={allOnPage} onChange={(e) => toggle(rows.map((r) => r.id), e.target.checked)} />
               </th>
-              {[sponsor ? 'Company' : 'University', 'Contact', 'Email', 'POC', 'Status', 'Notes', 'Email sent?', 'Last follow-up', 'Next follow-up'].map((h, i) => (
+              {[vendors ? 'Vendor' : companies ? 'Company' : 'University', ...(vendors ? ['Group', 'Meal or item', 'Quote'] : []), 'Contact', 'Email', 'POC', 'Status', 'Notes', 'Email sent?', 'Last follow-up', 'Next follow-up'].map((h, i) => (
                 <th key={h} className={`px-2 font-semibold ${i === 0 ? 'who' : ''}`}>{h}</th>
               ))}
             </tr>
@@ -325,19 +347,31 @@ export function ContactSheet() {
                 <tr key={r.id} className={picked.has(r.id) ? 'picked' : ''}>
                   <td className="num">
                     <label className="flex h-8 cursor-pointer items-center justify-center gap-1.5">
-                      <input type="checkbox" aria-label={`Select ${r.email}`} checked={picked.has(r.id)} onChange={(e) => toggle([r.id], e.target.checked)} />
+                      <input type="checkbox" aria-label={`Select ${called(r)}`} checked={picked.has(r.id)} onChange={(e) => toggle([r.id], e.target.checked)} />
                       <span aria-hidden className="w-5 text-left tabular-nums">{page * data.pageSize + i + 1}</span>
                     </label>
                   </td>
-                  <td className="who truncate px-2 font-semibold" title={sponsor ? r.company : r.uni}>
-                    <Link href={`/c/${r.id}`} className="hover:underline">{(sponsor ? r.company : r.uni) || 'Open'}</Link>
+                  <td className="who truncate px-2 font-semibold" title={companies ? r.company : r.uni}>
+                    <Link href={`/c/${r.id}`} className="hover:underline">{(companies ? r.company : r.uni) || 'Open'}</Link>
                     {r._count.comments > 0 && <span className="ml-1.5 text-xs font-medium text-muted">{plural(r._count.comments, 'comment')}</span>}
                   </td>
+                  {vendors && (
+                    <>
+                      <td>
+                        <select className="cell" aria-label={`Group for ${called(r)}`} value={r.category} onChange={(e) => save([r.id], { category: e.target.value })}>
+                          {!r.category && <option value="" disabled>Pick one</option>}
+                          {GROUPS.map((g) => <option key={g} value={g}>{GROUP_LABEL[g]}</option>)}
+                        </select>
+                      </td>
+                      <td>{cell(r, 'item', 'Meal or item')}</td>
+                      <td>{cell(r, 'quote', 'Quote')}</td>
+                    </>
+                  )}
                   <td>{cell(r, 'name', 'Contact name')}</td>
-                  <td className="truncate px-2" title={r.email}>{r.email}</td>
+                  <td className="truncate px-2" title={r.email || r.phone}>{r.email || r.phone || (vendors && <span className="text-muted">No email</span>)}</td>
                   <td>
                     {isLead && EDITABLE.has(r.status) ? (
-                      <select className="cell" aria-label={`POC for ${r.email}`} value={r.assignedToId ?? ''} onChange={(e) => save([r.id], { assignedToId: e.target.value || null })}>
+                      <select className="cell" aria-label={`POC for ${called(r)}`} value={r.assignedToId ?? ''} onChange={(e) => save([r.id], { assignedToId: e.target.value || null })}>
                         <option value="">{r.pocName ? `${r.pocName} (not on this team)` : 'No POC'}</option>
                         {people.filter((p) => p.onTeam || p.id === r.assignedToId).map((p) => <option key={p.id} value={p.id}>{p.onTeam ? p.name : `${p.name} (not on this team)`}</option>)}
                       </select>
@@ -346,7 +380,7 @@ export function ContactSheet() {
                     )}
                   </td>
                   <td className={STAGE_FILL[r.stage]}>
-                    <select className="cell" aria-label={`Status for ${r.email}`} value={r.stage} onChange={(e) => save([r.id], { stage: e.target.value as Stage })}>
+                    <select className="cell" aria-label={`Status for ${called(r)}`} value={r.stage} onChange={(e) => save([r.id], { stage: e.target.value as Stage })}>
                       {STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
                     </select>
                   </td>
@@ -361,7 +395,7 @@ export function ContactSheet() {
         </table>
         {!rows.length && (
           <p className="p-6 text-muted">
-            {grandTotal || q || owner || sheet ? 'No contacts match these filters.' : isLead ? <>No {KIND_LABEL[kind].toLowerCase()} yet. <Link className={linkCls} href="/admin/import">Paste your Google Sheet</Link> to get started.</> : 'No contacts assigned to you yet. A team lead can assign some.'}
+            {grandTotal || q || owner || sheet || group ? 'No contacts match these filters.' : isLead ? <>No {KIND_LABEL[kind].toLowerCase()} yet. <Link className={linkCls} href="/admin/import">Paste your Google Sheet</Link> to get started{vendors ? ', or add one by hand' : ''}.</> : vendors ? 'No vendors yet. Add one, or ask a team lead to give you some.' : 'No contacts assigned to you yet. A team lead can assign some.'}
           </p>
         )}
       </div>
@@ -390,6 +424,7 @@ export function ContactSheet() {
         </div>
       )}
 
+      {adding && <AddVendor group={group} onClose={() => setAdding(false)} />}
       {sending && (
         <SendDialog
           ids={[...picked]}

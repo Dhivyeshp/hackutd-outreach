@@ -74,7 +74,7 @@ async function trackUser(user: User, now: Date): Promise<TrackSummary> {
   const summary: TrackSummary = { userId: user.id, replied: 0, optedOut: 0, bounced: 0 };
   const since = new Date(now.getTime() - REPLY_WINDOW_DAYS * DAY_MS);
   const contacts = await prisma.contact.findMany({
-    where: { assignedToId: user.id, status: { in: ['SENT', 'REPLIED'] }, sentAt: { gt: since }, gmailThreadId: { not: null } },
+    where: { assignedToId: user.id, status: { in: ['SENT', 'REPLIED'] }, sentAt: { gt: since }, gmailThreadId: { not: null }, email: { not: null } },
     orderBy: [{ lastCheckedAt: { sort: 'asc', nulls: 'first' } }],
     select: { id: true, email: true, gmailThreadId: true, sentAt: true, lastCheckedAt: true },
   });
@@ -92,7 +92,7 @@ async function trackUser(user: User, now: Date): Promise<TrackSummary> {
 
   try {
     if (contacts.length) {
-      await guard('replies', () => trackReplies(user, gmail, contacts, lookBackTo(contacts, now), summary, errors));
+      await guard('replies', () => trackReplies(user, gmail, contacts.map((c) => ({ ...c, email: c.email! })), lookBackTo(contacts, now), summary, errors));
       looked = !errors.length;
       await guard('older replies', () => fillOldReplies(user, gmail));
     }
@@ -139,17 +139,17 @@ async function trackReplies(user: User, gmail: GmailClient, contacts: TrackedCon
 /** The old version noted that someone replied but not what they said. Look that up, and whether it was answered since. */
 async function fillOldReplies(user: User, gmail: GmailClient): Promise<void> {
   const blank = await prisma.contact.findMany({
-    where: { assignedToId: user.id, status: 'REPLIED', lastReply: '', lastReplyAt: null, gmailThreadId: { not: null } },
+    where: { assignedToId: user.id, status: 'REPLIED', lastReply: '', lastReplyAt: null, gmailThreadId: { not: null }, email: { not: null } },
     select: { id: true, email: true, gmailThreadId: true, answeredAt: true },
     take: MAX_FILL,
   });
   for (const c of blank) {
     const messages = (await gmail.getThread(c.gmailThreadId!)).filter((m) => !m.labelIds?.includes('DRAFT') && !m.labelIds?.includes('TRASH'));
-    const theirs = messages.filter((m) => !isFrom(m, user) && !isTeammate(m, c.email));
+    const theirs = messages.filter((m) => !isFrom(m, user) && !isTeammate(m, c.email!));
     const reply = theirs.filter((m) => !isAutomatic(m)).at(-1) ?? theirs.at(-1);
     if (!reply) continue;
     const at = receivedAt(reply.internalDate);
-    const answer = messages.filter((m) => (isFrom(m, user) || isTeammate(m, c.email)) && receivedAt(m.internalDate) > at).at(-1);
+    const answer = messages.filter((m) => (isFrom(m, user) || isTeammate(m, c.email!)) && receivedAt(m.internalDate) > at).at(-1);
     await prisma.contact.updateMany({
       where: { id: c.id, status: 'REPLIED', lastReplyAt: null },
       data: { lastReply: preview(reply), lastReplyAt: at, repliedAt: at, ...(answer && !c.answeredAt ? { answeredAt: receivedAt(answer.internalDate) } : {}) },
@@ -163,7 +163,7 @@ async function tellAbout(user: User, ids: string[]): Promise<void> {
   // The app may have announced it already, the minute it arrived.
   const told = await prisma.pushNote.findMany({ where: { userId: user.id, tag: { in: rows.map((c) => `contact-${c.id}`) } }, select: { tag: true, createdAt: true } });
   const untold = rows.filter((c) => !told.some((n) => n.tag === `contact-${c.id}` && c.lastReplyAt && n.createdAt >= c.lastReplyAt));
-  const answers = untold.map((c): Answer => ({ id: c.id, who: c.company || c.name || c.email, text: c.lastReply }));
+  const answers = untold.map((c): Answer => ({ id: c.id, who: c.company || c.name || c.email || 'Someone', text: c.lastReply }));
   await Promise.all(replyPushes(answers).map((p) => pushTo([user.id], p)));
 }
 

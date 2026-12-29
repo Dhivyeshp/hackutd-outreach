@@ -103,9 +103,11 @@ export async function readThread(c: Threaded): Promise<{ emails: Email[]; state:
   const poc = c.assignedTo;
   if (!c.gmailThreadId) return { emails: [], state: null, labels: [] };
   if (!poc?.encryptedRefreshToken || !poc.gmailConnected) throw new HttpError(409, `${poc?.name || 'The POC'} has to connect Gmail before these emails can be shown`, 'E_GMAIL_NOT_CONNECTED');
-  const thread = { id: c.id, email: c.email, gmailThreadId: c.gmailThreadId };
+  // A conversation means they were emailed, so there is an address.
+  const email = c.email!;
+  const thread = { id: c.id, email, gmailThreadId: c.gmailThreadId };
   const messages = await withGmail(poc, (gmail) => openThread(poc, thread, gmail));
-  return { emails: messages.map((m) => toEmail(m, poc, c.email, `/api/contacts/${c.id}/picture`)), state: messages.length ? stateOf(messages) : null, labels: labelsOf(messages) };
+  return { emails: messages.map((m) => toEmail(m, poc, email, `/api/contacts/${c.id}/picture`)), state: messages.length ? stateOf(messages) : null, labels: labelsOf(messages) };
 }
 export const readConversation = async (c: Threaded): Promise<Email[]> => (await readThread(c)).emails;
 
@@ -175,10 +177,11 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
   if (!before) throw new HttpError(403, "Only this contact's POC can write to them, because it goes out from their inbox");
   if (!before.gmailThreadId) throw new HttpError(409, 'They have not been emailed from SPARK yet');
   const threadId = before.gmailThreadId;
+  const address = before.email!;
   const files = await pickedFiles(user.id, fileIds);
 
   return withGmail(user, async (gmail) => {
-    const messages = await openThread(user, { id: contactId, email: before.email, gmailThreadId: threadId }, gmail);
+    const messages = await openThread(user, { id: contactId, email: address, gmailThreadId: threadId }, gmail);
     const last = messages.at(-1);
     if (!last?.id || last.id !== lastId) throw new HttpError(409, 'A new email came in since you opened this. Have a look before you send', 'E_CHANGED');
     // A reply would sit in the inbox by itself, with everything before it in Trash.
@@ -188,8 +191,8 @@ export async function writeBack(user: User, contactId: string, type: 'reply' | '
     if (c.status === 'OPTED_OUT') throw new HttpError(409, 'They asked not to be emailed again');
     if (c.status === 'BOUNCED') throw new HttpError(409, 'This address bounced, so nothing would arrive');
 
-    const human = messages.filter((m) => !isFrom(m, user) && !isTeammate(m, c.email) && !isAutomatic(m)).at(-1);
-    let to = c.email;
+    const human = messages.filter((m) => !isFrom(m, user) && !isTeammate(m, address) && !isAutomatic(m)).at(-1);
+    let to = address;
     if (type === 'reply') {
       if (c.status !== 'REPLIED' || !human) throw new HttpError(409, "They haven't replied yet");
       to = addressOf(headerValue(human.payload, 'From'));

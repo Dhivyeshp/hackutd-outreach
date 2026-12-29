@@ -3,12 +3,13 @@ import { NEVER_SEND_STAGES, REPEAT_STAGES, type Stage } from './stage';
 
 export interface Candidate {
   id: string;
+  email: string | null;
   status: string;
   stage: Stage;
   verification: string;
   assignedToId: string | null;
 }
-export type SkipReason = 'in_review' | 'already_sent' | 'already_contacted' | 'in_conversation' | 'no_owner' | 'sender_blocked' | 'not_verified';
+export type SkipReason = 'in_review' | 'already_sent' | 'already_contacted' | 'in_conversation' | 'no_owner' | 'sender_blocked' | 'not_verified' | 'no_email';
 
 /** Decide who in a selection gets the email, and say why everyone else does not. */
 export function planBatch(
@@ -30,6 +31,7 @@ function skipReason(c: Candidate, o: Parameters<typeof planBatch>[1]): SkipReaso
   if (c.status !== 'PENDING') return 'already_sent';
   if (NEVER_SEND_STAGES.includes(c.stage)) return 'in_conversation';
   if (REPEAT_STAGES.includes(c.stage) && !o.includeContacted) return 'already_contacted';
+  if (!c.email) return 'no_email';
   if (c.verification === 'INVALID' || (c.verification !== 'VALID' && !o.allowNonValid)) return 'not_verified';
   if (!c.assignedToId) return 'no_owner';
   if (o.blockedSenders.has(c.assignedToId)) return 'sender_blocked';

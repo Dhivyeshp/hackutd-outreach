@@ -136,7 +136,7 @@ export default function OrganizersPage() {
         <span className="text-sm text-muted">They sign in, press Connect Gmail once, and their contacts can be emailed from their inbox.</span>
       </form>
 
-      <p className="text-sm text-muted">{user.isAdmin ? 'Organizers see their own contacts. Admins see and approve everything on their team, and add organizers to it. Super admins run both teams and choose the admins.' : 'You can add organizers to your team, take them off it, and change their settings. A super admin chooses the admins.'}</p>
+      <p className="text-sm text-muted">{user.isAdmin ? 'Organizers see their own contacts. Admins see and approve everything on their team, and add organizers to it. Super admins run every team and choose the admins.' : 'You can add organizers to your team, take them off it, and change their settings. A super admin chooses the admins.'}</p>
 
       <TeamLimit canSet={user.isAdmin} onError={setError} />
 

@@ -27,7 +27,7 @@ export function ContactCard({ org, name, email, title, stage, notes, poc }: Cont
   return (
     <div className="text-[13px] leading-relaxed">
       <p className="text-[15px] font-bold">{heading}</p>
-      {email !== heading && <p className="break-words text-muted">{email}</p>}
+      {email && email !== heading && <p className="break-words text-muted">{email}</p>}
       {(title || (org && org !== heading)) && <p className="mt-3">{[title, org !== heading && org].filter(Boolean).join(', ')}</p>}
       <p className="mt-3">{STAGE_LABEL[stage]}</p>
       {poc && <p className="text-muted">POC {poc}</p>}

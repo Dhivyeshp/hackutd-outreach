@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from './db';
 import { getCampaign } from './engine';
 import { HttpError } from './http';
-import { KINDS, type Kind } from './kind';
+import { AUTO_KINDS, type Kind } from './kind';
 import { getGlobalPause } from './settings';
 
 /** Whose sending is about to be switched back on. */
@@ -20,7 +20,7 @@ export interface Waiting {
 
 /** What one resume would let go. The same rules as the send run. */
 export async function waitingFor(r: Resume): Promise<Waiting> {
-  const kinds = r.scope === 'team' ? [r.kind] : r.scope === 'person' && r.kind ? [r.kind] : KINDS;
+  const kinds = r.scope === 'team' ? [r.kind] : r.scope === 'person' && r.kind ? [r.kind] : AUTO_KINDS;
   const lists = await Promise.all(
     kinds.map(async (kind) => {
       const campaign = await getCampaign(kind);

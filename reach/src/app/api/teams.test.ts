@@ -17,6 +17,7 @@ const db = vi.hoisted(() => {
       const w = want as Row;
       if ('some' in w) return (has as Row[]).some((r) => matches(r, w.some as Row));
       if ('none' in w) return !(has as Row[]).some((r) => matches(r, w.none as Row));
+      if ('contains' in w) return String(has).toLowerCase().includes(String(w.contains).toLowerCase());
       if ('equals' in w) return String(has).toLowerCase() === String(w.equals).toLowerCase();
       if ('is' in w) return !!has && matches(has as Row, w.is as Row);
       if ('has' in w) return (has as unknown[]).includes(w.has);
@@ -70,7 +71,7 @@ vi.mock('@/lib/auth', async () => {
   };
 });
 const campaign = { id: 'default', subject: 'Hi', body: 'Hi', htmlBody: null, active: true, allowNonValid: true, maxPerOrganizer: 100, needsApproval: true, footer: false, mailingAddress: '', abEnabled: false, abPercentB: 50, bSubject: null, bBody: null, bHtmlBody: null, followUpBody: '' };
-vi.mock('@/lib/engine', () => ({ getCampaign: async () => campaign, runSendTick: vi.fn(), sendTestEmail: vi.fn(), setKindPaused: vi.fn(), pauseEveryone: vi.fn(), pauseUser: vi.fn() }));
+vi.mock('@/lib/engine', () => ({ getCampaign: async () => campaign, starterFor: async () => campaign, runSendTick: vi.fn(), sendTestEmail: vi.fn(), setKindPaused: vi.fn(), pauseEveryone: vi.fn(), pauseUser: vi.fn() }));
 vi.mock('@/lib/mx', () => ({ checkDomains: async () => new Map(), domainOf: (e: string) => e.split('@')[1] }));
 
 const person = (id: string, teams: Kind[], leads: Kind[] = [], role = 'ORGANIZER') => ({ id, email: `${id}@example.org`, name: id, role, teams, leads, disabled: false, paused: false, pausedReason: null, pausedKinds: [], gmailConnected: true, encryptedRefreshToken: 'x', timezone: 'America/Chicago', senderTitle: 'Organizer', dailyCap: 100, rampEnabled: false, firstSendAt: null });
@@ -80,6 +81,8 @@ const mara = person('mara', ['FACULTY'], ['FACULTY']);
 const ian = person('ian', ['SPONSOR']);
 const iris = person('iris', ['SPONSOR'], ['SPONSOR']);
 const newbie = person('newbie', []);
+const lola = person('lola', ['LOGISTICS'], ['LOGISTICS']);
+const cory = person('cory', ['LOGISTICS']);
 const contact = (id: string, kind: Kind, assignedToId: string | null) => ({ id, kind, assignedToId, email: `${id}@example.com`, name: id, company: '', uni: '', title: '', department: '', notes: '', pocName: '', status: 'PENDING', stage: 'NEW', verification: 'VALID', batchId: null, variant: null, gmailThreadId: null, sentAt: null, followUps: 0 });
 
 beforeEach(() => {
@@ -126,6 +129,7 @@ const results = await import('./admin/stats/route');
 const template = await import('./admin/template/route');
 const approvals = await import('./admin/approvals/route');
 const organizers = await import('./admin/organizers/route');
+const starters = await import('./admin/starters/route');
 
 /** Every route that takes a team. */
 const BY_KIND: [string, (who: object, kind?: Kind) => ReturnType<typeof call>][] = [
@@ -267,6 +271,67 @@ describe('sheets', () => {
     expect(db.state.writes.filter((w) => w.model === 'sheet')).toEqual([]);
     expect(db.state.writes.find((w) => w.model === 'sheetContact')!.args.data).toEqual([{ sheetId: 's1', contactId: 'acme' }]);
     expect((await bring(' ')).status).toBe(400);
+  });
+});
+
+describe('Logistics', () => {
+  beforeEach(() => {
+    db.state.users.push(lola, cory);
+    db.state.contacts.push({ ...contact('taco', 'LOGISTICS', 'cory'), company: 'Taco Stand', category: 'FOOD' }, { ...contact('phone', 'LOGISTICS', 'cory'), email: null, company: 'Halal Place', category: 'FOOD' } as never);
+  });
+  const patch = (who: object, id: string, fields: object) => call(who, contacts.PATCH, '/contacts', { ids: [id], ...fields }, 'PATCH');
+  const add = (who: object, body: object) => call(who, contacts.POST, '/contacts', { category: 'FOOD', company: 'New Place', ...body });
+
+  it('keeps its vendors from the other teams, and theirs from it', async () => {
+    for (const who of [mark, mara, ian, iris]) {
+      expect((await call(who, contacts.GET, '/contacts?kind=LOGISTICS')).status).toBe(403);
+      expect((await call(who, thread.GET, '/thread', undefined, 'GET', 'taco')).status).toBe(404);
+      expect((await call(who, starters.GET, '/starters')).status).toBe(403);
+      expect((await add(who, {})).status).toBe(403);
+      expect((await call(who, contactAct.POST, '/act', { action: 'called' }, 'POST', 'taco')).status).toBe(404);
+    }
+    expect((await call(lola, contacts.GET, '/contacts?kind=SPONSOR')).status).toBe(403);
+    expect((await call(cory, starters.GET, '/starters')).status).toBe(403);
+    expect((await call(lola, starters.GET, '/starters')).status).toBe(200);
+    expect(db.state.writes).toEqual([]);
+  });
+  it('has no way into the automatic queue, not even for a super admin', async () => {
+    for (const who of [lola, admin]) expect((await call(who, send.POST, '/send', { kind: 'LOGISTICS', ids: ['taco'], dryRun: false })).status).toBe(409);
+    expect((await call(admin, results.POST, '/stats', { action: 'resume_team', kind: 'LOGISTICS' })).status).toBe(400);
+    expect((await call(cory, drafts.GET, '/drafts?kind=LOGISTICS')).status).not.toBe(200);
+    expect(db.state.writes).toEqual([]);
+  });
+  it('asks a lead for a yes, and says nothing went out', async () => {
+    const res = await call(cory, send.POST, '/send', { kind: 'LOGISTICS', ids: ['taco', 'phone'], dryRun: false });
+    expect(res).toMatchObject({ status: 200, data: { needsApproval: true } });
+    const moved = db.state.writes.filter((w) => w.model === 'contact').map((w) => [(w.args.where as { id: { in: string[] } }).id.in, (w.args.data as { status: string }).status]);
+    expect(moved.filter(([ids]) => ids.length)).toEqual([[['taco'], 'IN_REVIEW']]);
+  });
+  it('writes vendor details on vendors only', async () => {
+    expect((await patch(cory, 'taco', { quote: '$9', checks: ['portions'] })).status).toBe(200);
+    db.state.writes = [];
+    await patch(ian, 'acme', { quote: '$9' });
+    expect(db.state.writes.map((w) => (w.args.where as { AND: object[] }).AND[1])).toEqual([{ id: { in: ['acme'] }, kind: 'LOGISTICS' }]);
+    expect((await patch(cory, 'taco', { checks: ['made up'] })).status).toBe(400);
+  });
+  it('adds a vendor by hand once, and never takes over an address another team has', async () => {
+    expect((await add(cory, {})).status).toBe(201);
+    expect((await add(cory, { company: 'taco stand' })).status).toBe(409);
+    const taken = await add(cory, { email: 'ACME@example.com' });
+    expect(taken.status).toBe(409);
+    expect(taken.error).not.toMatch(/Industry|Marketing/);
+    expect((await call(cory, contactAct.POST, '/act', { action: 'email', email: 'acme@example.com' }, 'POST', 'phone')).status).toBe(409);
+  });
+  it('notes a call in the team chat', async () => {
+    expect((await call(cory, contactAct.POST, '/act', { action: 'called', note: 'Call back Monday' }, 'POST', 'phone')).status).toBe(200);
+    expect(db.state.writes.find((w) => w.model === 'comment')!.args.data).toMatchObject({ contactId: 'phone', authorId: 'cory', body: 'Called them. Call back Monday' });
+  });
+  it('says who at Industry has the same company, and nothing else about it', async () => {
+    db.state.contacts.push({ ...contact('dup', 'SPONSOR', 'ian'), company: 'Taco Stand, Inc.', notes: 'secret note' });
+    const res = await call(cory, thread.GET, '/thread', undefined, 'GET', 'taco');
+    expect(res).toMatchObject({ status: 200, data: { vendor: { overlap: { company: 'Taco Stand, Inc.', poc: 'ian' }, first: { allowed: false } } } });
+    expect(JSON.stringify(res.data)).not.toMatch(/secret note|dup@/);
+    expect((await call(cory, thread.GET, '/thread', undefined, 'GET', 'phone')).data.vendor.first).toBeNull();
   });
 });
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { autoKindSchema } from '@/lib/kind-schema';
 import { requireAdmin, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import type { Campaign } from '@prisma/client';
@@ -15,7 +16,7 @@ import { allOrganizerStats } from '@/lib/stats';
 
 const action = z.object({
   action: z.enum(['pause_all', 'resume_all', 'resolve_alerts', 'pause_team', 'resume_team']),
-  kind: z.enum(['FACULTY', 'SPONSOR']).optional(),
+  kind: autoKindSchema.optional(),
   /** How many waiting emails the person was shown before they resumed. */
   seen: z.number().int().min(0).optional(),
 });

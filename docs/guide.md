@@ -27,6 +27,7 @@ HackUTD organizers send personalized outreach emails to their assigned contacts 
 - [Google Cloud setup](#google-cloud-setup)
 - [Deploy (Vercel)](#deploy-vercel) and [releases](#releases)
 - [Day-to-day](#day-to-day)
+- [Logistics: food, swag and in-kind](#logistics-food-swag-and-in-kind)
 - [Templates](#templates)
 - [Limits and auto-pauses](#limits-and-auto-pauses)
 - [Reply, bounce and opt-out tracking](#reply-bounce-and-opt-out-tracking)
@@ -39,14 +40,14 @@ HackUTD organizers send personalized outreach emails to their assigned contacts 
 - **Leads** paste the contacts sheet in (or upload a CSV). Its "Assigned to" column decides each contact's POC.
 - **Organizers** sign in and click **Connect Gmail** once.
 - **Teams:** everyone is on Marketing (faculty), Industry (sponsors) or both, and sees nothing from a team they aren't on: no contacts, emails, chats, notices or counts. The server checks this on every request. Someone on no team only sees a page telling them to ask a lead.
-- **Team leads** run one team: they import, assign, edit the template, approve and see results for the team they lead. **Super admins** see and run both teams, plus the Team page, where each person's access is set.
+- **Team leads** run one team: they import, assign, edit the template, approve and see results for the team they lead. **Super admins** see and run every team, plus the Team page, where each person's access is set.
 - On **Contacts**, tick people or type a number like 50 and press **Select**, then **Email these 50**. Each email goes out from that contact's POC. A lead can send for everyone on their team; an organizer can send only to their own contacts.
 - The first emails of a send go out straight away. The cron below sends the rest.
 - A cron hits `/api/cron/send` every 15 minutes from 8am to 7pm. Each organizer inside their 8am-7pm window sends a small batch (8-16s random gaps, about 22 per run, so roughly 90 an hour each).
 - A cron hits `/api/cron/track` every 30 minutes from 8am to 7pm to detect replies, bounces and opt-outs.
 - **Welcome tour:** opens once for everyone, with extra steps for leads and super admins, and again with only the new steps after a promotion. **Show me around** in the account menu replays it.
 - **Dev mode** (super admins, in the account menu) shows SPARK as someone on the team. It is read-only, and that person's own Gmail and chats about it stay closed. The server enforces both in `src/lib/view-as.ts`.
-- The **Marketing | Industry** switch at the bottom left (M and I, only for admins and people on both teams) picks whose list you are looking at: Marketing runs the faculty emails, Industry runs sponsorships. Your choice is remembered in your browser.
+- The **Marketing | Industry | Logistics** switch at the bottom left (M, I and L, only for admins and people on more than one team) picks whose list you are looking at: Marketing runs the faculty emails, Industry runs sponsorships, Logistics runs vendors. Your choice is remembered in your browser.
 - No open or click tracking. Every email gets a "reply STOP" line and the mailing address from the template.
 
 ## Architecture
@@ -412,9 +413,9 @@ Rows with no usable `best_email` are counted as "missing or bad emails" and skip
 
 | Access | Sees |
 |---|---|
-| Marketing, Industry, or Marketing and Industry | Their own contacts on that team, and contacts there they are tagged on |
+| Marketing, Industry, Logistics, or a mix | Their own contacts on that team, and contacts there they are tagged on |
 | Marketing lead, Industry lead, or Lead of both | Everyone's contacts on that team, plus approvals, results, template and import |
-| Admin | Everything on both teams, and the Team page |
+| Admin | Everything on every team, and the Team page |
 
 The change counts from their next click. Moving someone off a team does not move their contacts: they stay POC there, and emails already approved still go out, so give their contacts to someone else on the Contacts page first. The POC can't change once a contact has been emailed. After the update that added teams, everyone starts on the teams they lead or have contacts in; anyone with neither is marked **No team** and needs one picked.
 
@@ -475,6 +476,18 @@ A contact's conversation can be archived or deleted without losing track of them
 **Team chat:** every contact has a chat the contact never sees. Type `@` to tag someone on that contact's team, or an admin. That person can then open that one contact, read its emails and chat, but not email them or change anything.
 
 **Review:** nothing sends until it is approved. Review drafts shows 10 emails at a time. Approve or skip the first 10 of a kind, and an **Approve all** button unlocks for everything that is left (fails with `E_REVIEW_FIRST` before then). You can still pull any approved email back before it goes out.
+
+## Logistics: food, swag and in-kind
+
+Logistics works from the same pages, with a few differences:
+
+- **Nothing goes out by itself.** The queue only reads Marketing and Industry (`AUTO_KINDS` in `lib/kind.ts`). Someone opens a vendor, presses **Write the first email**, changes what they like and sends it.
+- **Three first emails.** Template has one each for Food, Swag and In-kind (campaign rows `logistics-food`, `logistics-swag` and `logistics-inkind`). The follow-ups and the approval rule are shared, on the `logistics` row.
+- **Asking a lead** covers the vendor, not the exact words: after a yes, the organizer writes the email themselves. Leads don't need to ask.
+- **A vendor may have no email address.** Press **Called** or **Filled out form** instead. That moves the vendor to Reached out and leaves a note in the team chat. An address can be added later.
+- **Details** are kept on the contact: group, meal or item, quote, phone, website, and for food a checklist of what to get before ordering.
+- **Industry overlap.** If Industry has the same company, the vendor page says so and names its POC. Nothing else from Industry is shown.
+- **Import** needs a company column instead of an email column. A row with only a name is reported and left out.
 
 ## Templates
 
@@ -582,7 +595,7 @@ reach/
   prisma/              schema, migrations, seed, load-template script
   email-templates/     zero-day.html (faculty), sponsor.html
   src/app/             pages and API routes (api/admin, api/organizer, api/cron)
-  src/components/      Shell, OrganizerPanel (inbox), ActivityLog (Sent), MailList, Conversation, TeamChat, Compose, CommandMenu, Toast, LoginScreen, KindContext (Marketing or Industry)
+  src/components/      Shell, OrganizerPanel (inbox), ActivityLog (Sent), MailList, Conversation, TeamChat, Compose, CommandMenu, Toast, LoginScreen, KindContext (which team you are looking at), VendorPanel, AddVendor and VendorTemplates (Logistics)
   src/lib/
     engine.ts          send tick, per-kind campaigns, start sending, per-kind pause
     scheduler.ts       window, pacing, gaps

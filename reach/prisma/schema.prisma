@@ -24,6 +24,7 @@ enum Verification {
 enum ContactKind {
   FACULTY
   SPONSOR
+  LOGISTICS
 }
 
 enum ContactStatus {
@@ -70,9 +71,9 @@ model User {
   pausedByAdmin         Boolean       @default(false)
   disabled              Boolean       @default(false)
   pausedKinds           ContactKind[] @default([])
-  /// Teams this person leads (FACULTY = Marketing, SPONSOR = Industry). Admins lead both without being listed.
+  /// Teams this person leads (FACULTY = Marketing, SPONSOR = Industry). Admins lead them all without being listed.
   leads                 ContactKind[] @default([])
-  /// Teams this person is on, and the only ones they see. Always includes the ones they lead. Admins are on both without being listed.
+  /// Teams this person is on, and the only ones they see. Always includes the ones they lead. Admins are on all of them without being listed.
   teams                 ContactKind[] @default([])
   senderTitle           String        @default("Organizer")
   createdAt             DateTime      @default(now())
@@ -146,7 +147,8 @@ model SheetContact {
 
 model Contact {
   id             String        @id @default(cuid())
-  email          String        @unique
+  /// Empty for a vendor who can only be called or reached through a form. Only Logistics has those.
+  email          String?       @unique
   name           String        @default("")
   title          String        @default("")
   department     String        @default("")
@@ -157,6 +159,13 @@ model Contact {
   website        String        @default("")
   industry       String        @default("")
   location       String        @default("")
+  phone          String        @default("")
+  /// For Logistics: FOOD, SWAG or INKIND (lib/logistics.ts), what they asked for it, and which meal or item it is for.
+  category       String        @default("")
+  quote          String        @default("")
+  item           String        @default("")
+  /// The parts of the vendor checklist that are done.
+  checks         String[]      @default([])
   assignedToId   String?
   assignedTo     User?         @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
   status         ContactStatus @default(PENDING)

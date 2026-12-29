@@ -2,6 +2,7 @@ import Papa from 'papaparse';
 import { z } from 'zod';
 import type { ContactField, Mapping } from './csv-import';
 import { splitContactCell } from './contact-cell';
+import type { Kind } from './kind';
 import { normalizeStage, STAGES, STAGE_LABEL, type Stage } from './stage';
 
 /**
@@ -9,7 +10,7 @@ import { normalizeStage, STAGES, STAGE_LABEL, type Stage } from './stage';
  * The AI only describes where things are. The code here copies the cells, so an address can never be made up.
  */
 
-export const LAYOUT_FIELDS = ['email', 'company', 'name', 'title', 'department', 'uni', 'website', 'industry', 'location', 'poc', 'stage', 'notes', 'lastFollowUp', 'nextFollowUp'] as const satisfies readonly ContactField[];
+export const LAYOUT_FIELDS = ['email', 'company', 'name', 'title', 'department', 'uni', 'website', 'industry', 'location', 'phone', 'item', 'quote', 'poc', 'stage', 'notes', 'lastFollowUp', 'nextFollowUp'] as const satisfies readonly ContactField[];
 type LayoutField = (typeof LAYOUT_FIELDS)[number];
 
 /** All positions are 1-based. In a `down` list a contact is a row and positions are columns; in an `across` list it is the reverse. */
@@ -17,7 +18,7 @@ export const layoutSchema = z.object({
   lists: z.array(
     z.object({
       title: z.string(),
-      kind: z.enum(['SPONSOR', 'FACULTY', 'OTHER']),
+      kind: z.enum(['SPONSOR', 'FACULTY', 'LOGISTICS', 'OTHER']),
       direction: z.enum(['down', 'across']),
       headerAt: z.number().int().nullable(),
       first: z.number().int(),
@@ -63,14 +64,14 @@ export function describeGrid(grid: Grid): string {
 
 const size = (grid: Grid, l: SheetList) => (l.direction === 'down' ? { lines: grid.length, slots: gridWidth(grid) } : { lines: gridWidth(grid), slots: grid.length });
 
-/** Drop anything that points outside the sheet, and lists with no email column, since those can't be contacted. */
-export function cleanLayout(layout: SheetLayout, grid: Grid): SheetLayout {
+/** Drop anything that points outside the sheet, and lists with no email column, since those can't be contacted. Vendors can be called, so for them a company column is enough. */
+export function cleanLayout(layout: SheetLayout, grid: Grid, kind: Kind = 'FACULTY'): SheetLayout {
   const lists = layout.lists.flatMap((l) => {
     const { lines, slots } = size(grid, l);
     const first = Math.max(1, l.first);
     const last = Math.min(lines, l.last ?? lines);
     const fields = l.fields.map((f) => ({ ...f, at: [...new Set(f.at)].filter((n) => n >= 1 && n <= slots) })).filter((f) => f.at.length);
-    return first <= last && fields.some((f) => f.field === 'email') ? [{ ...l, first, last, fields }] : [];
+    return first <= last && fields.some((f) => f.field === (kind === 'LOGISTICS' ? 'company' : 'email')) ? [{ ...l, first, last, fields }] : [];
   });
   return { ...layout, lists };
 }
@@ -124,7 +125,7 @@ function rowsOf(grid: Grid, list: SheetList, statuses: StatusMap): Row[] {
 
 const HEADER: Record<LayoutField, string> = {
   email: 'Email', company: 'Company', name: 'Contact name', title: 'Title', department: 'Department', uni: 'University', website: 'Website',
-  industry: 'Industry', location: 'Location', poc: 'Assigned to', stage: 'Status', notes: 'Notes', lastFollowUp: 'Last follow-up', nextFollowUp: 'Next follow up',
+  industry: 'Industry', location: 'Location', phone: 'Phone', item: 'Item', quote: 'Quote', poc: 'Assigned to', stage: 'Status', notes: 'Notes', lastFollowUp: 'Last follow-up', nextFollowUp: 'Next follow up',
 };
 
 /** Rewrite the chosen lists as one plain table with headers the importer already knows. */

@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { kindSchema } from '@/lib/kind-schema';
 import { requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { deliveryState, jobHealth, waitReason } from '@/lib/delivery';
@@ -23,7 +24,7 @@ const VIEWS = {
 type View = keyof typeof VIEWS;
 
 const query = z.object({
-  kind: z.enum(['FACULTY', 'SPONSOR']).default('FACULTY'),
+  kind: kindSchema.default('FACULTY'),
   view: z.enum(['all', 'waiting', 'sent', 'replied', 'problems']).default('all'),
   batch: z.string().max(64).optional(),
 });
@@ -70,7 +71,7 @@ export const GET = handle(async (req: Request) => {
     }),
     rows: rows.map((r) => ({
       id: r.id,
-      email: r.email,
+      email: r.email ?? '',
       name: r.name,
       title: r.title,
       stage: r.stage,

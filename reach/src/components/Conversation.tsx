@@ -30,6 +30,7 @@ import { SnoozedNote } from './Snooze';
 import { TeamChat } from './TeamChat';
 import { TagBar } from './Tags';
 import { ThreadBar } from './ThreadBar';
+import { VendorPanel, type Vendor } from './VendorPanel';
 import { Button, Loading, Notice, inputCls, linkCls, plural } from './ui';
 
 interface Data {
@@ -49,6 +50,8 @@ interface Data {
   followUp: { due: string; texts: string[] } | null;
   followedUpEnough: boolean;
   prompt: string | null;
+  /** For Logistics: what is kept about a vendor. */
+  vendor: Vendor | null;
 }
 interface Work {
   replies: { rows: { id: string }[] };
@@ -106,7 +109,10 @@ export function Conversation({ id }: { id: string }) {
   useEffect(() => {
     void load();
     const sent = (e: Event) => {
-      if ((e as CustomEvent<string>).detail !== id) return;
+      const what = (e as CustomEvent<string>).detail;
+      // A new email may have been the first one to this vendor.
+      if (what.startsWith('new.')) return void load();
+      if (what !== id) return;
       // One that was taken back is a draft again.
       if (draftOf(id)) setText(draftOf(id));
       reload();
@@ -252,11 +258,12 @@ export function Conversation({ id }: { id: string }) {
                 {c.notes && <p className="mt-2 text-sm md:hidden"><span className="text-muted">Notes: </span>{c.notes}</p>}
                 {tagging && <div className="mt-3 flex flex-wrap items-center gap-2">{labelling && <LabelBar what={labelling} />}<TagBar what={tagging} onOpen={() => openTags(tagging)} /></div>}
               </header>
+              {data.vendor && <VendorPanel id={id} email={c.email} status={c.status} canEdit={data.canEdit} vendor={data.vendor} reload={load} />}
               {mail && <SnoozedNote state={mail} unsnooze={() => act('inbox')} />}
               {data.problem && <Notice tone="red">{data.problem}</Notice>}
               <EmailThread emails={data.emails} mine={writer ?? 'the POC'} outgoing={outgoing?.text} canForward={data.mine} />
               {!data.emails.length && !data.problem && (
-                <p>{c.status === 'QUEUED' || c.status === 'SENDING' ? 'The first email is on its way out.' : c.status === 'IN_REVIEW' ? 'The first email is waiting for approval, or for its POC to pick a send time.' : 'SPARK has not emailed them yet.'} You can already talk about them in the team chat.</p>
+                <p>{c.status === 'QUEUED' || c.status === 'SENDING' ? 'The first email is on its way out.' : c.status === 'IN_REVIEW' ? data.vendor ? "A lead has to say yes before the first email. It's on their Approvals page." : 'The first email is waiting for approval, or for its POC to pick a send time.' : data.vendor && c.stage !== 'NEW' ? 'No emails with them in SPARK. Calls and forms are in the team chat.' : 'SPARK has not emailed them yet.'} You can already talk about them in the team chat.</p>
               )}
 
               {outgoing ? null : later ? <LaterCard l={later} inThread /> : (answering || followingUp) && data.lastId ? (
@@ -307,7 +314,7 @@ export function Conversation({ id }: { id: string }) {
                         : !data.mine && data.poc
                           ? `Only ${data.poc} can write to them, because emails go out from the POC's inbox.`
                           : data.poc
-                            ? 'Nothing to send right now.'
+                            ? (data.vendor?.first ? 'Your first email starts above.' : 'Nothing to send right now.')
                             : 'Nobody is POC for this contact yet.'}
               </p>
               )}

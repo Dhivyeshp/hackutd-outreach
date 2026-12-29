@@ -94,7 +94,7 @@ export function replyPushes(answers: readonly Answer[]): Push[] {
 export async function pushToSenders(by: { id: string; name: string; email: string }, batchId: string): Promise<void> {
   const contacts = await prisma.contact.findMany({ where: { batchId, assignedToId: { not: by.id } }, select: { assignedToId: true, company: true, uni: true, name: true, email: true }, orderBy: { createdAt: 'asc' } });
   const bySender = new Map<string, string[]>();
-  for (const c of contacts) if (c.assignedToId) bySender.set(c.assignedToId, [...(bySender.get(c.assignedToId) ?? []), c.company || c.name || c.uni || c.email]);
+  for (const c of contacts) if (c.assignedToId) bySender.set(c.assignedToId, [...(bySender.get(c.assignedToId) ?? []), c.company || c.name || c.uni || c.email || 'a contact']);
   for (const [userId, to] of bySender) {
     await pushTo([userId], {
       title: `${by.name || by.email} is sending ${to.length === 1 ? 'an email' : `${to.length} emails`} from your Gmail`,

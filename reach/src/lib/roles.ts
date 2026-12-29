@@ -12,7 +12,7 @@ export interface Ranked {
 export const ledKinds = (u: Ranked): Kind[] => KINDS.filter((k) => u.role === 'ADMIN' || u.leads.includes(k));
 export const canLead = (u: Ranked, kind: Kind): boolean => ledKinds(u).includes(kind);
 
-/** Teams this person is on, and so all they may see: both for an admin, otherwise the ones an admin picked. Leading a team counts as being on it. */
+/** Teams this person is on, and so all they may see: all for an admin, otherwise the ones an admin picked. Leading a team counts as being on it. */
 export const teamsOf = (u: Ranked): Kind[] => KINDS.filter((k) => canLead(u, k) || u.teams.includes(k));
 export const onTeam = (u: Ranked, kind: Kind): boolean => teamsOf(u).includes(kind);
 
@@ -46,7 +46,7 @@ export const openTo = (u: Ranked & { id: string }): Prisma.ContactWhereInput =>
 
 /**
  * How far this person's say goes over someone else on the Team page. A lead runs the organizers on their own team, and
- * can only take someone who is on both teams off theirs. Other leads and super admins are out of their reach.
+ * can only take someone who is on another team too off theirs. Other leads and super admins are out of their reach.
  */
 export function sayOver(u: Ranked & { id: string }, them: Ranked & { id: string }): 'manage' | 'remove' | null {
   if (u.role === 'ADMIN') return 'manage';

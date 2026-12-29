@@ -34,6 +34,7 @@ const SKIP_TEXT: Record<SkipReason, string> = {
   in_conversation: 'marked Interested, Confirmed or Rejected',
   no_owner: 'with no POC to send from',
   sender_blocked: "whose POC hasn't connected Gmail",
+  no_email: 'with no email address',
   not_verified: 'with an unverified address (allow these on the Template page)',
 };
 

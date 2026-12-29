@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { kindSchema } from '@/lib/kind-schema';
 import { requireUser } from '@/lib/auth';
 import { TEAM } from '@/lib/kind';
 import { assertLead, peopleOn } from '@/lib/roles';
@@ -11,7 +12,7 @@ export const maxDuration = 60;
 
 const auto = z.object({
   max: z.number().int().min(1).max(5000).optional(),
-  kind: z.enum(['FACULTY', 'SPONSOR']).default('FACULTY'),
+  kind: kindSchema.default('FACULTY'),
   // Only these people get contacts. Omit to include everyone active on the team. Anyone not on it is left out.
   userIds: z.array(z.string().min(1)).min(1).max(200).optional(),
 });

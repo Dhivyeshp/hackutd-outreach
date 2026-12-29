@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { autoKindSchema } from '@/lib/kind-schema';
 import { requireUser } from '@/lib/auth';
 import { sendTestEmail, setKindPaused } from '@/lib/engine';
 import { GmailError } from '@/lib/gmail';
@@ -10,7 +11,7 @@ export const maxDuration = 60;
 
 const schema = z.object({
   action: z.enum(['test', 'pause', 'resume']),
-  kind: z.enum(['FACULTY', 'SPONSOR']).default('FACULTY'),
+  kind: autoKindSchema.default('FACULTY'),
   seen: z.number().int().min(0).optional(),
 });
 

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { pickEvenly, planBatch, splitVariants, type Candidate } from './batch';
 
-const c = (id: string, over: Partial<Candidate> = {}): Candidate => ({ id, status: 'PENDING', stage: 'NEW', verification: 'VALID', assignedToId: 'sam', ...over });
+const c = (id: string, over: Partial<Candidate> = {}): Candidate => ({ id, email: `${id}@example.com`, status: 'PENDING', stage: 'NEW', verification: 'VALID', assignedToId: 'sam', ...over });
 const opts = { includeContacted: false, allowNonValid: false, blockedSenders: new Set<string>() };
 
 describe('planBatch', () => {
+  it('leaves out anyone without an address', () => expect(planBatch([c('call', { email: null })], opts)).toMatchObject({ send: [], skipped: { no_email: 1 } }));
   const list = [
     c('ok'),
     c('asked', { status: 'IN_REVIEW' }),

@@ -13,7 +13,7 @@ export function NoTeam({ user }: { user: ShellUser }) {
         {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG, nothing to optimise */}
         <img src="/brand/hackutd-on-light.svg" alt="HackUTD" width={98} height={28} className="mx-auto mb-8" />
         <h1 className="text-xl font-bold">You&apos;re not on a team yet</h1>
-        <p className="mt-3 text-sm text-muted">Ask a lead to put you on Marketing or Industry, then reload this page.</p>
+        <p className="mt-3 text-sm text-muted">Ask a lead to put you on Marketing, Industry or Logistics, then reload this page.</p>
         <p className="mb-3 mt-8 text-sm text-muted">Signed in as {user.email}</p>
         <Button variant="secondary" onClick={() => { forgetDrafts(); void signOut({ callbackUrl: '/' }); }}>Sign out</Button>
       </div>

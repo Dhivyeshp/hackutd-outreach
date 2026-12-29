@@ -31,10 +31,10 @@ export async function peopleYouKnow(user: User): Promise<Person[]> {
 export async function contactsLike(user: Ranked & { id: string }, q: string): Promise<Person[]> {
   const text = { contains: q, mode: 'insensitive' as const };
   const rows = await prisma.contact.findMany({
-    where: { AND: [visibleTo(user), { status: { notIn: ['DUPLICATE', 'OPTED_OUT', 'BOUNCED', 'INVALID'] } }, { OR: [{ email: text }, { name: text }, { company: text }, { uni: text }] }] },
+    where: { AND: [visibleTo(user), { status: { notIn: ['DUPLICATE', 'OPTED_OUT', 'BOUNCED', 'INVALID'] }, email: { not: null } }, { OR: [{ email: text }, { name: text }, { company: text }, { uni: text }] }] },
     orderBy: { email: 'asc' },
     take: 8,
     select: { name: true, company: true, uni: true, email: true, status: true, assignedToId: true },
   });
-  return rows.map((c) => ({ name: c.name || c.company || c.uni, org: c.company || c.uni, email: c.email, first: c.status === 'PENDING' && c.assignedToId === user.id }));
+  return rows.map((c) => ({ name: c.name || c.company || c.uni, org: c.company || c.uni, email: c.email!, first: c.status === 'PENDING' && c.assignedToId === user.id }));
 }

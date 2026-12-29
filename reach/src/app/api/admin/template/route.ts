@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { autoKindSchema } from '@/lib/kind-schema';
 import { requireUser } from '@/lib/auth';
 import { assertLead } from '@/lib/roles';
 import { prisma } from '@/lib/db';
@@ -10,7 +11,7 @@ import { fileIds, setTemplateFiles } from '@/lib/mail-files';
 import { lintTemplate } from '@/lib/linter';
 
 const update = z.object({
-  kind: z.enum(['FACULTY', 'SPONSOR']).default('FACULTY'),
+  kind: autoKindSchema.default('FACULTY'),
   subject: z.string().min(1).max(200),
   body: z.string().min(1).max(10_000),
   htmlBody: z.string().max(200_000).nullable(),

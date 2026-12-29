@@ -8,7 +8,7 @@ import { PageTitle } from '@/components/Shell';
 import { Loading, Button, Figures, Notice, Person, Section, Status, ago, tdCls, thCls } from '@/components/ui';
 import { api } from '@/lib/client-api';
 import { poll } from '@/lib/poll';
-import { KIND_ADJ, TEAM } from '@/lib/kind';
+import { isAuto, KIND_ADJ, TEAM } from '@/lib/kind';
 
 interface OrgStats {
   assigned: number;
@@ -69,6 +69,8 @@ export default function ResultsPage() {
   const replied = sum((s) => s.replied);
 
   const team = TEAM[kind].name;
+  /** Logistics sends everything by hand, so it has nothing to turn on or off, or to test. */
+  const auto = isAuto(kind);
 
   return (
     <div className="space-y-12">
@@ -87,8 +89,8 @@ export default function ResultsPage() {
         <PageTitle
           actions={
             <>
-              {!data.teamPaused && <Button variant="secondary" onClick={() => window.confirm(`Turn off ${team}'s automatic emails? They wait in the queue until a lead turns them on. People can still write and reply.`) && act('pause_team')}>Turn off for {team}</Button>}
-              {data.isAdmin && !data.global.paused && <Button variant="danger" onClick={() => window.confirm('Turn off automatic emails for everyone, until a super admin turns them on? People can still write and reply.') && act('pause_all')}>Turn off for everyone</Button>}
+              {auto && !data.teamPaused && <Button variant="secondary" onClick={() => window.confirm(`Turn off ${team}'s automatic emails? They wait in the queue until a lead turns them on. People can still write and reply.`) && act('pause_team')}>Turn off for {team}</Button>}
+              {auto && data.isAdmin && !data.global.paused && <Button variant="danger" onClick={() => window.confirm('Turn off automatic emails for everyone, until a super admin turns them on? People can still write and reply.') && act('pause_all')}>Turn off for everyone</Button>}
             </>
           }
         >
@@ -96,7 +98,7 @@ export default function ResultsPage() {
         </PageTitle>
         <div className="mb-6 space-y-3 empty:hidden">
           {error && <Notice tone="red">{error}</Notice>}
-          {data.global.paused && (
+          {auto && data.global.paused && (
             <Notice tone="red">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span>Automatic emails are off for everyone{data.global.reason && `: ${data.global.reason}`}. People can still write and reply.</span>
@@ -104,7 +106,7 @@ export default function ResultsPage() {
               </div>
             </Notice>
           )}
-          {data.teamPaused && (
+          {auto && data.teamPaused && (
             <Notice>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span>{team}&apos;s automatic emails are off. People can still write and reply.</span>
@@ -129,13 +131,13 @@ export default function ResultsPage() {
             { label: 'Replied', value: replied, hint: sent - bounced > 0 ? `${share(replied, sent - bounced)} of delivered` : undefined },
             { label: 'Bounced', value: bounced, hint: sent ? `${share(bounced, sent)} of sent` : undefined },
             { label: 'Needs approval', value: sum((s) => s.review) },
-            { label: 'Waiting to send', value: sum((s) => s.queued) },
+            ...(auto ? [{ label: 'Waiting to send', value: sum((s) => s.queued) }] : []),
             { label: 'No POC yet', value: data.unassigned },
           ]}
         />
       </div>
 
-      <AbResults ab={data.ab} />
+      {auto && <AbResults ab={data.ab} />}
 
       <Section title="By POC" aside={`Gmail API use today: ${((data.quota.used / data.quota.pauseAt) * 100).toFixed(1)}% of the safety limit`}>
         <div className="overflow-x-auto">
@@ -154,7 +156,7 @@ export default function ResultsPage() {
                   <td className={tdCls}>{share(s.replied, s.sent - s.bounced)}</td>
                   <td className={tdCls}>{s.bounced}</td>
                   <td className={tdCls}>
-                    {!o.gmailConnected ? <Status tone="red">Gmail not connected</Status> : o.paused ? <Status tone="amber">{o.pausedReason ? `Paused: ${o.pausedReason}` : 'Paused'}</Status> : s.queued ? <Status tone="green">Sending, {s.queued} to go</Status> : <Status>Ready</Status>}
+                    {!o.gmailConnected ? <Status tone="red">Gmail not connected</Status> : auto && o.paused ? <Status tone="amber">{o.pausedReason ? `Paused: ${o.pausedReason}` : 'Paused'}</Status> : s.queued ? <Status tone="green">Sending, {s.queued} to go</Status> : <Status>Ready</Status>}
                   </td>
                 </tr>
               ))}

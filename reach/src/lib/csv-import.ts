@@ -1,6 +1,7 @@
 import Papa from 'papaparse';
 import type { Kind } from './kind';
 import { splitContactCell } from './contact-cell';
+import { otherWays, vendorKey } from './logistics';
 import { normalizeStage, type Stage } from './stage';
 
 export type Verification = 'valid' | 'risky' | 'invalid' | 'unknown';
@@ -14,6 +15,9 @@ export type ContactField =
   | 'website'
   | 'industry'
   | 'location'
+  | 'phone'
+  | 'item'
+  | 'quote'
   | 'verification'
   | 'poc'
   | 'stage'
@@ -23,7 +27,8 @@ export type ContactField =
 export type Mapping = Partial<Record<ContactField, string | undefined>>;
 
 export interface ImportedContact {
-  email: string;
+  /** Null only for a vendor who has to be called or reached through a form. */
+  email: string | null;
   kind: Kind;
   name: string;
   title: string;
@@ -33,6 +38,9 @@ export interface ImportedContact {
   website: string;
   industry: string;
   location: string;
+  phone: string;
+  item: string;
+  quote: string;
   verification: Verification;
   status: 'pending' | 'invalid';
   poc: string;
@@ -85,6 +93,22 @@ export const FIELDS_BY_KIND: Record<Kind, Partial<Record<ContactField, string[]>
     verification: VERIFICATION_ALIASES,
     ...TRACKING_FIELDS,
   },
+  // Best match first: these sheets have both "Name" and "Restaurant Name", or both "Contact" and "Contact Information".
+  LOGISTICS: {
+    email: ['email', 'e-mail', 'email address', 'contact email', 'contact information', 'contact info', 'contact'],
+    company: ['company name', 'restaurant name', 'company', 'vendor', 'vendor name', 'restaurant', 'potential vendor(s)', 'potential vendor', 'brand', 'name'],
+    poc: ['hackutd poc', 'assigned to', 'assigned', 'poc', 'owner', 'organizer'],
+    name: ['contact name', 'point of contact', 'contact person', 'contact', 'name'],
+    item: ['swag item', 'item', 'product', 'non veg meal', 'meal', 'meals'],
+    quote: ['price per meal/quote', 'price per meal', 'quote', 'price', 'cost', 'estimate'],
+    phone: ['phone', 'phone number', 'contact number'],
+    website: ['website', 'url', 'site', 'link'],
+    location: ['location', 'city', 'address'],
+    stage: ['stage', 'status'],
+    notes: ['notes', 'other notes', 'additional information', 'notes / swag item', 'comments', 'note'],
+    lastFollowUp: TRACKING_FIELDS.lastFollowUp,
+    nextFollowUp: TRACKING_FIELDS.nextFollowUp,
+  },
 };
 
 export { isValidEmailSyntax } from './contact-cell';
@@ -101,6 +125,15 @@ export function parseCsv(text: string): { headers: string[]; rows: Record<string
 
 export function guessMapping(headers: string[], kind: Kind = 'FACULTY'): Mapping {
   const mapping: Mapping = {};
+  if (kind === 'LOGISTICS') {
+    const free = new Set(headers);
+    for (const [field, aliases] of Object.entries(FIELDS_BY_KIND[kind]) as [ContactField, string[]][]) {
+      const found = aliases.flatMap((a) => [...free].find((h) => h.trim().toLowerCase() === a) ?? [])[0];
+      if (found) free.delete(found);
+      mapping[field] = found;
+    }
+    return mapping;
+  }
   for (const [field, aliases] of Object.entries(FIELDS_BY_KIND[kind]) as [ContactField, string[]][]) {
     mapping[field] = headers.find((h) => aliases.includes(h.trim().toLowerCase()));
   }
@@ -118,6 +151,7 @@ export function normalizeVerification(raw: string | undefined): Verification {
 /**
  * Sponsor lists are hand-curated, so without a verification column they are treated as valid.
  * Faculty lists are scraped, so without one they stay "unknown".
+ * A vendor without an address still comes in, because some can only be called. `existing` holds those by vendorKey.
  */
 export function importRows(
   rows: Record<string, string>[],
@@ -125,13 +159,15 @@ export function importRows(
   existing: ReadonlySet<string>,
   kind: Kind = 'FACULTY',
 ): ImportResult {
-  if (!mapping.email) throw new Error('An email column mapping is required');
+  const vendors = kind === 'LOGISTICS';
+  if (vendors && !mapping.company) throw new Error('A company column mapping is required');
+  if (!vendors && !mapping.email) throw new Error('An email column mapping is required');
   const get = (row: Record<string, string>, f: ContactField) => {
     const col = mapping[f];
     const v = col && Object.hasOwn(row, col) ? row[col] : '';
     return typeof v === 'string' ? v.trim() : '';
   };
-  const defaultVerification: Verification = kind === 'SPONSOR' ? 'valid' : 'unknown';
+  const defaultVerification: Verification = kind === 'FACULTY' ? 'unknown' : 'valid';
   // A sheet can have two "Notes" columns; keep the text from both.
   const notesOf = (row: Record<string, string>) => {
     const col = mapping.notes;
@@ -155,39 +191,48 @@ export function importRows(
     const filled = (Object.keys(mapping) as ContactField[]).filter((f) => get(row, f));
     if (kind === 'SPONSOR' && filled.every((f) => f === 'company')) return;
     result.summary.total++;
-    const people = splitContactCell(cell);
+    const found = splitContactCell(cell);
+    // A vendor's name with nothing beside it could just as well be a heading, so it is reported and not added.
+    const callable = vendors && !!company && filled.some((f) => f !== 'company');
+    const people: { email: string | null; name: string }[] = found.length ? found : callable ? [{ email: null, name: '' }] : [];
+    const other = found.length ? { phone: '', link: '', rest: '' } : otherWays(cell);
     if (!people.length) {
       result.summary.invalidSyntax++;
-      result.rejected.push({ row: i + 2, reason: cell ? 'no email address in this cell' : 'no email', value: cell ? `${company} ${cell}`.trim() : company });
+      result.rejected.push({ row: i + 2, reason: vendors ? 'only a name' : cell ? 'no email address in this cell' : 'no email', value: cell ? `${company} ${cell}`.trim() : company });
       return;
     }
     const verification = mapping.verification ? normalizeVerification(get(row, 'verification')) : defaultVerification;
     for (const person of people) {
-      if (taken.has(person.email)) {
+      const name = get(row, 'name') || person.name;
+      const key = person.email ?? vendorKey({ company, name });
+      if (taken.has(key)) {
         result.summary.duplicates++;
         continue;
       }
-      taken.add(person.email);
+      taken.add(key);
       const contact: ImportedContact = {
         email: person.email,
         kind,
-        name: get(row, 'name') || person.name,
+        name,
         title: get(row, 'title'),
         department: get(row, 'department'),
         uni: get(row, 'uni'),
         company,
-        website: get(row, 'website'),
+        website: get(row, 'website') || other.link,
         industry: get(row, 'industry'),
         location: get(row, 'location'),
+        phone: (get(row, 'phone') || other.phone).slice(0, 60),
+        item: get(row, 'item').slice(0, 200),
+        quote: get(row, 'quote').slice(0, 200),
         verification,
         status: verification === 'invalid' ? 'invalid' : 'pending',
         poc: get(row, 'poc'),
         stage: normalizeStage(get(row, 'stage')),
-        notes: notesOf(row),
+        notes: [vendors && other.rest, notesOf(row)].filter(Boolean).join(' · ').slice(0, 2000),
         lastFollowUp: get(row, 'lastFollowUp').slice(0, 200),
         nextFollowUp: get(row, 'nextFollowUp').slice(0, 200),
       };
-      if (seen.has(person.email)) {
+      if (seen.has(key)) {
         result.summary.duplicates++;
         result.known.push(contact);
         continue;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { kindSchema } from '@/lib/kind-schema';
 import { requireUser } from '@/lib/auth';
 import { assertLead } from '@/lib/roles';
 import { prisma } from '@/lib/db';
@@ -8,7 +9,7 @@ import { checkDomains, domainOf } from '@/lib/mx';
 export const maxDuration = 60;
 
 const schema = z.object({
-  kind: z.enum(['FACULTY', 'SPONSOR']).default('FACULTY'),
+  kind: kindSchema.default('FACULTY'),
   /** Only count what would be removed, without changing anything. */
   dryRun: z.boolean().default(false),
 });
@@ -26,10 +27,11 @@ export const POST = handle(async (req: Request) => {
   const { kind, dryRun } = await parseBody(req, schema);
   assertLead(user, kind);
 
-  const contacts = await prisma.contact.findMany({
-    where: { kind, status: { in: ['PENDING', 'IN_REVIEW', 'QUEUED'] } },
+  const rows = await prisma.contact.findMany({
+    where: { kind, email: { not: null }, status: { in: ['PENDING', 'IN_REVIEW', 'QUEUED'] } },
     select: { id: true, email: true, status: true },
   });
+  const contacts = rows.map((c) => ({ ...c, email: c.email! }));
   const statuses = await checkDomains(contacts.map((c) => domainOf(c.email)));
   const dead = contacts.filter((c) => statuses.get(domainOf(c.email)) === 'dead');
   const deadDomains = [...new Set(dead.map((c) => domainOf(c.email)))];

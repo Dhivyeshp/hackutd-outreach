@@ -11,6 +11,7 @@ const { check, finish } = checks();
 const people = [
   { email: 'boss@smoke.example', name: 'Boss', role: 'ADMIN' },
   { email: 'lead@smoke.example', name: 'Lead', teams: ['SPONSOR'], leads: ['SPONSOR'] },
+  { email: 'vendors@smoke.example', name: 'Vendors', teams: ['LOGISTICS'], leads: ['LOGISTICS'] },
   { email: 'poc@smoke.example', name: 'Poc', teams: ['SPONSOR'] },
 ];
 for (const p of people) await db.user.upsert({ where: { email: p.email }, update: p, create: p });
@@ -41,6 +42,16 @@ try {
   const { rows, sheets } = (await opens(`/api/contacts?kind=SPONSOR&sheet=${sheetId}`, 200, { as: 'lead' })).json();
   check('an imported sheet shows its contacts', rows.length === 1 && rows[0].company === 'Acme' && sheets.some((s) => s.name === 'Smoke'), JSON.stringify({ rows, sheets }));
   await opens(`/c/${rows[0]?.id}`, 200, { as: 'lead' });
+
+  // Logistics: a vendor added by hand, without an address
+  await db.contact.deleteMany({ where: { kind: 'LOGISTICS' } });
+  for (const path of ['/', '/contacts', '/todo', '/admin', '/admin/approvals', '/admin/template', '/admin/import', '/api/admin/starters', '/api/contacts?kind=LOGISTICS']) await opens(path, 200, { as: 'vendors' });
+  await opens('/api/contacts?kind=SPONSOR', 403, { as: 'vendors' });
+  const { id } = (await opens('/api/contacts', 201, { as: 'vendors', body: { company: 'Smoke Tacos', category: 'FOOD', phone: '469-555-0100' } })).json();
+  await opens(`/c/${id}`, 200, { as: 'vendors' });
+  await opens(`/api/contacts/${id}`, 200, { as: 'vendors', body: { action: 'called' } });
+  const { vendor } = (await opens(`/api/contacts/${id}/thread`, 200, { as: 'vendors' })).json();
+  check('a vendor without an address opens with its details', vendor?.phone === '469-555-0100' && vendor.first === null, JSON.stringify(vendor));
 
   // A page can answer 200 and still have failed on the way.
   check('nothing went wrong behind the scenes', !errors().length, `\n${errors().slice(0, 10).join('\n')}`);

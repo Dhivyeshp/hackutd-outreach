@@ -3,7 +3,7 @@
 import { createContext, Fragment, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '@/lib/client-api';
 import { poll } from '@/lib/poll';
-import type { Kind } from '@/lib/kind';
+import { parseKind, type Kind } from '@/lib/kind';
 import type { ShellUser } from '@/lib/shell-user';
 
 interface KindState {
@@ -18,7 +18,7 @@ const NOBODY: ShellUser = { name: '', email: '', isAdmin: false, leads: [], team
 const STORAGE_KEY = 'spark.kind';
 const KindCtx = createContext<KindState>({ kind: 'FACULTY', ready: false, setKind: () => {}, user: NOBODY });
 
-/** Which list the app is showing (faculty or sponsors). Remembered in this browser. */
+/** Which list the app is showing (faculty, sponsors or vendors). Remembered in this browser. */
 export function KindProvider({ user, children }: { user: ShellUser; children: ReactNode }) {
   const [stored, setKindState] = useState<Kind>('FACULTY');
   const [ready, setReady] = useState(false);
@@ -27,7 +27,7 @@ export function KindProvider({ user, children }: { user: ShellUser; children: Re
 
   useEffect(() => {
     try {
-      if (localStorage.getItem(STORAGE_KEY) === 'SPONSOR') setKindState('SPONSOR');
+      setKindState(parseKind(localStorage.getItem(STORAGE_KEY)));
     } catch {
       /* storage unavailable: keep the default */
     }
@@ -70,7 +70,7 @@ export const announceWaiting = (waiting: Record<Kind, number>) => window.dispatc
 
 /** Requests waiting for a lead, per team. Stays at zero for everyone else. */
 export function useWaiting(isLead: boolean): Record<Kind, number> {
-  const [waiting, setWaiting] = useState<Record<Kind, number>>({ FACULTY: 0, SPONSOR: 0 });
+  const [waiting, setWaiting] = useState<Record<Kind, number>>({ FACULTY: 0, SPONSOR: 0, LOGISTICS: 0 });
   useEffect(() => {
     if (!isLead) return;
     const heard = (e: Event) => setWaiting((e as CustomEvent<Record<Kind, number>>).detail);

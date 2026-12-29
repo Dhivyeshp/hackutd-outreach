@@ -6,9 +6,9 @@ import { requireUser } from '@/lib/auth';
 import { composeEmail } from '@/lib/compose';
 import { templateFileNames } from '@/lib/mail-files';
 import { prisma } from '@/lib/db';
-import { getCampaign } from '@/lib/engine';
+import { getCampaign, starterFor } from '@/lib/engine';
 import { handle, HttpError, ok, parseBody } from '@/lib/http';
-import { parseKind, type Kind } from '@/lib/kind';
+import { KINDS, parseKind, type Kind } from '@/lib/kind';
 import { pushTo } from '@/lib/push';
 import { assertAnyLead, assertLead, ledKinds } from '@/lib/roles';
 import { senderOf } from '@/lib/sender';
@@ -20,8 +20,7 @@ const QUIET_DAYS = 7;
 
 const waitingByKind = async (led: Kind[]) => {
   const rows = await prisma.contact.groupBy({ by: ['batchId', 'kind'], where: { status: 'IN_REVIEW', kind: { in: led }, batch: { approval: 'WAITING' } } });
-  const n = (k: string) => rows.filter((r) => r.kind === k).length;
-  return { FACULTY: n('FACULTY'), SPONSOR: n('SPONSOR') };
+  return Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k).length])) as Record<Kind, number>;
 };
 
 /** Requests waiting for a yes, what was decided lately, and where every POC stands. `?count=1` is just the menu badge, `?email=id` one email as it will be sent. */
@@ -43,7 +42,7 @@ export const GET = handle(async (req: Request) => {
       from: c.assignedTo.email,
       poc: c.assignedTo.name || c.assignedTo.email,
       contact: { name: c.name, title: c.title, department: c.department, industry: c.industry, website: c.website, location: c.location, lastFollowUp: c.lastFollowUp, nextFollowUp: c.nextFollowUp },
-      ...composeEmail(contentFor(campaign, variant), c, senderOf(c.assignedTo)),
+      ...composeEmail(kind === 'LOGISTICS' ? await starterFor(c.category) : contentFor(campaign, variant), c, senderOf(c.assignedTo)),
       attachments: await templateFileNames(kind),
     });
   }
@@ -118,7 +117,7 @@ export const POST = handle(async (req: Request) => {
     after(() =>
       pushTo([askedBy], {
         title: result.approved ? `${lead.name || lead.email} approved ${result.approved} of ${total}` : `${lead.name || lead.email} sent your emails back`,
-        body: choice.note || (result.approved ? 'Ready to send. Pick when they go out' : 'Open to see which ones'),
+        body: choice.note || (result.approved ? (result.byHand ? 'You can write to them now' : 'Ready to send. Pick when they go out') : 'Open to see which ones'),
         url: '/todo',
         tag: `decided-${choice.batchId}`,
       }),

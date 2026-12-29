@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '@/lib/client-api';
-import { KIND_ADJ } from '@/lib/kind';
+import { isAuto, KIND_ADJ } from '@/lib/kind';
 import { useKind } from './KindContext';
 import { SendDialog } from './SendDialog';
 import { Button, plural, Tabs } from './ui';
@@ -20,7 +20,9 @@ const nameOf = (p: Person) => p.company || p.uni || p.name || p.email;
 
 /** The new-email window: your own words to anyone, or the team's template to people on the list. */
 export function Compose({ team, reopen, onClose: gone }: { team?: ReactNode; reopen: () => void; onClose: () => void }) {
-  const { kind } = useKind();
+  const { kind, user } = useKind();
+  // Vendors are written to from their own page, so there is no template to send from here.
+  const templates = user.teams.some(isAuto);
   const [how, setHow] = useState<'own' | 'template'>('own');
   const [ids, setIds] = useState<string[] | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -49,10 +51,10 @@ export function Compose({ team, reopen, onClose: gone }: { team?: ReactNode; reo
         {team && how === 'template' && <div className="ml-auto mr-4">{team}</div>}
         <button type="button" className="text-muted hover:text-ink" onClick={onClose}>Close</button>
       </div>
-      <div className="px-5">
+      <div className="px-5" hidden={!templates}>
         <Tabs label="What to send" value={how} onChange={setHow} items={[{ value: 'own', label: 'Write my own' }, { value: 'template', label: 'Use the template' }]} />
       </div>
-      {how === 'own' ? <Write reopen={reopen} onClose={onClose} closed={closed} /> : <FromTemplate key={kind} preview={setIds} />}
+      {how === 'own' ? <Write reopen={reopen} onClose={onClose} closed={closed} /> : isAuto(kind) ? <FromTemplate key={kind} preview={setIds} /> : <p className="px-5 pb-8 pt-4">Vendors are written to one at a time. Open one on Contacts and press Write the first email.</p>}
     </section>
   );
 }

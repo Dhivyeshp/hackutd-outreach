@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { needsApproval, sortDecision } from './approval';
+import { mayWriteFirst, needsApproval, sortDecision } from './approval';
 
 describe('needsApproval', () => {
   const on = { needsApproval: true };
@@ -26,4 +26,15 @@ describe('sortDecision', () => {
   it('lets leaving out win over approving', () => {
     expect(sortDecision(['a'], ['a'], ['a'])).toEqual({ send: [], back: ['a'], unseen: [] });
   });
+});
+
+describe('mayWriteFirst', () => {
+  const rule = { needsApproval: true };
+  const on = (kind: 'SPONSOR' | 'LOGISTICS') => ({ id: 'p', role: 'ORGANIZER', teams: [kind], leads: [] });
+  it('lets Logistics write once a lead said yes, and not before', () => {
+    const ask = (approval: string | null) => mayWriteFirst(rule, on('LOGISTICS'), { kind: 'LOGISTICS', batch: approval ? { approval } : null });
+    expect([ask(null), ask('WAITING'), ask('REJECTED'), ask('APPROVED')]).toEqual([false, false, false, true]);
+  });
+  it("keeps the approved text for the teams that send from a template", () => expect(mayWriteFirst(rule, on('SPONSOR'), { kind: 'SPONSOR', batch: { approval: 'APPROVED' } })).toBe(false));
+  it('never stops a lead', () => expect(mayWriteFirst(rule, { ...on('LOGISTICS'), leads: ['LOGISTICS'] }, { kind: 'LOGISTICS', batch: null })).toBe(true));
 });

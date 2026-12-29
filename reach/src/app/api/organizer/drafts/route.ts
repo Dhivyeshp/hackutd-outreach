@@ -1,5 +1,6 @@
 import { after } from 'next/server';
 import { z } from 'zod';
+import { autoKindSchema } from '@/lib/kind-schema';
 import { requireUser } from '@/lib/auth';
 import { askForApproval, needsApproval } from '@/lib/approval';
 import { abActive, contentFor, variantFor } from '@/lib/ab';
@@ -7,6 +8,7 @@ import { composeEmail } from '@/lib/compose';
 import { prisma } from '@/lib/db';
 import { getCampaign } from '@/lib/engine';
 import { HttpError, handle, ok, parseBody, parseWith } from '@/lib/http';
+import type { Kind } from '@/lib/kind';
 import { templateFileNames } from '@/lib/mail-files';
 import { pushToLeads } from '@/lib/push';
 import { assertTeam } from '@/lib/roles';
@@ -18,7 +20,7 @@ const REVIEW_FIRST = 10;
 const query = z.object({
   cursor: z.string().min(1).max(64).optional(),
   view: z.enum(['drafts', 'queued']).default('drafts'),
-  kind: z.enum(['FACULTY', 'SPONSOR']).default('FACULTY'),
+  kind: autoKindSchema.default('FACULTY'),
 });
 const decide = z
   .object({
@@ -26,14 +28,14 @@ const decide = z
     /** Act on every email of this kind at once. Only valid with decision "hold" or "approve". */
     all: z.literal(true).optional(),
     decision: z.enum(['approve', 'skip', 'hold']),
-    kind: z.enum(['FACULTY', 'SPONSOR']).default('FACULTY'),
+    kind: autoKindSchema.default('FACULTY'),
   })
   .refine((v) => (v.all ? v.decision === 'hold' || v.decision === 'approve' : !!v.ids), {
     message: 'Provide ids, or all:true with decision "hold" or "approve"',
   });
 
 /** Emails of one kind this organizer has already decided on: approved, skipped, or past that (sent, replied, bounced...). */
-const countReviewed = (userId: string, kind: 'FACULTY' | 'SPONSOR') =>
+const countReviewed = (userId: string, kind: Kind) =>
   prisma.contact.count({ where: { assignedToId: userId, kind, status: { notIn: ['PENDING', 'INVALID', 'DUPLICATE'] } } });
 
 /**

@@ -9,7 +9,8 @@ import { Button, Notice, Section, areaCls, inputCls, linkCls, plural, tdCls, thC
 import { api } from '@/lib/client-api';
 import { matchPoc } from '@/lib/contact-cell';
 import { guessMapping, importRows, parseCsv, type ContactField, type Mapping } from '@/lib/csv-import';
-import { KIND_LABEL, TEAM, type Kind } from '@/lib/kind';
+import { byCompany, KIND_LABEL, TEAM, type Kind } from '@/lib/kind';
+import { GROUP_LABEL, GROUPS, type Group } from '@/lib/logistics';
 import { countEmails, tidySheet, toGrid, type SheetLayout } from '@/lib/sheet-layout';
 import { keepSheet } from '@/lib/open-sheet';
 import { STAGES, STAGE_LABEL, type Stage } from '@/lib/stage';
@@ -19,6 +20,7 @@ const TRACKING: FieldDef[] = [['poc', 'POC (assigned to)'], ['stage', 'Status'],
 const FIELDS: Record<Kind, FieldDef[]> = {
   FACULTY: [['email', 'Email (required)'], ['name', 'Name'], ['title', 'Title'], ['department', 'Department'], ['uni', 'University'], ...TRACKING],
   SPONSOR: [['email', 'Email (required)'], ['company', 'Company'], ['name', 'Contact person'], ['title', 'Their title'], ['website', 'Website'], ['industry', 'Industry'], ['location', 'Location'], ...TRACKING],
+  LOGISTICS: [['company', 'Vendor (required)'], ['email', 'Email or contact info'], ['name', 'Contact person'], ['item', 'Meal or item'], ['quote', 'Quote'], ['phone', 'Phone'], ['website', 'Website or form'], ['location', 'Location'], ...TRACKING.filter(([f]) => f !== 'verification')],
 };
 
 interface Person {
@@ -31,6 +33,8 @@ interface Person {
 }
 interface Result {
   sheetId: string | null;
+  /** Companies in this sheet that Industry has too. */
+  overlap: string[];
   summary: { imported: number; updated: number; duplicates: number; undeliverable: number; notOnTeam: string[] };
 }
 interface Scan {
@@ -42,6 +46,9 @@ interface Scan {
 
 export default function ImportPage() {
   const { kind } = useKind();
+  const vendors = kind === 'LOGISTICS';
+  const needed: ContactField = vendors ? 'company' : 'email';
+  const [group, setGroup] = useState<Group | ''>('');
   const [pasted, setPasted] = useState('');
   const [read, setRead] = useState<{ kind: Kind; layout: SheetLayout } | null>(null);
   // What the AI found depends on the list being imported, so switching lists starts over.
@@ -87,9 +94,10 @@ export default function ImportPage() {
 
   // The same parser the server uses, so what you see here is what gets imported.
   const preview = useMemo(() => {
-    if (!parsed || !mapping.email || !parsed.headers.includes(mapping.email)) return null;
+    const column = mapping[needed];
+    if (!parsed || !column || !parsed.headers.includes(column)) return null;
     return importRows(parsed.rows, mapping, new Set(), kind);
-  }, [parsed, mapping, kind]);
+  }, [parsed, mapping, kind, needed]);
   const pocs = useMemo(() => {
     const n = new Map<string, number>();
     for (const c of preview?.contacts ?? []) if (c.poc) n.set(c.poc, (n.get(c.poc) ?? 0) + 1);
@@ -116,7 +124,7 @@ export default function ImportPage() {
       setReading(true);
       try {
         const found = await api<SheetLayout>('/api/admin/contacts/organize', { body: { csv: pasted, kind } });
-        if (!found.lists.length) throw new Error("The AI didn't find a list of contacts with email addresses in this sheet");
+        if (!found.lists.length) throw new Error("The AI didn't find a list of contacts in this sheet");
         setChosen(new Set(found.lists.flatMap((l, i) => (l.kind === kind ? [i] : []))));
         setRead({ kind, layout: found });
       } finally {
@@ -126,7 +134,7 @@ export default function ImportPage() {
   const setStatus = (at: number, stage: Stage) => setRead((r) => r && { ...r, layout: { ...r.layout, statuses: r.layout.statuses.map((s, i) => (i === at ? { ...s, stage } : s)) } });
   const doImport = () =>
     run(async () => {
-      const r = await api<Result>('/api/admin/contacts/import', { body: { csv: text, sheet: name, mapping, kind, owners, updateExisting } });
+      const r = await api<Result>('/api/admin/contacts/import', { body: { csv: text, sheet: name, mapping, kind, owners, updateExisting, ...(vendors && group ? { category: group } : {}) } });
       setResult(r);
       // Contacts opens on the sheet that was just brought in.
       if (r.sheetId) keepSheet(kind, r.sheetId);
@@ -179,7 +187,7 @@ export default function ImportPage() {
                   <span>
                     <span className="font-medium">{l.title || `List ${i + 1}`}</span>{' '}
                     <span className="text-muted">
-                      {countEmails(grid, l)} email addresses, {l.direction === 'down' ? 'rows' : 'columns'} {l.first} to {l.last}
+                      {countEmails(grid, l)} email addresses{vendors && ' (vendors without one come in too)'}, {l.direction === 'down' ? 'rows' : 'columns'} {l.first} to {l.last}
                       {l.kind !== kind && (l.kind === 'OTHER' ? `. Doesn't look like ${word}` : `. Looks like ${KIND_LABEL[l.kind].toLowerCase()}`)}
                     </span>
                   </span>
@@ -189,7 +197,7 @@ export default function ImportPage() {
           </ul>
           {layout.statuses.length > 0 && (
             <>
-              <p className="mb-2 mt-5 text-sm">How each status was read. Only <b>{STAGE_LABEL.NEW}</b> gets a first email, so check those.</p>
+              <p className="mb-2 mt-5 text-sm">How each status was read. {vendors ? 'Fix any that look wrong.' : <>Only <b>{STAGE_LABEL.NEW}</b> gets a first email, so check those.</>}</p>
               <div className="grid max-h-80 gap-x-8 gap-y-2 overflow-y-auto sm:grid-cols-2">
                 {layout.statuses.map((s, i) => (
                   <label key={s.text} className="flex items-center justify-between gap-3 text-sm">
@@ -256,14 +264,14 @@ export default function ImportPage() {
       )}
 
       {preview && (
-        <Section title={`${plural(preview.contacts.length, 'contact')} found`} aside={`${ready} not contacted yet, ${preview.contacts.length - ready} already in progress and safe from cold emails`}>
+        <Section title={`${plural(preview.contacts.length, 'contact')} found`} aside={vendors ? `${plural(preview.contacts.filter((c) => !c.email).length, 'vendor')} without an email address` : `${ready} not contacted yet, ${preview.contacts.length - ready} already in progress and safe from cold emails`}>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="border-b border-line"><tr>{[kind === 'SPONSOR' ? 'Company' : 'University', 'Contact', 'Email', 'POC', 'Status'].map((h) => <th key={h} className={thCls}>{h}</th>)}</tr></thead>
+              <thead className="border-b border-line"><tr>{[byCompany(kind) ? 'Company' : 'University', 'Contact', 'Email', 'POC', 'Status'].map((h) => <th key={h} className={thCls}>{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-line">
-                {preview.contacts.slice(0, 8).map((c) => (
-                  <tr key={c.email}>
-                    <td className={tdCls}>{kind === 'SPONSOR' ? c.company : c.uni}</td><td className={tdCls}>{c.name}</td><td className={tdCls}>{c.email}</td><td className={tdCls}>{c.poc}</td><td className={tdCls}>{STAGE_LABEL[c.stage]}</td>
+                {preview.contacts.slice(0, 8).map((c, i) => (
+                  <tr key={i}>
+                    <td className={tdCls}>{byCompany(kind) ? c.company : c.uni}</td><td className={tdCls}>{c.name}</td><td className={tdCls}>{c.email || c.phone || 'No email'}</td><td className={tdCls}>{c.poc}</td><td className={tdCls}>{STAGE_LABEL[c.stage]}</td>
                   </tr>
                 ))}
               </tbody>
@@ -272,17 +280,26 @@ export default function ImportPage() {
           {preview.contacts.length > 8 && <p className="mt-2 text-sm text-muted">and {preview.contacts.length - 8} more</p>}
           {preview.rejected.length > 0 && (
             <details className="mt-3 text-sm">
-              <summary className="cursor-pointer font-medium">{plural(preview.rejected.length, 'row')} left out, no email address</summary>
+              <summary className="cursor-pointer font-medium">{plural(preview.rejected.length, 'row')} left out, {vendors ? 'only a name in them' : 'no email address'}</summary>
               <ul className="mt-2 space-y-1 text-muted">{preview.rejected.slice(0, 50).map((r) => <li key={r.row}>{layout ? '' : `Row ${r.row}: `}{r.value || 'blank'}</li>)}</ul>
             </details>
           )}
+          {vendors && (
+            <label className="mt-5 block max-w-md text-sm">
+              <span className="mb-1 block font-medium">What are these vendors for?</span>
+              <select className={inputCls} value={group} onChange={(e) => setGroup(e.target.value as Group)}>
+                <option value="" disabled>Pick one…</option>
+                {GROUPS.map((g) => <option key={g} value={g}>{GROUP_LABEL[g]}</option>)}
+              </select>
+            </label>
+          )}
           <label className="mt-5 block max-w-md text-sm">
             <span className="mb-1 block font-medium">Name this sheet</span>
-            <input className={inputCls} maxLength={60} placeholder={kind === 'SPONSOR' ? 'Fall sponsors' : 'UTD faculty'} value={name} onChange={(e) => setName(e.target.value)} />
+            <input className={inputCls} maxLength={60} placeholder={{ FACULTY: 'UTD faculty', SPONSOR: 'Fall sponsors', LOGISTICS: 'Food vendors 2027' }[kind]} value={name} onChange={(e) => setName(e.target.value)} />
             <span className="mt-1 block text-muted">It gets its own tab on Contacts. Use the name of a sheet you already have to add to it.</span>
           </label>
           <div className="mt-5 flex flex-wrap items-center gap-4">
-            <Button disabled={busy || !name.trim()} onClick={doImport}>{busy ? 'Importing…' : `Import ${plural(preview.contacts.length, 'contact')}`}</Button>
+            <Button disabled={busy || !name.trim() || (vendors && !group)} onClick={doImport}>{busy ? 'Importing…' : `Import ${plural(preview.contacts.length, 'contact')}`}</Button>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={updateExisting} onChange={(e) => setUpdate(e.target.checked)} /> Update POC, status and notes on contacts already in SPARK
             </label>
@@ -293,6 +310,7 @@ export default function ImportPage() {
                 {plural(result.summary.imported, 'new contact')} added, {result.summary.updated} updated.
                 {result.summary.undeliverable > 0 && ` ${result.summary.undeliverable} marked as bad addresses because the domain can't receive email.`}{result.summary.notOnTeam.length > 0 && ` ${result.summary.notOnTeam.join(', ')} can't be POC because they are not on ${TEAM[kind].name}.`} <Link href="/contacts" className="font-medium underline underline-offset-2">Go to contacts</Link>
               </Notice>
+              {result.overlap.length > 0 && <div className="mt-2"><Notice>Industry already has {result.overlap.join(', ')}. Open them here to see who to check with before you reach out.</Notice></div>}
             </div>
           )}
         </Section>

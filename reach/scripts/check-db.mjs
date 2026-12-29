@@ -72,7 +72,7 @@ try {
   await step('SPARK shows your contacts to an admin', async () => {
     const cookie = `next-auth.session-token=${await encode({ token: { email: admin.email }, secret })}`;
     let seen = 0;
-    for (const kind of ['SPONSOR', 'FACULTY']) seen += (await (await get(`/api/contacts?kind=${kind}`, cookie)).json()).data.total;
+    for (const kind of ['SPONSOR', 'FACULTY', 'LOGISTICS']) seen += (await (await get(`/api/contacts?kind=${kind}`, cookie)).json()).data.total;
     const want = await prisma.contact.count({ where: { status: { not: 'DUPLICATE' } } });
     need(seen === want, `it shows ${seen} of ${want}`);
     const signedIn = async (c) => !(await (await get('/', c)).text()).includes('Sign in with Google');

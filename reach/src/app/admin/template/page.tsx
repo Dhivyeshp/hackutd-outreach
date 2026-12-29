@@ -12,6 +12,7 @@ import { useKind } from '@/components/KindContext';
 import { contentFor, type Variant } from '@/lib/ab';
 import { composeEmail } from '@/lib/compose';
 import { lintTemplate } from '@/lib/linter';
+import { VendorTemplates } from '@/components/VendorTemplates';
 
 interface Campaign {
   subject: string;
@@ -55,6 +56,11 @@ const FIELDS = {
 
 export default function TemplatePage() {
   const { kind } = useKind();
+  return kind === 'LOGISTICS' ? <VendorTemplates /> : <QueueTemplate kind={kind} />;
+}
+
+/** The template the queue sends, with its A/B test and sending rules. */
+function QueueTemplate({ kind }: { kind: 'FACULTY' | 'SPONSOR' }) {
   const [c, setC] = useState<Campaign | null>(null);
   const [sample, setSample] = useState<Sample>(FALLBACK_SAMPLES.FACULTY);
   const [version, setVersion] = useState<Variant>('A');
