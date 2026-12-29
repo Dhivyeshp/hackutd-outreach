@@ -17,6 +17,7 @@ import { SnoozePicker } from './Snooze';
 import { Dot, TagPicker } from './Tags';
 import { NoTeam } from './NoTeam';
 import { Toast } from './Toast';
+import { UpdateBar } from './UpdateBar';
 import { useNews } from './useNews';
 import { Tour, wasClosed } from './Tour';
 import { TEAM, type Kind } from '@/lib/kind';
@@ -301,6 +302,7 @@ function Frame({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex h-dvh flex-col bg-[#f6f8fc]">
+      <UpdateBar />
       {user.viewed && <Viewing user={user} />}
       <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2 md:hidden">
         <button type="button" aria-label="Menu" className="p-1.5" onClick={() => drawer.current?.showModal()}><Glyph name="menu" /></button>

@@ -4,6 +4,8 @@ import path from 'node:path';
 const nextConfig: NextConfig = {
   turbopack: { root: path.resolve(__dirname) },
   poweredByHeader: false,
+  // Which release a page came from, so one left open can tell when there is a newer one (lib/new-version.ts).
+  env: { SPARK_BUILD: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ?? '' },
   // Prisma ships engines for every database and for edge hosting. We only use the native Postgres one, and Vercel stores a copy per deployment.
   outputFileTracingExcludes: { '/**': ['node_modules/@prisma/client/runtime/*wasm*', 'node_modules/.prisma/client/*wasm*'] },
   async headers() {
