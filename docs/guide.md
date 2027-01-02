@@ -41,7 +41,7 @@ HackUTD organizers send personalized outreach emails to their assigned contacts 
 - **Organizers** sign in and click **Connect Gmail** once.
 - **Teams:** everyone is on Marketing (faculty), Industry (sponsors) or both, and sees nothing from a team they aren't on: no contacts, emails, chats, notices or counts. The server checks this on every request. Someone on no team only sees a page telling them to ask a lead.
 - **Team leads** run one team: they import, assign, edit the template, approve and see results for the team they lead. **Super admins** see and run every team, plus the Team page, where each person's access is set.
-- On **Contacts**, tick people or type a number like 50 and press **Select**, then **Email these 50**. Each email goes out from that contact's POC. A lead can send for everyone on their team; an organizer can send only to their own contacts.
+- On **Contacts**, tick people or type a number like 50 and press **Select**, then **Email these 50**. Each email goes out from that contact's POC. A lead can send for everyone on their team; an organizer can send only to their own contacts. Hold Shift while ticking to pick a range. **Change status to…** and, for leads, **Change POC to…** act on everyone picked. People SPARK already emailed are left out of a change to **Not contacted**.
 - The first emails of a send go out straight away. The cron below sends the rest.
 - A cron hits `/api/cron/send` every 15 minutes from 8am to 7pm. Each organizer inside their 8am-7pm window sends a small batch (8-16s random gaps, about 22 per run, so roughly 90 an hour each).
 - A cron hits `/api/cron/track` every 30 minutes from 8am to 7pm to detect replies, bounces and opt-outs.
@@ -458,6 +458,8 @@ A contact's conversation can be archived or deleted without losing track of them
 - If someone's Gmail has to be connected again, they are told once and SPARK keeps trying for a week. After that the email stays in All mail. Nobody else's are held up.
 
 **New email:** add contacts by name, or type a number like 50 to add that many people nobody has emailed yet. You see the filled-in template before anything goes, and a POC's request still goes to their lead first.
+
+**See the template first:** **Use the template** in the new-email window shows the email with made-up details, then each picked person's own, with arrows to go through them.
 
 **Write your own email:** **Write my own** in the same window takes up to 25 people in To, plus Cc and Bcc. At most one of them can be a contact nobody has emailed yet, because it counts as that contact's first email. **Signature** in the account menu is kept in `Setting` (`signature:<user id>`) and goes under new emails and replies, unless **Leave out** is clicked; templates and follow-ups keep their own ending.
 

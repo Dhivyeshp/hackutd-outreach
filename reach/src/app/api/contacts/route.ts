@@ -147,7 +147,9 @@ export const PATCH = handle(async (req: Request) => {
     if (!res.count) throw new HttpError(409, 'Nothing changed. Once someone is emailed their POC stays the same, because replies go to that inbox.');
     if (!Object.keys(fields).length) return ok({ updated: res.count });
   }
-  const res = Object.keys(fields).length ? await prisma.contact.updateMany({ where, data: fields }) : { count: 0 };
+  // Many at once may hold people SPARK did email, and "Not contacted" would be wrong for them.
+  const unsent: Prisma.ContactWhereInput = fields.stage === 'NEW' && ids.length > 1 ? { sentAt: null } : {};
+  const res = Object.keys(fields).length ? await prisma.contact.updateMany({ where: { AND: [where, unsent] }, data: fields }) : { count: 0 };
   // Marking someone Confirmed or Rejected also pulls any email still waiting for them.
   if (fields.stage && ['CONFIRMED', 'REJECTED', 'INTERESTED'].includes(fields.stage)) {
     await prisma.contact.updateMany({ where: { AND: [where, { status: { in: ['IN_REVIEW', 'QUEUED'] } }] }, data: { status: 'PENDING', batchId: null } });

@@ -126,6 +126,8 @@ export function ContactSheet() {
   const [sending, setSending] = useState(false);
   // Only the newest request may fill the table, or a slow earlier search could overwrite it.
   const latest = useRef(0);
+  /** Where a Shift-click picks from. */
+  const anchor = useRef<string | null>(null);
 
   const filters = useCallback(() => new URLSearchParams({ kind, q, stage, owner, sheet, category: group }), [kind, q, stage, owner, sheet, group]);
   const load = useCallback(async () => {
@@ -221,6 +223,17 @@ export function ContactSheet() {
     for (const id of ids) if (on) next.add(id); else next.delete(id);
     setPicked(next);
   };
+  /** Shift picks everything between this row and the last one clicked, like in Gmail. */
+  const tick = (id: string, on: boolean, range: boolean) => {
+    const from = range ? rows.findIndex((r) => r.id === anchor.current) : -1;
+    const to = rows.findIndex((r) => r.id === id);
+    toggle(from < 0 ? [id] : rows.slice(Math.min(from, to), Math.max(from, to) + 1).map((r) => r.id), on);
+    anchor.current = id;
+  };
+  const restage = (to: Stage) => {
+    if (picked.size > 1 && !window.confirm(`Change ${picked.size} contacts to ${STAGE_LABEL[to]}?`)) return;
+    void save([...picked], { stage: to });
+  };
   const pages = Math.ceil(data.total / data.pageSize);
   const companies = byCompany(kind);
   /** Some vendors have no address, so they go by name. */
@@ -299,6 +312,10 @@ export function ContactSheet() {
                 <option value="none">No POC</option>
               </select>
             )}
+            <select className={bare} aria-label="Change status of selected" value="" disabled={picked.size > 500} onChange={(e) => restage(e.target.value as Stage)}>
+              <option value="" disabled>Change status to…</option>
+              {STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
+            </select>
             <span className="font-bold tabular-nums">{picked.size} picked</span>
             {isAuto(kind) && <Button className="!h-8" onClick={() => setSending(true)}>Email {picked.size}</Button>}
           </div>
@@ -346,8 +363,8 @@ export function ContactSheet() {
               return (
                 <tr key={r.id} className={picked.has(r.id) ? 'picked' : ''}>
                   <td className="num">
-                    <label className="flex h-8 cursor-pointer items-center justify-center gap-1.5">
-                      <input type="checkbox" aria-label={`Select ${called(r)}`} checked={picked.has(r.id)} onChange={(e) => toggle([r.id], e.target.checked)} />
+                    <label title="Hold Shift to pick a range" className="flex h-8 cursor-pointer select-none items-center justify-center gap-1.5">
+                      <input type="checkbox" aria-label={`Select ${called(r)}`} checked={picked.has(r.id)} onChange={(e) => tick(r.id, e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} />
                       <span aria-hidden className="w-5 text-left tabular-nums">{page * data.pageSize + i + 1}</span>
                     </label>
                   </td>
