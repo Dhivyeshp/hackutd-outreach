@@ -1,0 +1,35 @@
+name: Watch
+
+# Asks the live site five times a day whether it is up and its scheduled jobs are working.
+# A failure emails whoever last changed the schedule below. GitHub turns schedules off after 60 days without a commit, and emails first.
+on:
+  schedule:
+    # 9:22am to 5:22pm Central in winter, an hour later in summer. Just after the send job, while the database is awake anyway.
+    - cron: '22 15,17,19,21,23 * * *'
+  workflow_dispatch:
+    inputs:
+      drill:
+        description: Fail on purpose, to see that the email arrives
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: SPARK is up, and emails are going out
+        env:
+          SITE: https://reach-wheat.vercel.app
+          DRILL: ${{ inputs.drill }}
+        run: |
+          if [ "$DRILL" = true ]; then echo "::error::This is a drill. SPARK is fine."; exit 1; fi
+          for try in 1 2 3; do
+            code=$(curl -s -m 30 -o said.json -w '%{http_code}' "$SITE/api/health" || true)
+            if [ "$code" = 200 ]; then echo "All good"; exit 0; fi
+            sleep 20
+          done
+          jq -r '.problems[]' said.json 2>/dev/null | sed 's/^/::error::/' | grep . || echo "::error::SPARK isn't answering ($code). Look at the newest deployment on Vercel"
+          exit 1

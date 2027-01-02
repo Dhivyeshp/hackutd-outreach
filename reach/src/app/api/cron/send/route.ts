@@ -11,8 +11,11 @@ const run = cronHandler('send', async () => {
   const [tick, scheduled, snoozed] = await Promise.allSettled([runSendTick(), sendDue(), wakeDue()]);
   if (scheduled.status === 'rejected') process.stderr.write(`scheduled emails failed: ${String(scheduled.reason)}\n`);
   if (snoozed.status === 'rejected') process.stderr.write(`snoozed emails failed: ${String(snoozed.reason)}\n`);
+  // All three had their turn. One that broke makes the run a failed one.
   if (tick.status === 'rejected') throw tick.reason;
-  return { ...tick.value, scheduled: scheduled.status === 'fulfilled' ? scheduled.value : null, snoozed: snoozed.status === 'fulfilled' ? snoozed.value : null };
+  if (scheduled.status === 'rejected') throw scheduled.reason;
+  if (snoozed.status === 'rejected') throw snoozed.reason;
+  return { ...tick.value, scheduled: scheduled.value, snoozed: snoozed.value };
 });
 
 export { run as GET, run as POST };

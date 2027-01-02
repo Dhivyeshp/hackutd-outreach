@@ -2,7 +2,7 @@ import { after } from 'next/server';
 import { requireCron } from './auth';
 import { handle, ok } from './http';
 import { jobDue } from './scheduler';
-import { recordCronRun, type JobName } from './settings';
+import { recordCronOk, recordCronRun, type JobName } from './settings';
 
 /**
  * Build a cron route handler. External schedulers (cron-job.org) give up after ~30s, but a send tick takes
@@ -15,11 +15,16 @@ export function cronHandler<T>(name: JobName, run: () => Promise<T>) {
     const wait = new URL(req.url).searchParams.get('wait') === '1';
     if (!wait && !jobDue(name, new Date())) return ok({ accepted: false, job: name, reason: 'Not due yet' }, { status: 202 });
     await recordCronRun(name);
-    if (wait) return ok(await run());
+    const work = async () => {
+      const result = await run();
+      await recordCronOk(name);
+      return result;
+    };
+    if (wait) return ok(await work());
 
     after(async () => {
       try {
-        await run();
+        await work();
       } catch (err) {
         process.stderr.write(`cron ${name} failed: ${err instanceof Error ? err.stack : String(err)}\n`);
       }

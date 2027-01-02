@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { autoKindSchema } from '@/lib/kind-schema';
+import { kindSchema } from '@/lib/kind-schema';
 import { requireAdmin, requireUser } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import type { Campaign } from '@prisma/client';
@@ -7,7 +7,7 @@ import { abActive, type Variant } from '@/lib/ab';
 import { abReport } from '@/lib/ab-stats';
 import { getCampaign } from '@/lib/engine';
 import { HttpError, handle, ok, parseBody } from '@/lib/http';
-import { campaignIdFor, parseKind, type Kind } from '@/lib/kind';
+import { campaignIdFor, isAuto, parseKind, type Kind } from '@/lib/kind';
 import { PROJECT_QUOTA_PAUSE_UNITS } from '@/lib/limits';
 import { assertSeen } from '@/lib/resume';
 import { assertLead } from '@/lib/roles';
@@ -16,7 +16,7 @@ import { allOrganizerStats } from '@/lib/stats';
 
 const action = z.object({
   action: z.enum(['pause_all', 'resume_all', 'resolve_alerts', 'pause_team', 'resume_team']),
-  kind: autoKindSchema.optional(),
+  kind: kindSchema.optional(),
   /** How many waiting emails the person was shown before they resumed. */
   seen: z.number().int().min(0).optional(),
 });
@@ -90,6 +90,7 @@ export const POST = handle(async (req: Request) => {
   if (a === 'pause_team' || a === 'resume_team') {
     if (!kind) throw new HttpError(400, 'Which team?');
     assertLead(user, kind);
+    if (!isAuto(kind)) throw new HttpError(400, "This team doesn't send automatic emails");
     if (a === 'resume_team') await assertSeen({ scope: 'team', kind }, seen);
     await getCampaign(kind);
     await prisma.campaign.update({ where: { id: campaignIdFor(kind) }, data: { active: a === 'resume_team' } });

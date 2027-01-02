@@ -228,6 +228,8 @@ Two separate things. **Status** is the relationship, like the sheet's Status col
 
 If **Sent mail** shows a red scheduler warning, cron-job.org has stopped calling SPARK.
 
+**Alerts.** `.github/workflows/watch.yml` asks `/api/health` five times a day, and GitHub emails whoever last changed its schedule when the site is down, the database can't be reached, cron-job.org stopped calling, or a job fails every time. Each run that fails sends another email until it is fixed. To test it: GitHub > Actions > Watch > Run workflow, and tick the drill. GitHub turns schedules off after 60 days without a commit and emails first: press **Enable workflow** there to keep it. `/api/health` reads the database at most once every ten minutes and never at night.
+
 ## Install and notifications
 
 **Download for Mac** and **Download for Windows** are on the landing page and in the menu. Both lead to `/download`, which starts the download by itself and shows how to open the app. It fetches `SPARK.dmg` or `SPARK-Setup.exe` from the newest GitHub release. The app (`desktop/`, Electron) shows the live site in its own window, so changes to SPARK reach it without a new download. Google doesn't allow signing in inside an app, so the app opens the person's browser and gets a code back that works once, for one minute, only for the app that asked.

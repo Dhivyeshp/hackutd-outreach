@@ -11,6 +11,6 @@ const isApp = (agent: string | null): boolean => /\bElectron\//.test(agent ?? ''
 export const needsApp = (agent: string | null, env: Record<string, string | undefined> = process.env): boolean =>
   env.NODE_ENV === 'production' && env.SPARK_BROWSER !== 'on' && !isStaging(env) && !isApp(agent);
 
-/** What a browser still gets: the front page, the download, signing in for the app, and the scheduled jobs. */
-const OPEN = [/^\/$/, /^\/download$/, /^\/desktop\//, /^\/api\/(auth|desktop|cron)\//];
+/** What a browser still gets: the front page, the download, signing in for the app, the scheduled jobs and whether they work. */
+const OPEN = [/^\/$/, /^\/download$/, /^\/desktop\//, /^\/api\/(auth|desktop|cron)\//, /^\/api\/health$/];
 export const openToBrowsers = (path: string): boolean => OPEN.some((p) => p.test(path));

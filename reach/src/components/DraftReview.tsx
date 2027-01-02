@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/client-api';
-import { KIND_LABEL } from '@/lib/kind';
+import { isAuto, KIND_LABEL, TEAM, type Kind } from '@/lib/kind';
 import { useKind } from './KindContext';
 import { Facts, KeyButton, Letter, Mailbox, useKeys } from './Mailbox';
 import { BackButton } from './ThreadBar';
@@ -36,8 +36,13 @@ interface Page {
   drafts: Draft[];
 }
 
+/** Logistics writes its emails by hand, so there are never drafts to read for it. */
 export function DraftReview() {
   const { kind } = useKind();
+  return isAuto(kind) ? <Drafts kind={kind} /> : <p className="p-6 text-sm text-muted">{TEAM[kind].name} writes its emails by hand, so there are no drafts to review.</p>;
+}
+
+function Drafts({ kind }: { kind: Kind }) {
   const [view, setView] = useState<View>('drafts');
   const [page, setPage] = useState<Page | null>(null);
   const [busy, setBusy] = useState(false);

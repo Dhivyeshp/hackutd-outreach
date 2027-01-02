@@ -31,6 +31,9 @@ try {
   await opens('/api/cron/send?wait=1', 401);
   for (const job of ['send', 'track']) await opens(`/api/cron/${job}?wait=1`, 200, { headers: { authorization: 'Bearer smoke-cron' } });
 
+  const health = JSON.parse((await opens('/api/health', 200, { agent: WEB })).text);
+  check('the jobs that just ran count as working', health.ok && !health.problems.length, JSON.stringify(health));
+
   for (const path of ['/', '/contacts', '/todo', '/review', '/activity', '/admin', '/admin/approvals', '/admin/template', '/admin/organizers', '/admin/import']) await opens(path, 200, { as: 'boss' });
   for (const path of ['/', '/contacts', '/todo', '/activity']) await opens(path, 200, { as: 'poc' });
   await opens('/api/contacts?kind=FACULTY', 403, { as: 'lead' });
@@ -47,6 +50,9 @@ try {
   await db.contact.deleteMany({ where: { kind: 'LOGISTICS' } });
   for (const path of ['/', '/contacts', '/todo', '/admin', '/admin/approvals', '/admin/template', '/admin/import', '/api/admin/starters', '/api/contacts?kind=LOGISTICS']) await opens(path, 200, { as: 'vendors' });
   await opens('/api/contacts?kind=SPONSOR', 403, { as: 'vendors' });
+  // Results sends the open team along, whichever it is.
+  await opens('/api/admin/stats', 200, { as: 'boss', body: { action: 'resolve_alerts', kind: 'LOGISTICS' } });
+  await opens('/api/admin/stats', 400, { as: 'boss', body: { action: 'resume_team', kind: 'LOGISTICS' } });
   const { id } = (await opens('/api/contacts', 201, { as: 'vendors', body: { company: 'Smoke Tacos', category: 'FOOD', phone: '469-555-0100' } })).json();
   await opens(`/c/${id}`, 200, { as: 'vendors' });
   await opens(`/api/contacts/${id}`, 200, { as: 'vendors', body: { action: 'called' } });

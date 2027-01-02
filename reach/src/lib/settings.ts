@@ -109,6 +109,9 @@ export type JobName = 'send' | 'track';
 /** Stamped only when the outside scheduler calls in, so a dead scheduler shows up even while people use the app. */
 export const recordCronRun = (name: JobName, now = new Date()) => upsertSetting(`cronRun:${name}`, String(now.getTime()));
 
+/** Stamped when a run got to the end, so a job that is called and fails every time shows up too (lib/health.ts). */
+export const recordCronOk = (name: JobName, now = new Date()) => upsertSetting(`cronOk:${name}`, String(now.getTime()));
+
 export async function lastCronRun(name: JobName): Promise<Date | null> {
   const v = await getSetting(`cronRun:${name}`);
   return v ? new Date(Number(v)) : null;

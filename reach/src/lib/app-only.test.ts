@@ -17,7 +17,7 @@ describe('app only', () => {
     expect(needsApp(CHROME, { ...live, SPARK_BROWSER: 'on' })).toBe(false);
   });
   it('opens only the front door to browsers', () => {
-    for (const p of ['/', '/download', '/desktop/login', '/desktop/gmail', '/api/auth/callback/google', '/api/desktop/code', '/api/cron/send']) expect(openToBrowsers(p), p).toBe(true);
-    for (const p of ['/contacts', '/c/abc', '/admin', '/activity', '/review', '/api/contacts', '/api/contacts/x/thread', '/api/push/recent', '/api/authx/y', '/downloads']) expect(openToBrowsers(p), p).toBe(false);
+    for (const p of ['/', '/download', '/desktop/login', '/desktop/gmail', '/api/auth/callback/google', '/api/desktop/code', '/api/cron/send', '/api/health']) expect(openToBrowsers(p), p).toBe(true);
+    for (const p of ['/contacts', '/c/abc', '/admin', '/activity', '/review', '/api/contacts', '/api/contacts/x/thread', '/api/push/recent', '/api/authx/y', '/downloads', '/api/health/x']) expect(openToBrowsers(p), p).toBe(false);
   });
 });
