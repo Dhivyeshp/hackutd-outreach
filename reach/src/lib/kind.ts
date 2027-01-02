@@ -3,7 +3,7 @@ export type Kind = (typeof KINDS)[number];
 
 /** The lists the queue may email by itself. Logistics writes to its vendors by hand, so nothing of theirs is ever queued. */
 export const AUTO_KINDS = ['FACULTY', 'SPONSOR'] as const satisfies readonly Kind[];
-export const isAuto = (kind: Kind): boolean => (AUTO_KINDS as readonly Kind[]).includes(kind);
+export const isAuto = (kind: Kind): kind is (typeof AUTO_KINDS)[number] => (AUTO_KINDS as readonly Kind[]).includes(kind);
 
 export const KIND_LABEL: Record<Kind, string> = { FACULTY: 'Faculty', SPONSOR: 'Sponsors', LOGISTICS: 'Vendors' };
 

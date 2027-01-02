@@ -5,6 +5,7 @@ import { api } from '@/lib/client-api';
 import { isAuto, KIND_ADJ } from '@/lib/kind';
 import { useKind } from './KindContext';
 import { SendDialog } from './SendDialog';
+import { TemplatePreview } from './TemplatePreview';
 import { Button, plural, Tabs } from './ui';
 import { Write } from './Write';
 
@@ -107,7 +108,7 @@ function FromTemplate({ preview }: { preview: (ids: string[]) => void }) {
   }
 
   return (
-    <div onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ids.length) preview(ids); }}>
+    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ids.length) preview(ids); }}>
       <div className="relative border-b border-line px-5 py-3">
         <div className="flex max-h-32 flex-wrap items-center gap-1.5 overflow-y-auto">
           <label htmlFor="compose-to" className="mr-1 text-muted">To</label>
@@ -160,7 +161,7 @@ function FromTemplate({ preview }: { preview: (ids: string[]) => void }) {
           </ul>
         )}
       </div>
-      <div className="min-h-44 space-y-4 px-5 py-4">
+      <div className="min-h-44 flex-1 space-y-4 overflow-y-auto px-5 py-4">
         {lead && <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void addMany(); }}>
           <label htmlFor="compose-count">Or add</label>
           <input id="compose-count" type="number" min={1} max={500} value={count} onChange={(e) => setCount(e.target.value)} className="h-8 w-16 rounded-[3px] border border-zinc-300 px-2" />
@@ -169,10 +170,11 @@ function FromTemplate({ preview }: { preview: (ids: string[]) => void }) {
         </form>}
         {query.length >= 2 && !options.length && found.length > 0 && <p className="text-muted">Anyone matching that has already been emailed. Find them with Search to write in their conversation.</p>}
         {hint && <p role="alert">{hint}</p>}
-        <p className="text-muted">Each person gets the {KIND_ADJ[kind].toLowerCase()} template with their own details filled in, from their POC&apos;s inbox. You see it before anything goes out.</p>
+        <p className="text-muted">Each person gets the {KIND_ADJ[kind].toLowerCase()} template with their own details filled in, from their POC&apos;s inbox. Nothing goes out until you confirm on the next screen.</p>
+        <TemplatePreview ids={ids} />
       </div>
-      <div className="flex items-center gap-4 px-5 pb-4">
-        <Button disabled={!ids.length} onClick={() => preview(ids)}>{ids.length > 1 ? `Preview ${ids.length} emails` : 'Preview email'}</Button>
+      <div className="flex items-center gap-4 border-t border-line px-5 py-3">
+        <Button disabled={!ids.length} onClick={() => preview(ids)}>{ids.length > 1 ? `Continue with ${ids.length} emails` : 'Continue'}</Button>
       </div>
     </div>
   );

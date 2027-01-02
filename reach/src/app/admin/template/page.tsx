@@ -12,6 +12,7 @@ import { useKind } from '@/components/KindContext';
 import { contentFor, type Variant } from '@/lib/ab';
 import { composeEmail } from '@/lib/compose';
 import { lintTemplate } from '@/lib/linter';
+import { EXAMPLES } from '@/lib/samples';
 import { VendorTemplates } from '@/components/VendorTemplates';
 
 interface Campaign {
@@ -43,11 +44,6 @@ interface Sample {
   email: string;
 }
 
-const FALLBACK_SAMPLES: Record<'FACULTY' | 'SPONSOR', Sample> = {
-  FACULTY: { name: 'Dr. Jane Smith', title: 'Associate Professor', department: 'Computer Science', uni: 'Example University', email: 'jane@example.edu' },
-  SPONSOR: { name: '', title: '', department: '', uni: '', company: 'Example Corp', industry: 'Software', website: 'https://example.com', location: 'Dallas', email: 'partnerships@example.com' },
-};
-
 // Which Campaign fields hold the subject, text and HTML of each version.
 const FIELDS = {
   A: { subject: 'subject', body: 'body', html: 'htmlBody' },
@@ -62,7 +58,7 @@ export default function TemplatePage() {
 /** The template the queue sends, with its A/B test and sending rules. */
 function QueueTemplate({ kind }: { kind: 'FACULTY' | 'SPONSOR' }) {
   const [c, setC] = useState<Campaign | null>(null);
-  const [sample, setSample] = useState<Sample>(FALLBACK_SAMPLES.FACULTY);
+  const [sample, setSample] = useState<Sample>(EXAMPLES.FACULTY);
   const [version, setVersion] = useState<Variant>('A');
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
@@ -77,7 +73,7 @@ function QueueTemplate({ kind }: { kind: 'FACULTY' | 'SPONSOR' }) {
       .then((d) => {
         setC(d.campaign);
         setFiles(d.files);
-        setSample(d.sample ?? FALLBACK_SAMPLES[kind]);
+        setSample(d.sample ?? EXAMPLES[kind]);
       })
       .catch((e: Error) => setError(e.message));
   }, [kind]);

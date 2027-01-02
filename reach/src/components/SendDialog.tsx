@@ -8,7 +8,7 @@ import { EmailPreview } from './EmailPreview';
 import { useKind } from './KindContext';
 import { Button, Notice, Status, Tabs, inputCls, plural } from './ui';
 
-interface Preview {
+export interface Preview {
   variant: 'A' | 'B';
   to: string;
   from: string;
@@ -27,7 +27,7 @@ interface Plan {
   attachments: string[];
 }
 
-const SKIP_TEXT: Record<SkipReason, string> = {
+export const SKIP_TEXT: Record<SkipReason, string> = {
   in_review: 'already waiting for approval',
   already_sent: 'already emailed or queued from SPARK',
   already_contacted: 'marked Reached out or Ghosted',

@@ -13,6 +13,7 @@ import { HttpError, handle, ok, parseBody } from '@/lib/http';
 import { isAuto } from '@/lib/kind';
 import { templateFileNames } from '@/lib/mail-files';
 import { pushToLeads, pushToSenders } from '@/lib/push';
+import { EXAMPLES } from '@/lib/samples';
 import { assertTeam, visibleTo } from '@/lib/roles';
 import { senderOf } from '@/lib/sender';
 import { senderState } from '@/lib/senders';
@@ -23,18 +24,26 @@ export const maxDuration = 300;
 
 const schema = z.object({
   kind: kindSchema.default('FACULTY'),
-  ids: z.array(z.string().min(1)).min(1).max(500),
+  ids: z.array(z.string().min(1)).max(500),
   includeContacted: z.boolean().default(false),
   name: z.string().trim().max(80).default(''),
   /** Work out who gets it, from whom, and what it looks like, without queueing anything. */
   dryRun: z.boolean().default(true),
-});
+}).refine((d) => d.ids.length > 0 || d.dryRun, { message: 'Pick someone first' });
 
 /** Send the template to exactly these contacts, each from its own POC's Gmail. A POC's send waits for a lead first. */
 export const POST = handle(async (req: Request) => {
   const user = await requireUser();
   const { kind, ids, includeContacted, name, dryRun } = await parseBody(req, schema);
   assertTeam(user, kind);
+  // Nobody picked yet: what the template looks like, with made-up details.
+  if (!ids.length) {
+    if (!isAuto(kind)) throw new HttpError(400, 'Pick someone first');
+    const campaign = await getCampaign(kind);
+    const someone = EXAMPLES[kind];
+    const as = (variant: 'A' | 'B') => ({ variant, to: someone.email, from: user.email, ...composeEmail(contentFor(campaign, variant), someone, senderOf(user)) });
+    return ok({ previews: abActive(campaign) ? [as('A'), as('B')] : [as('A')], attachments: await templateFileNames(kind) });
+  }
   const [contacts, campaign, global] = await Promise.all([
     prisma.contact.findMany({ where: { AND: [{ id: { in: ids }, kind }, visibleTo(user)] }, include: { assignedTo: true } }),
     getCampaign(kind),
