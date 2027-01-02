@@ -314,6 +314,16 @@ describe('Logistics', () => {
     expect(db.state.writes.map((w) => (w.args.where as { AND: object[] }).AND[1])).toEqual([{ id: { in: ['acme'] }, kind: 'LOGISTICS' }]);
     expect((await patch(cory, 'taco', { checks: ['made up'] })).status).toBe(400);
   });
+  it('leaves emailed people out when many go back to Not contacted, not when it is one person', async () => {
+    const wheres = () => JSON.stringify(db.state.writes.map((w) => w.args.where));
+    db.state.writes = [];
+    await call(ian, contacts.PATCH, '/contacts', { ids: ['acme', 'other'], stage: 'NEW' }, 'PATCH');
+    expect(wheres()).toContain('"sentAt":null');
+    db.state.writes = [];
+    await call(ian, contacts.PATCH, '/contacts', { ids: ['acme'], stage: 'NEW' }, 'PATCH');
+    await call(ian, contacts.PATCH, '/contacts', { ids: ['acme', 'other'], stage: 'GHOSTED' }, 'PATCH');
+    expect(wheres()).not.toContain('sentAt');
+  });
   it('adds a vendor by hand once, and never takes over an address another team has', async () => {
     expect((await add(cory, {})).status).toBe(201);
     expect((await add(cory, { company: 'taco stand' })).status).toBe(409);

@@ -13,7 +13,7 @@ export interface MailItem {
   off?: boolean;
 }
 
-/** Single-letter shortcuts, ignored while typing, in a dropdown, or with a dialog open. */
+/** Single-letter shortcuts, ignored while typing, in a dropdown or menu, in the new-email window, or with a dialog open. */
 export function useKeys(keys: Record<string, (() => void) | undefined>) {
   const latest = useRef(keys);
   useEffect(() => {
@@ -22,7 +22,7 @@ export function useKeys(keys: Record<string, (() => void) | undefined>) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || el.closest('input:not([type=checkbox]), textarea, select, dialog, [contenteditable]')) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || el.closest('input:not([type=checkbox]), textarea, select, dialog, [contenteditable], [role=menu], .compose')) return;
       // Enter on a focused link or button already does something.
       if (e.key === 'Enter' && el.closest('a, button')) return;
       const run = latest.current[e.key.toLowerCase()];

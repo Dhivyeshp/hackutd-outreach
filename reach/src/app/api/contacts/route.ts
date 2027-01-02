@@ -148,8 +148,8 @@ export const PATCH = handle(async (req: Request) => {
     if (!Object.keys(fields).length) return ok({ updated: res.count });
   }
   // Many at once may hold people SPARK did email, and "Not contacted" would be wrong for them.
-  const unsent: Prisma.ContactWhereInput = fields.stage === 'NEW' && ids.length > 1 ? { sentAt: null } : {};
-  const res = Object.keys(fields).length ? await prisma.contact.updateMany({ where: { AND: [where, unsent] }, data: fields }) : { count: 0 };
+  const picked: Prisma.ContactWhereInput = fields.stage === 'NEW' && ids.length > 1 ? { AND: [where, { sentAt: null }] } : where;
+  const res = Object.keys(fields).length ? await prisma.contact.updateMany({ where: picked, data: fields }) : { count: 0 };
   // Marking someone Confirmed or Rejected also pulls any email still waiting for them.
   if (fields.stage && ['CONFIRMED', 'REJECTED', 'INTERESTED'].includes(fields.stage)) {
     await prisma.contact.updateMany({ where: { AND: [where, { status: { in: ['IN_REVIEW', 'QUEUED'] } }] }, data: { status: 'PENDING', batchId: null } });
