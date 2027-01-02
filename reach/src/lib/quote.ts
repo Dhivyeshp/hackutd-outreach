@@ -4,11 +4,10 @@ import type { GmailClient } from './gmail';
 import { headerValue, isPicture, partsOf, readableText, type MessagePart } from './gmail-parse';
 import { HttpError } from './http-error';
 import type { MimeFile } from './mime';
-import { letterHtml, letterText, quoteUnder } from './letter';
+import { letter, quoteUnder, type Letter } from './letter';
 import { escapeHtml } from './template';
 
 interface Message { id?: string | null; internalDate?: string | null; payload?: MessagePart | null }
-export interface Letter { text: string; html: string }
 
 /** Longer than this goes along as plain text, so a reply never grows without end. */
 const MAX_QUOTE = 200_000;
@@ -30,21 +29,23 @@ export function innerHtml(payload: MessagePart | null | undefined): string {
 const plainHtml = (text: string) => `<div>${escapeHtml(text).replace(/\r?\n/g, '<br>')}</div>`;
 
 /** Your words with the email they answer under them, the way every mail program does it. People added later can then follow. */
-export function withQuote(text: string, m: Message, timeZone: string): Letter {
+export function withQuote(words: string | Letter, m: Message, timeZone: string): Letter {
+  const own = typeof words === 'string' ? letter(words) : words;
   const said = readableText(m.payload).replace(/\r\n/g, '\n').trimEnd();
   const line = `On ${when(m, timeZone)} ${headerValue(m.payload, 'From').replace(/\s+/g, ' ').trim()} wrote:`;
   const inner = innerHtml(m.payload);
   // Pictures inside the text aren't sent along, so they'd only show as broken.
   const html = inner && inner.length <= MAX_QUOTE ? inner.replace(/<img\b[^>]*\bcid:[^>]*>/gi, '') : plainHtml(said.slice(0, MAX_QUOTE));
   return {
-    text: `${letterText(text)}\n\n${line}\n\n${said.slice(0, MAX_QUOTE).split('\n').map((l) => (l.startsWith('>') ? `>${l}` : `> ${l}`)).join('\n')}`,
-    html: quoteUnder(letterHtml(text), `<div dir="ltr" class="gmail_attr">${escapeHtml(line)}<br></div><blockquote class="gmail_quote" style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex">${html}</blockquote>`),
+    text: `${own.text}\n\n${line}\n\n${said.slice(0, MAX_QUOTE).split('\n').map((l) => (l.startsWith('>') ? `>${l}` : `> ${l}`)).join('\n')}`,
+    html: quoteUnder(own.html, `<div dir="ltr" class="gmail_attr">${escapeHtml(line)}<br></div><blockquote class="gmail_quote" style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex">${html}</blockquote>`),
   };
 }
 
 const HEADERS = ['From', 'Date', 'Subject', 'To', 'Cc'] as const;
 /** Someone else's email under your words, with everything that was attached to it. */
-export async function withForward(text: string, gmail: Pick<GmailClient, 'getMessage' | 'getAttachment'>, messageId: string, user: Pick<User, 'timezone'>): Promise<Letter & { files: MimeFile[] }> {
+export async function withForward(words: string | Letter, gmail: Pick<GmailClient, 'getMessage' | 'getAttachment'>, messageId: string, user: Pick<User, 'timezone'>): Promise<Letter & { files: MimeFile[] }> {
+  const own = typeof words === 'string' ? letter(words) : words;
   const m = await gmail.getMessage(messageId);
   const head = HEADERS.map((h) => [h, h === 'Date' ? when(m, user.timezone) : headerValue(m.payload, h).replace(/\s+/g, ' ').trim()] as const).filter(([, v]) => v);
   const said = readableText(m.payload).trimEnd();
@@ -63,8 +64,8 @@ export async function withForward(text: string, gmail: Pick<GmailClient, 'getMes
   }
   const mark = '---------- Forwarded message ---------';
   return {
-    text: [letterText(text), `${mark}\n${head.map(([k, v]) => `${k}: ${v}`).join('\n')}\n\n${said}`].filter(Boolean).join('\n\n'),
-    html: `${letterHtml(text)}<div class="gmail_quote"><div dir="ltr" class="gmail_attr">${mark}<br>${head.map(([k, v]) => `${k}: ${escapeHtml(v)}`).join('<br>')}<br></div><br>${inner || plainHtml(said)}</div>`,
+    text: [own.text, `${mark}\n${head.map(([k, v]) => `${k}: ${v}`).join('\n')}\n\n${said}`].filter(Boolean).join('\n\n'),
+    html: `${own.html}<div class="gmail_quote"><div dir="ltr" class="gmail_attr">${mark}<br>${head.map(([k, v]) => `${k}: ${escapeHtml(v)}`).join('<br>')}<br></div><br>${inner || plainHtml(said)}</div>`,
     files,
   };
 }

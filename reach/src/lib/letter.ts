@@ -57,6 +57,14 @@ export function letterHtml(text: string): string {
 /** The same for a mail program that shows no formatting. */
 export const letterText = (text: string): string => unseen(text.replace(LINK, (_, words: string, url: string) => `${words} <${full(url)}>`));
 
+/** One email, for mail programs with formatting and without. */
+export interface Letter { text: string; html: string }
+export const letter = (text: string): Letter => ({ text: letterText(text), html: letterHtml(text) });
+
+const SIGNED = '<div class="gmail_signature">';
+/** A signature with its own formatting, under what was written. */
+export const signedHtml = (html: string, signature: string): string => `${html}${SIGNED}${signature}</div><br>`;
+
 /** The same for the box it is written in: one block for every line, and only links with their own words are links. */
 export function editorHtml(text: string): string {
   let out = '';
@@ -149,4 +157,4 @@ const QUOTE = '<br><div class="gmail_quote">';
 export const beforeQuote = (html: string): string => html.split(QUOTE)[0];
 export const quoteUnder = (html: string, quote: string): string => `${html}${QUOTE}${quote}</div>`;
 /** True for our own HTML without any formatting, so its plain text says exactly the same. */
-export const isPlainLetter = (html: string): boolean => html.trimStart().startsWith(PARAGRAPH) && !/<(b|i|ul)[\s>]|<a href="([^"]*)">(?!\2<)/.test(html);
+export const isPlainLetter = (html: string): boolean => html.trimStart().startsWith(PARAGRAPH) && !html.includes(SIGNED) && !/<(b|i|ul)[\s>]|<a href="([^"]*)">(?!\2<)/.test(html);

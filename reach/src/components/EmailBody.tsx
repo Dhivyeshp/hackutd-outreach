@@ -64,7 +64,7 @@ function prepare(html: string, forwarded: boolean): string | null {
  * One email the way its sender made it. The HTML comes from a stranger, so it lives in a frame that can't run scripts,
  * send forms or load anything but pictures. "allow-same-origin" only lets this page measure how tall it is.
  */
-export function EmailBody({ html, text, forwarded, from }: { html: string | null; text: string; forwarded: boolean; from: string }) {
+export function EmailBody({ html, text, forwarded, from, title = `Email from ${from}` }: { html: string | null; text: string; forwarded: boolean; from: string; title?: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(60);
   const page = useMemo(() => (html ? prepare(html, forwarded) : null), [html, forwarded]);
@@ -113,7 +113,7 @@ export function EmailBody({ html, text, forwarded, from }: { html: string | null
   }, [page]);
 
   if (!page) return <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">{text}</div>;
-  return <iframe ref={frame} title={`Email from ${from}`} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcDoc={page} className="block w-full bg-white" style={{ height }} />;
+  return <iframe ref={frame} title={title} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcDoc={page} className="block w-full bg-white" style={{ height }} />;
 }
 
 /** Pictures attached to an email. Click one to see it in full. */

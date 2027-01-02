@@ -9,7 +9,7 @@ export const MAX_PER_MINUTE = 30;
 export const PROJECT_QUOTA_PAUSE_UNITS = 40_000_000;
 
 /** Gmail API quota units per call. */
-export const QUOTA_COST = { send: 100, threadsGet: 40, threadsList: 10, threadsModify: 10, labelsGet: 1, labelsList: 1, labelsCreate: 5, messagesGet: 20, attachmentsGet: 20, messagesList: 5, draftsCreate: 10, draftsUpdate: 15, draftsGet: 20, draftsList: 5, draftsDelete: 10, historyList: 2, getProfile: 1 } as const;
+export const QUOTA_COST = { send: 100, threadsGet: 40, threadsList: 10, threadsModify: 10, labelsGet: 1, labelsList: 1, labelsCreate: 5, messagesGet: 20, attachmentsGet: 20, messagesList: 5, draftsCreate: 10, draftsUpdate: 15, draftsGet: 20, draftsList: 5, draftsDelete: 10, historyList: 2, getProfile: 1, sendAsList: 1 } as const;
 
 export interface CapInput {
   dailyCap: number;

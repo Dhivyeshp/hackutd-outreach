@@ -158,6 +158,13 @@ export class GmailClient {
     await this.call(QUOTA_COST.draftsDelete, () => this.api.users.drafts.delete({ userId: 'me', id }));
   }
 
+  /** The signature Gmail adds to new emails from this address, as HTML. */
+  async signature(email: string): Promise<string> {
+    const res = await this.call(QUOTA_COST.sendAsList, () => this.api.users.settings.sendAs.list({ userId: 'me' }));
+    const all = res.data.sendAs ?? [];
+    return (all.find((a) => a.sendAsEmail?.toLowerCase() === email.toLowerCase()) ?? all.find((a) => a.isPrimary))?.signature ?? '';
+  }
+
   async inboxCounts(): Promise<{ total: number; unread: number }> {
     const res = await this.call(QUOTA_COST.labelsGet, () => this.api.users.labels.get({ userId: 'me', id: 'INBOX' }));
     return { total: res.data.threadsTotal ?? 0, unread: res.data.threadsUnread ?? 0 };

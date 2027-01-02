@@ -13,8 +13,6 @@ import { assertFits, forgetFiles, pickedFiles } from './mail-files';
 import { buildMime, toBase64Url } from './mime';
 import { withForward } from './quote';
 import { signed } from './signature';
-import { letterHtml, letterText } from './letter';
-import { appendFooter } from './template';
 
 export interface NewMail {
   /** Made up once per draft, so the same one can't go out twice. */
@@ -72,12 +70,11 @@ export async function writeNew(user: User, m: NewMail): Promise<Sent> {
   const picked = await pickedFiles(user.id, m.files);
   const others = tidyCopies(m.copies, [...to, user.email]);
   const campaign = contact ? await getCampaign(contact.kind) : null;
-  const words = await signed(user.id, m.text, !!m.sign);
-  const text = campaign?.footer ? appendFooter(words, campaign.mailingAddress) : words;
+  const words = await signed(user.id, m.text, !!m.sign, campaign?.footer ? campaign.mailingAddress : undefined);
 
   return withGmail(user, async (gmail) => {
     await assertSameDraft(user.id, gmail, `new.${m.id}`, m.draft);
-    const { files: along, ...letter } = m.forward ? await withForward(text, gmail, m.forward.id, user) : { text: letterText(text), html: letterHtml(text), files: [] };
+    const { files: along, ...letter } = m.forward ? await withForward(words, gmail, m.forward.id, user) : { ...words, files: [] };
     const files = [...picked, ...along];
     assertFits(files.map((f) => ({ size: f.data.length })));
     const raw = toBase64Url(buildMime({ fromName: user.name || user.email, fromEmail: user.email, to, ...others, files, subject: m.subject.replace(/\s+/g, ' ').trim(), ...letter, personal: true }));
